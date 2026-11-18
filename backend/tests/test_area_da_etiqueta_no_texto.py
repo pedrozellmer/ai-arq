@@ -79,6 +79,17 @@ def test_CONTROLE_o_que_nao_e_area_de_um_ambiente(desc, obs, q):
     assert not er.area_da_etiqueta_na_linha(desc, obs, q)
 
 
+def test_o_trecho_citado_nao_comeca_no_meio_de_uma_palavra():
+    tr = er.area_da_etiqueta_na_linha(
+        "Piso cerâmico ou porcelanato — Sala",
+        "Área confirmada no quadro de ambientes da planta: A: 20,37 m². Material a definir.", 20.37)
+    assert tr.endswith("A: 20,37 m²")
+    assert tr.split(" ")[0] in ("quadro", "de", "ambientes", "da", "planta:"), tr
+    # CONTROLE: citação curta sai inteira
+    assert er.area_da_etiqueta_na_linha("Forro de gesso — banheiro", "'BANHO A=3,48m²'", 3.48) \
+        .endswith("BANHO A=3,48m²")
+
+
 def _item(desc, q, obs, ref=_ARQ):
     it = _base._Item(desc, "m²", q, obs)
     it.ref_sheet = ref

@@ -748,7 +748,13 @@ def area_da_etiqueta_na_linha(desc, obs, q):
             continue
         if _RE_ETIQUETA_CONTA_DEPOIS.search(texto[m.end():m.end() + 25].lower()):
             continue
-        return " ".join(texto[max(0, m.start() - 30):m.end()].split()).strip(" |'\"«»:—-")
+        ini = max(0, m.start() - 30)
+        if ini > 0 and not texto[ini - 1].isspace():
+            # 🩸 18/11 (1ª avaliação): a frase saía "'ro de ambientes da planta:
+            # A: 20,37 m²'" — o corte caía no meio da palavra. Começa na próxima.
+            esp = texto.find(" ", ini, m.start())
+            ini = esp + 1 if esp >= 0 else m.start()
+        return " ".join(texto[ini:m.end()].split()).strip(" |'\"«»:—-(")
     return None
 
 
