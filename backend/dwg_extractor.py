@@ -307,6 +307,8 @@ class DXFExtraction:
                                            "planta_em_bloco",
                                            # 17/11: registro da trava do selo da contagem
                                            "blocos_fora_das_pranchas",
+                                           # 23/11: registro do log `motor:comprimento-fora-das-pranchas`
+                                           "medida_fora_por_layer",
                                            # 19/10: registro da trava do selo
                                            "layers_desligados_medidos",
                                            # 30/09: ditos nas seções próprias
@@ -9525,6 +9527,73 @@ def fora_das_pranchas(walls, hatches, polygon_areas, medida, mapa) -> dict:
         return {}
 
 
+#: só os layers com pelo menos isto fora de toda janela entram no registro
+_FORA_POR_LAYER_MINIMO = 1.0
+#: teto de layers por grandeza no registro (os de mais coisa fora primeiro)
+_FORA_POR_LAYER_TETO = 60
+
+
+def medida_fora_por_layer(walls, hatches, polygon_areas, mapa) -> dict:
+    """POR LAYER, quanto do que ficou na conta está fora de toda janela das pranchas — SÓ MEDE.
+
+    🩸 22/11/2026 — DWG de reforma com 66 % do comprimento fora das pranchas:
+    o layer de parede nova saiu 101,83 m, mas na planta das pranchas (depois de
+    juntar as plantas temáticas) ele tinha 34,46 m. O aviso diz o TOTAL de fora
+    (`fora_das_pranchas`) e a contagem de bloco já sabe POR TIPO
+    (`blocos_fora_das_pranchas`); o comprimento e a área por layer não — e é
+    deles que saem as linhas de m e m² com selo de medido. Os arquivos são
+    apagados depois do job: sem isto não dá pra medir quantas linhas assim
+    existem. Quem lê é o log `motor:comprimento-fora-das-pranchas` (main.py);
+    NÃO vai pro prompt (`_METADADOS_FORA_DO_PROMPT`).
+
+    As listas = DEPOIS da leitura por folha (com `peso`), como o total do
+    layer que a planilha vê. "Fora" = o ponto do meio (comprimento) ou o
+    centro da caixa (área) não toca janela nenhuma — a mesma régua de
+    `medir_por_folha`. O que não tem posição conta no total e nunca fora.
+    Mesmas condições de `fora_das_pranchas` (janelas do papel; mapa achado no
+    modelo não vale). Devolve {'m': {LAYER: [fora, total]}, 'm2': {...}} com o
+    nome do layer em MAIÚSCULAS (como `_layers_da_obs` lê); {} se não se aplica.
+    """
+    try:
+        folhas = (mapa or {}).get("folhas") or []
+        if not folhas or (mapa or {}).get("origem"):
+            return {}
+
+        def _fora(p):
+            return not any(_dentro(p, f["caixa"]) for f in folhas)
+
+        def _junta(acc, layer, valor, fora):
+            par = acc.setdefault(str(layer or "").upper(), [0.0, 0.0])
+            par[1] += valor
+            if fora:
+                par[0] += valor
+
+        m = {}
+        for w in walls or ():
+            v = float(w.length) * float(getattr(w, "peso", 1.0))
+            sem_pos = tuple(w.start) == (0, 0) and tuple(w.end) == (0, 0)
+            _junta(m, w.layer, v, (not sem_pos) and _fora(
+                ((w.start[0] + w.end[0]) / 2, (w.start[1] + w.end[1]) / 2)))
+        m2 = {}
+        for lista in (hatches, polygon_areas):
+            for h in lista or ():
+                v = float(h.area) * float(getattr(h, "peso", 1.0))
+                bb = getattr(h, "bbox", ()) or ()
+                _junta(m2, h.layer, v, len(bb) == 4 and _fora(
+                    ((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2)))
+
+        def _corta(acc):
+            pares = [(k, [round(f, 1), round(t, 1)]) for k, (f, t) in acc.items()
+                     if f >= _FORA_POR_LAYER_MINIMO]
+            pares.sort(key=lambda kv: -kv[1][0])
+            return dict(pares[:_FORA_POR_LAYER_TETO])
+
+        out = {"m": _corta(m), "m2": _corta(m2)}
+        return out if (out["m"] or out["m2"]) else {}
+    except Exception:
+        return {}
+
+
 # Abaixo disto as janelas mostram pouco do desenho — "tirar o de fora" zeraria
 # um projeto que o projetista plota direto do modelo (H18, 10/10: 17 jobs).
 _FRACAO_MINIMA_DENTRO_DAS_PRANCHAS = 0.2
@@ -12445,6 +12514,11 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
                 if _bff:
                     metadata["blocos_fora_das_pranchas"] = dict(
                         sorted(_bff.items(), key=lambda kv: -kv[1][0])[:40])
+                # 23/11: o mesmo, por LAYER, pro comprimento e a área — só
+                # registro (log `motor:comprimento-fora-das-pranchas`), fora do prompt
+                _mfl = medida_fora_por_layer(walls, hatches, polygon_areas, _mapa)
+                if _mfl:
+                    metadata["medida_fora_por_layer"] = _mfl
             # 18/10: a OPÇÃO de medir só o que está nas pranchas (ver
             # `tirar_o_que_nao_esta_nas_pranchas`). Chave SO_O_QUE_ESTA_NAS_PRANCHAS=1
             # liga, por avaliação; padrão DESLIGADA — o cliente é quem sabe se o de
@@ -12455,6 +12529,7 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
                 if _snp.get("aplicada"):
                     metadata.pop("fora_das_pranchas", None)
                     metadata.pop("blocos_fora_das_pranchas", None)
+                    metadata.pop("medida_fora_por_layer", None)
             _folhas["desenhos_lista"] = [
                 dict({"folha": f["folha"][:40], "titulo": f.get("titulo", "")[:90],
                       "tipo": f.get("tipo", ""), "andares": f.get("andares", 1),

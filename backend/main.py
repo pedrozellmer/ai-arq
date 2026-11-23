@@ -869,6 +869,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     # 17/11: contagem de tipo de bloco que mora fora das pranchas (com a chave
     # em 0, contado)
     "motor:contagem-fora-das-pranchas",
+    # 23/11: linha de m/m² que cita layer com parte fora das pranchas (só medida)
+    "motor:comprimento-fora-das-pranchas",
     # 19/11: linha que repete a contagem de bloco dinâmico descartado (com a
     # chave em 0, contada)
     "motor:contagem-de-descartado",
@@ -18528,6 +18530,15 @@ bloco — só cite os que estão no inventário deste arquivo."""
                             _blocos_fora_pr = {}
                         _liga_fora_pr = _chave_do_job(job_id, "CONTAGEM_FORA_DAS_PRANCHAS_REBAIXA") == "1"
                         _linhas_fora_pr = []
+                        # 📏 23/11: o mesmo POR LAYER, pro comprimento e a área
+                        # (`dwg_extractor.medida_fora_por_layer`) — SÓ o log
+                        # `motor:comprimento-fora-das-pranchas`; não mexe em selo.
+                        try:
+                            _fora_ly = dict(
+                                (extraction.metadata or {}).get("medida_fora_por_layer") or {})
+                        except Exception:
+                            _fora_ly = {}
+                        _linhas_fora_ly, _n_testadas_fora_ly = [], 0
                         # 🩸 19/11: os blocos dinâmicos que a extração DESCARTOU (a
                         # lista que o prompt mostra) — linha que repete a contagem
                         # deles só rebaixa, e só com SELO_BLOCO_DESCARTADO_REBAIXA=1.
@@ -19040,6 +19051,23 @@ bloco — só cite os que estão no inventário deste arquivo."""
                                                f"no mesmo layer (possível acabamento misto) — confira "
                                                f"o valor por ambiente").strip(" |")
 
+                                # 📏 23/11: linha de m/m² que cita layer com parte
+                                # fora das pranchas — SÓ registro, o selo fica.
+                                if _fora_ly and qty > 0:
+                                    try:
+                                        from engine_rules import (
+                                            fora_das_pranchas_da_linha as _fora_da_linha)
+                                        _fl = _fora_da_linha(
+                                            normalized_unit, _layers_da_obs(obs_raw), _fora_ly)
+                                        if _fl is not None:
+                                            _n_testadas_fora_ly += 1
+                                            if _fl[0]:
+                                                _linhas_fora_ly.append("%s=%s %s %s %s/%s" % (
+                                                    str(desc)[:28], qty, conf[:4],
+                                                    _fl[1][:24], _fl[2], _fl[3]))
+                                    except Exception:
+                                        pass
+
                                 item = BudgetItem(
                                     item_num=str(item_data.get("item_num", "")),
                                     description=desc,
@@ -19101,6 +19129,22 @@ bloco — só cite os que estão no inventário deste arquivo."""
                                     job_id, severity="info")
                             except Exception as _elfp:
                                 print(f"[contagem-fora-das-pranchas] log falhou (nao-fatal): {_elfp}")
+                        # 23/11: linha de m/m² que cita layer com parte fora das
+                        # pranchas — só medida, pra decidir se vira regra.
+                        if _fora_ly:
+                            try:
+                                _log_error(
+                                    "motor:comprimento-fora-das-pranchas",
+                                    f"arq={os.path.basename(dxf_path)} "
+                                    f"testadas={_n_testadas_fora_ly} "
+                                    f"com_fora={len(_linhas_fora_ly)} | "
+                                    + " · ".join(_linhas_fora_ly[:10])
+                                    + " | layers m: " + " · ".join(
+                                        "%s %s/%s" % (str(_n)[:24], *list(_ft)[:2])
+                                        for _n, _ft in list((_fora_ly.get("m") or {}).items())[:6]),
+                                    job_id, severity="info")
+                            except Exception as _elfl:
+                                print(f"[comprimento-fora-das-pranchas] log falhou (nao-fatal): {_elfl}")
                         # 19/11: linha que repete a lista de dinâmicos descartados —
                         # com a chave em 0 é aqui que se lê o que ela faria.
                         if _linhas_descart:

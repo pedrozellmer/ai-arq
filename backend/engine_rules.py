@@ -9053,6 +9053,48 @@ def selo_apos_bloco_fora_das_pranchas(conf, obs, quantity, unit, fora, blocos):
     return "estimado", aviso + str(obs or ""), True
 
 
+#: a partir desta fração do layer fora de toda janela, a linha entra no log
+_FORA_DA_LINHA_MIN_FRACAO = 0.2
+
+
+def fora_das_pranchas_da_linha(unit, layers, fora_por_layer):
+    """Quanto da linha de m/m² vem de desenho FORA das pranchas — SÓ MEDE.
+
+    `layers` = os layers que a observação cita (`main._layers_da_obs`, em
+    maiúsculas); `fora_por_layer` = `dwg_extractor.medida_fora_por_layer`
+    ({'m': {LAYER: [fora, total]}, 'm2': {...}}; só traz layer com ≥ 1 fora).
+
+    Devolve None quando a linha não é de comprimento/área ou não cita layer
+    (não conta como testada); senão `(passou, layer, fora, total)` com o layer
+    citado de MAIOR fração fora — `passou` quando ela é ≥ 20 %. Layer citado
+    que não está no registro tem nada fora.
+
+    📏 22/11/2026 — DWG de reforma: parede nova 101,83 m pelo layer, 34,46 m
+    dele na planta das pranchas. A contagem já tem regra
+    (`selo_apos_bloco_fora_das_pranchas`); o metro e o m² não. Isto conta
+    quantas linhas assim existem antes de qualquer regra (Pedro, 22/11).
+    """
+    u = str(unit or "").strip().lower()
+    g = "m" if u in ("m", "ml") else "m2" if u in ("m²", "m2") else None
+    if g is None or not layers:
+        return None
+    tab = (fora_por_layer or {}).get(g) or {}
+    melhor = (0.0, "", 0.0, 0.0)
+    for ly in layers:
+        ft = tab.get(str(ly or "").upper())
+        if not ft:
+            continue
+        try:
+            f, t = float(ft[0]), float(ft[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        fr = f / t if t > 0 else 0.0
+        if fr > melhor[0]:
+            melhor = (fr, str(ly).upper(), round(f, 1), round(t, 1))
+    fr, ly, f, t = melhor
+    return (fr >= _FORA_DA_LINHA_MIN_FRACAO, ly, f, t)
+
+
 def ressalva_da_planta_repetida(copias) -> str:
     """Texto da ressalva quando o desenho tem a planta repetida ('' se não).
 
