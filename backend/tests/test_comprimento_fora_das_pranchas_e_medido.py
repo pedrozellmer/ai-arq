@@ -169,7 +169,7 @@ def test_CONTROLE_sem_prancha_nao_ha_registro(tmp_path, monkeypatch):
 # ══════════════════════════════════════════════════════════════════════════
 #  4. O trecho do process_job, executado de verdade — e não mexe no selo
 # ══════════════════════════════════════════════════════════════════════════
-_INICIO = "                                if _fora_ly and qty > 0:\n"
+_INICIO = "                                try:\n                                    if _fora_ly and qty > 0:\n"
 _FIM = "                                item = BudgetItem("
 
 
@@ -206,6 +206,15 @@ def test_CONTROLE_contagem_nao_e_testada():
 def test_CONTROLE_sem_registro_nao_roda():
     ns = _rodar(fora={})
     assert ns["_n_testadas_fora_ly"] == 0 and ns["_linhas_fora_ly"] == []
+
+
+def test_um_nome_que_falte_nao_mata_o_item():
+    """🪤 1ª versão: o `if` fora do try — os laços de produção dos testes que
+    não conheciam `_fora_ly` perderam o item (motor:item-perdido)."""
+    ns = {"conf": "confirmado", "obs_raw": "x", "qty": 5.0, "normalized_unit": "ml",
+          "desc": "Parede"}
+    exec(_bloco(), ns)                    # sem `_fora_ly`: não levanta
+    assert ns["conf"] == "confirmado"
 
 
 def test_o_log_esta_na_lista_do_diagnostico():

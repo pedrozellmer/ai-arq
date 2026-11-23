@@ -19053,8 +19053,11 @@ bloco — só cite os que estão no inventário deste arquivo."""
 
                                 # 📏 23/11: linha de m/m² que cita layer com parte
                                 # fora das pranchas — SÓ registro, o selo fica.
-                                if _fora_ly and qty > 0:
-                                    try:
+                                # 🪤 O `if` mora DENTRO do try: um nome que faltasse
+                                # aqui mataria o item (motor:item-perdido) — foi o que
+                                # 4 testes do laço acusaram na 1ª versão.
+                                try:
+                                    if _fora_ly and qty > 0:
                                         from engine_rules import (
                                             fora_das_pranchas_da_linha as _fora_da_linha)
                                         _fl = _fora_da_linha(
@@ -19065,8 +19068,8 @@ bloco — só cite os que estão no inventário deste arquivo."""
                                                 _linhas_fora_ly.append("%s=%s %s %s %s/%s" % (
                                                     str(desc)[:28], qty, conf[:4],
                                                     _fl[1][:24], _fl[2], _fl[3]))
-                                    except Exception:
-                                        pass
+                                except Exception:
+                                    pass
 
                                 item = BudgetItem(
                                     item_num=str(item_data.get("item_num", "")),
@@ -19131,8 +19134,8 @@ bloco — só cite os que estão no inventário deste arquivo."""
                                 print(f"[contagem-fora-das-pranchas] log falhou (nao-fatal): {_elfp}")
                         # 23/11: linha de m/m² que cita layer com parte fora das
                         # pranchas — só medida, pra decidir se vira regra.
-                        if _fora_ly:
-                            try:
+                        try:
+                            if _fora_ly:
                                 _log_error(
                                     "motor:comprimento-fora-das-pranchas",
                                     f"arq={os.path.basename(dxf_path)} "
@@ -19143,8 +19146,8 @@ bloco — só cite os que estão no inventário deste arquivo."""
                                         "%s %s/%s" % (str(_n)[:24], *list(_ft)[:2])
                                         for _n, _ft in list((_fora_ly.get("m") or {}).items())[:6]),
                                     job_id, severity="info")
-                            except Exception as _elfl:
-                                print(f"[comprimento-fora-das-pranchas] log falhou (nao-fatal): {_elfl}")
+                        except Exception as _elfl:
+                            print(f"[comprimento-fora-das-pranchas] log falhou (nao-fatal): {_elfl}")
                         # 19/11: linha que repete a lista de dinâmicos descartados —
                         # com a chave em 0 é aqui que se lê o que ela faria.
                         if _linhas_descart:
