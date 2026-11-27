@@ -16656,13 +16656,24 @@ def process_job(job_id: str, file_paths: list[str], work_dir: str,
                                 f"do teto de {_TETO_DWG // 1048576} MB — converter "
                                 f"pediria ~{int(_tam_dwg * 30 / 1048576)} MB de RAM e "
                                 f"derrubaria o servidor; nem tentei", job_id)
+                            # 🩸 27/11/2026 — o cliente lia "grande demais (101 MB)"
+                            # sem saber QUANTO cabe: baixou pra 84 MB e bateu de
+                            # novo. O teto vai escrito aqui, e o aviso da falha
+                            # parcial copia o trecho "hoje lemos DWG de até N MB"
+                            # desta frase — só este produtor sabe o número (os
+                            # outros dois recusam pelo DXF, e ali o DWG pode ter
+                            # 11 MB). E o conselho deixou de ser o PURGE: nos dois
+                            # arquivos abertos (22/10 e 27/11) o peso era imagem
+                            # colada e bloco EM USO, que o PURGE não tira.
                             _dxf_grandes_msgs.append(
                                 f"{_bn_dwg}: essa prancha é grande demais pro nosso "
-                                f"limite de memória de hoje ({_tam_dwg // 1048576} MB) "
+                                f"limite de memória de hoje ({_tam_dwg // 1048576} MB; "
+                                f"hoje lemos DWG de até {_TETO_DWG // 1048576} MB) "
                                 f"— o arquivo não tem defeito. Reexportar em DXF "
                                 f"não resolve (DXF é texto e fica ainda maior): o "
-                                f"que resolve é um PURGE no desenho, ou mandar só "
-                                f"a área que você precisa medir")
+                                f"que resolve é salvar só as plantas que você precisa "
+                                f"medir num arquivo novo (comando WBLOCK). O PURGE "
+                                f"ajuda, mas não tira imagem colada nem bloco em uso")
                             jobs.update_field(
                                 job_id,
                                 current_step=f"{_bn_dwg}: prancha grande demais "
@@ -16815,8 +16826,10 @@ def process_job(job_id: str, file_paths: list[str], work_dir: str,
                                         f"convertida) — o arquivo não tem defeito. "
                                         f"Reexportar em DXF não resolve (esses "
                                         f"{_mb_conv} MB SÃO o DXF): o que "
-                                        f"resolve é um PURGE no desenho, ou mandar só "
-                                        f"a área que você precisa medir")
+                                        f"resolve é salvar só as plantas que você "
+                                        f"precisa medir num arquivo novo (comando "
+                                        f"WBLOCK). O PURGE ajuda, mas não tira imagem "
+                                        f"colada nem bloco em uso")
                                     _passo_rec = (f"{_bn_conv}: prancha grande demais "
                                                   f"({_mb_conv} MB) — seguindo com "
                                                   f"as outras")
@@ -17354,9 +17367,11 @@ def process_job(job_id: str, file_paths: list[str], work_dir: str,
                             dxf_errors.append(
                                 f"{_bn_dxf}: essa prancha é grande demais pro nosso "
                                 f"limite de memória de hoje ({_mb_dxf:.0f} MB depois de "
-                                f"convertida) — o arquivo não tem defeito. Um PURGE "
-                                f"no desenho, ou mandar só a prancha que você precisa "
-                                f"medir, resolve. Reexportar em DXF não resolve, "
+                                f"convertida) — o arquivo não tem defeito. O que "
+                                f"resolve é salvar só as plantas que você precisa "
+                                f"medir num arquivo novo (comando WBLOCK); o PURGE "
+                                f"ajuda, mas não tira imagem colada nem bloco em uso. "
+                                f"Reexportar em DXF não resolve, "
                                 f"porque DXF é texto e nasce desse tamanho mesmo")
                         else:
                             dxf_errors.append(
@@ -20701,9 +20716,12 @@ bloco — só cite os que estão no inventário deste arquivo."""
                     # renderizada em projeto.html e no dashboard. Texto do produto
                     # sem acento parece defeito, e defeito na mensagem de defeito
                     # e onde menos se pode ter.
-                    _saidas = ["limpe o desenho antes de exportar (o comando "
-                               "PURGE do AutoCAD, tirando camadas e blocos que "
-                               "não são usados) — costuma cortar boa parte do peso"]
+                    # 27/11: o PURGE saiu da frente — ele não tira imagem
+                    # colada nem bloco em uso (ver `falhas.py`, mesmo tipo).
+                    _saidas = ["salve só as plantas que você precisa medir num "
+                               "arquivo novo (comando WBLOCK do AutoCAD) — o "
+                               "PURGE ajuda, mas não tira imagem colada nem bloco "
+                               "em uso"]
                     if not _um_so:
                         _saidas.append("mande uma prancha por vez")
                     _saidas.append("mande só a prancha (ou só a área) que você "
@@ -20869,9 +20887,27 @@ bloco — só cite os que estão no inventário deste arquivo."""
             # reenviou 2× e desistiu — só que pela outra porta.
             _grandes = [e for e in (dxf_errors or [])
                         if "grande demais pro nosso limite de memória" in str(e)]
-            _receita_grande = ("Pras que são grandes demais, reprocessar não "
-                               "resolve: um PURGE no desenho, ou mandar só a "
-                               "prancha que você precisa medir.")
+            # 🩸 27/11/2026 — a receita era "um PURGE no desenho". Um cliente
+            # seguiu, o arquivo foi de 101 pra 84 MB e bateu de novo, cinco
+            # vezes: o peso era imagem colada e bloco em uso, que o PURGE não
+            # tira. E a tela não dizia quanto cabe. O número vem da PRÓPRIA
+            # mensagem do produtor que recusa pelo tamanho do DWG — os outros
+            # dois recusam pelo DXF, e pra eles a frase sai sem número (um DWG
+            # de 11 MB lendo "até 62 MB" não entenderia nada).
+            _como_reduzir = ("salve só as plantas que você precisa medir num "
+                             "arquivo novo (comando WBLOCK) e envie esse. O PURGE "
+                             "ajuda, mas não tira imagem colada nem bloco em uso.")
+            _quanto_cabe = ""        # "hoje lemos DWG de até 62 MB", ou nada
+            for _e_gr in _grandes:
+                _i_gr = str(_e_gr).find("hoje lemos DWG de até ")
+                _j_gr = str(_e_gr).find(" MB", _i_gr + 1)
+                if _i_gr >= 0 and _j_gr > _i_gr:
+                    _quanto_cabe = str(_e_gr)[_i_gr:_j_gr] + " MB"
+                    break
+            _receita_grande = ("Pras que são grandes demais%s, reprocessar não "
+                               "resolve: %s"
+                               % ((" (%s)" % _quanto_cabe) if _quanto_cabe else "",
+                                  _como_reduzir))
             _receita_dwg = ("Pro DWG que não abriu, reprocessar não resolve: "
                             "salve como DXF no seu CAD e suba o DXF.")
             _outras = [e for e in partial_errors
@@ -20887,8 +20923,9 @@ bloco — só cite os que estão no inventário deste arquivo."""
                 _partes.append("Reprocessar é grátis e pode completar.")
             # Quando SÓ há um motivo, a frase não precisa dizer "pras demais".
             if len(_partes) == 1 and _grandes and not _outras and not _dwg_sem_irmao:
-                _partes = ["Reprocessar não resolve: um PURGE no desenho, ou "
-                           "mandar só a prancha que você precisa medir."]
+                _partes = ["Reprocessar não resolve%s: %s"
+                           % ((" (%s)" % _quanto_cabe) if _quanto_cabe else "",
+                              _como_reduzir)]
             elif len(_partes) == 1 and _dwg_sem_irmao and not _outras and not _grandes:
                 _partes = ["Reprocessar não resolve — o conversor vai falhar "
                            "igual. Abra no seu CAD e salve como DXF, e suba o "

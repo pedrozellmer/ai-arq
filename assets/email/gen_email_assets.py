@@ -469,6 +469,36 @@ def falha_tipo():
     img.save(f"{OUT}/falha-tipo.png", optimize=True)
 
 
+# ── ARQUIVO GRANDE DEMAIS (27/11/2026) ──────────────────────────
+# O arquivo inteiro (grande, com aviso) vira um arquivo só com as plantas
+# (pequeno, com ✓). Sem "DXF" na arte: aqui reexportar em DXF não resolve.
+def falha_tamanho():
+    W, H = 1200, 360
+    img = Image.new("RGB", (W, H), FUNDO_CLARO)
+    d = ImageDraw.Draw(img)
+    rr(d, (24, 24, W - 24, H - 24), 20, fill=BRANCO, outline=CINZA_CLARO, width=2)
+    gradiente_h(d, 24, 24, W - 24, 30, (245, 158, 11), (253, 186, 116))
+    # o arquivo inteiro: grande, cheio, com aviso
+    rr(d, (90, 66, 350, 314), 14, fill=FUNDO_CLARO, outline=(203, 213, 225), width=3)
+    d.text((118, 88), "DWG", font=F("Bold", 40), fill=(148, 163, 184))
+    for i, y in enumerate(range(158, 290, 22)):
+        d.line((118, y, 322 - (i % 3) * 26, y), fill=(203, 213, 225), width=8)
+    warn(d, 270, 232, r=30)
+    # seta
+    d.line((400, 190, 520, 190), fill=CINZA_TXT, width=8)
+    d.polygon([(520, 172), (556, 190), (520, 208)], fill=CINZA_TXT)
+    # só as plantas: arquivo menor, com um desenho de planta e ✓
+    rr(d, (610, 110, 790, 270), 14, fill=(238, 242, 255), outline=INDIGO, width=3)
+    d.rectangle((640, 142, 760, 222), outline=INDIGO, width=4)
+    d.line((700, 142, 700, 222), fill=INDIGO, width=4)
+    d.line((640, 186, 700, 186), fill=INDIGO, width=4)
+    check(d, 716, 232, cor=VERDE, t=7, s_=20)
+    d.text((840, 150), "Envie só as", font=F("Medium", 30), fill=CINZA_TXT)
+    d.text((840, 192), "plantas que você", font=F("Medium", 30), fill=CINZA_TXT)
+    d.text((840, 234), "precisa medir.", font=F("Medium", 30), fill=CINZA_TXT)
+    img.save(f"{OUT}/falha-tamanho.png", optimize=True)
+
+
 if __name__ == "__main__":
     import os
     os.makedirs(OUT, exist_ok=True)

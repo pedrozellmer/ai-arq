@@ -133,8 +133,16 @@ def test_o_PURGE_nao_e_RECOMENDADO_na_recusa_por_disco():
         "a recusa por DISCO voltou a RECOMENDAR o PURGE — ele ia mexer no "
         "desenho por causa de um limite nosso, e a mesma prancha passa se for "
         "a primeira da fila")
-    assert "resolve é um PURGE" in bloco_tamanho, (
+    # 27/11/2026: o conselho da recusa por TAMANHO deixou de ser o PURGE (ele
+    # não tira imagem colada nem bloco em uso) e passou a ser salvar só as
+    # plantas. A recusa por DISCO continua sem nenhum dos dois.
+    # 🪤 a frase cabe INTEIRA num literal do fonte — quebrá-la entre dois
+    # pedaços da f-string reprova aqui sem o texto entregue ter mudado.
+    assert "resolve é salvar só as plantas" in bloco_tamanho, (
         "a recusa por TAMANHO perdeu o conselho que de fato resolve")
+    assert "salvar só as plantas" not in bloco_disco, (
+        "a recusa por DISCO passou a mandar o cliente recortar o desenho por "
+        "causa de um limite nosso")
     assert "lotes menores" in bloco_disco, (
         "sumiu a única saída verdadeira da recusa por disco")
     assert "lotes menores" not in bloco_tamanho, (

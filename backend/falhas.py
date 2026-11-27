@@ -133,16 +133,40 @@ TIPOS = {
                        "<b>{arquivo}</b>.",
         "aviso": "A extração do DXF enviado pelo cliente falhou. Baixar e reproduzir local.",
     },
+    # 🩸 27/11/2026 — ESTE TIPO DEIXOU DE PROMETER (decisão do Pedro: "tirar só
+    # neste tipo"). O limite continua sendo nosso, e o texto diz isso — mas quem
+    # destrava é o cliente, com o passo a passo. Enquanto era "nosso", ele lia
+    # "você não precisa fazer nada, você recebe o projeto reprocessado" e, no
+    # atalho, "limpe com o PURGE". Um cliente fez o PURGE, o arquivo foi de 101
+    # pra 84 MB, e ele enviou seis vezes na mesma tarde.
+    # 🔑 O PURGE só tira o que NÃO está em uso. Nos dois arquivos que abrimos
+    # (22/10 e 27/11) as plantas eram menos de 1% do peso: quase metade era
+    # imagem colada, e o resto bloco muito detalhado, todos em uso.
+    # 🪤 A promessa dependia de reprocesso à mão e a casa não tem caminho testado
+    # pra esses arquivos — promessa que só se cumpre com sorte não é promessa.
+    # 📏 90 dias até 27/11: 11 projetos, 5 clientes, 2 deles com 4 envios cada.
+    # 🚫 A arte é própria (`falha-tamanho.png`): a `falha-nossa.png` traz a
+    # promessa ESCRITA NA IMAGEM e a `falha-arquivo.png` desenha "DWG → DXF", que
+    # aqui é o conselho errado (o DXF nasce maior que o DWG).
     "limite-prancha-grande": {
-        "quem": "nosso", "automatico": False, "arte": "falha-nossa.png",
+        "quem": "cliente", "automatico": False, "arte": "falha-tamanho.png",
         "rotulo": "Limite: prancha grande demais pra uma vez só",
-        "o_que_houve": "A prancha <b>{arquivo}</b> é maior do que conseguimos processar de "
-                       "uma vez hoje.",
-        "atalho": ("<b>Se quiser adiantar:</b> envie uma prancha por vez, ou limpe o "
-                   "desenho antes de exportar — o comando PURGE do AutoCAD tira camadas e "
-                   "blocos sem uso e costuma reduzir bastante o tamanho."),
-        "aviso": "Prancha acima do teto de memória. Tentar dividir/limpar aqui e "
-                 "reprocessar.",
+        "assunto": "{projeto} — o arquivo passou do tamanho que lemos hoje",
+        "titulo": "O arquivo passou do tamanho que lemos hoje",
+        "o_que_houve": "O arquivo <b>{arquivo}</b> é maior do que conseguimos ler de uma "
+                       "vez hoje. O desenho não tem defeito: o limite é nosso.",
+        "passos": ["No AutoCAD, selecione só as plantas que você precisa medir e salve "
+                   "num arquivo novo com o comando <b>WBLOCK</b>.",
+                   "Se preferir manter o arquivo inteiro, apague numa cópia as imagens "
+                   "coladas e os blocos muito detalhados (carros, mobiliário, vistas) e "
+                   "rode o <b>PURGE</b> em seguida. O PURGE sozinho não tira o que está em "
+                   "uso no desenho.",
+                   "Envie o arquivo novo no mesmo projeto. Não adianta reexportar em DXF: "
+                   "o DXF fica maior que o DWG."],
+        "fecho": "",
+        "aviso": "Nada a fazer agora — o cliente recebeu o passo a passo pra reduzir o "
+                 "arquivo. Olhar em 1-2 dias se o arquivo menor chegou; se ele responder "
+                 "que não conseguiu, baixar e ver o que pesa.",
     },
     "limite-arquivo-grande": {
         "quem": "nosso", "automatico": False, "arte": "falha-nossa.png",
