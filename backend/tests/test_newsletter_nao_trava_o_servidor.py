@@ -35,6 +35,8 @@ class _Req:
 @pytest.fixture(autouse=True)
 def _admin(monkeypatch):
     monkeypatch.setattr(main, "_require_admin", lambda r: {"email": main.ADMIN_EMAIL})
+    # a pausa entre e-mails tem guarda próprio (test_newsletter_espaca_os_envios)
+    monkeypatch.setattr(main, "_NEWSLETTER_PAUSA_S", 0)
     # a trava é global: garante que cada teste comece com ela solta
     if main._NEWSLETTER_TRAVA.locked():
         main._NEWSLETTER_TRAVA.release()

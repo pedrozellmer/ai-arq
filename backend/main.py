@@ -27996,44 +27996,42 @@ def emails_auto_tick(request: Request, dry: int = 0):
 # Edição atual (revisada, com fonte). Pra trocar de mês: edita SUBJECT + HTML aqui
 # e deploya; o admin dispara pelos botões do painel. {{UNSUB}} é trocado pelo link
 # de descadastro por destinatário no envio.
-_NEWSLETTER_SUBJECT = "Meça uma porta antes de levantar as quantidades"
+_NEWSLETTER_SUBJECT = "Peça o DWG, não o PDF"
 _NEWSLETTER_HTML = """<div style="background:#eaeef3;padding:24px 12px;font-family:Arial,Helvetica,sans-serif;color:#334155;">
-<span style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;color:transparent;font-size:1px;line-height:1px;">Um teste de 30 segundos mostra se o seu desenho está na unidade certa — com ou sem a gente.</span>
+<span style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;color:transparent;font-size:1px;line-height:1px;">Em novembro, 35 de 41 projetos enviados só em PDF saíram sem nenhuma quantidade medida.</span>
 <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #e2e8f0;">
 <div style="height:5px;background:#4F46E5;"></div>
 <img src="https://ai.arq.br/assets/email/news-banner.png" width="560" alt="News do AI.arq — uma vez por mês: uma ideia útil e o que mudou por aqui" style="width:100%;max-width:560px;height:auto;display:block;border:0;">
 <div style="padding:24px 30px;">
 <p style="margin:0 0 14px;font-size:15px;line-height:1.6;">{{SAUDACAO}}</p>
 <div style="padding:14px 16px;background:#F8FAFC;border-left:3px solid #4F46E5;border-radius:6px;font-size:14px;line-height:1.6;margin:0 0 18px;">
-<b style="color:#0F172A;">&#128208; A porta de 80 metros</b><br>
-Todo arquivo de CAD guarda duas coisas: o número de cada medida e a unidade que diz o que esse número significa. Se a porta mede 80 e o arquivo diz “metros”, a porta de 80 cm vira uma porta de 80 metros. O comprimento sai 100 vezes maior, e a área, 10 mil vezes.<br><br>
-Não é raro: em outubro, em 41 dos 83 projetos com DWG ou DXF que a gente leu, a unidade gravada no arquivo estava em branco ou não parecia bater com o desenho.<br><br>
-<b>O teste leva 30 segundos e vale pra qualquer levantamento, com ou sem a gente:</b>
+<b style="color:#0F172A;">&#128208; Peça o DWG, não o PDF</b><br>
+De um PDF, a gente só marca como medido o número escrito num quadro ou numa tabela da prancha; o resto sai como estimativa. É no DWG e no DXF que comprimento, área e contagem podem sair medidos do próprio desenho.<br><br>
+A diferença apareceu em novembro: dos 41 projetos que chegaram só em PDF, 35 saíram sem nenhuma linha medida. Dos 84 com DWG ou DXF, 64 saíram com quantidades medidas do desenho.<br><br>
+<b>Na hora de pedir o arquivo ao projetista:</b>
 <ol style="margin:8px 0 10px;padding-left:20px;">
-<li style="margin-bottom:6px;"><b>Meça uma porta.</b> Na aba Modelo, use o comando <b>_DIST</b> na largura de uma porta de 80 cm. O resultado mostra em que unidade o desenho foi feito: 0,80 é metro, 80 é centímetro e 800 é milímetro.</li>
-<li style="margin-bottom:6px;"><b>Veja o que o arquivo declara.</b> Digite <b>INSUNITS</b>. A resposta é um número: 6 é metro, 5 é centímetro, 4 é milímetro e 0 é sem unidade.</li>
-<li><b>Se não bater, corrija e salve.</b> Digite INSUNITS e o número certo. Isso muda só o que o arquivo declara: o desenho não muda de tamanho.</li>
+<li style="margin-bottom:6px;"><b>Peça o DWG ou o DXF</b> de cada disciplina, não o PDF de plotagem.</li>
+<li style="margin-bottom:6px;"><b>Peça o desenho no Modelo, em escala real (1:1).</b> Pra conferir, vale o teste da edição passada: meça uma porta de 80 cm com <b>_DIST</b>. 0,80 é metro, 80 é centímetro e 800 é milímetro.</li>
+<li><b>Se o arquivo passar de 62 MB,</b> peça só as plantas que você vai medir, salvas num arquivo novo (comando <b>WBLOCK</b>). Num caso deste mês, as plantas eram menos de 1% do peso: o resto era imagem colada e bloco muito detalhado.</li>
 </ol>
-Se a porta der outro número, ou mudar de uma vista pra outra, a folha pode ter sido montada com cada vista numa escala. Aí nenhuma unidade resolve: o que falta é o desenho em escala real (1:1) no Modelo. Os comandos são do AutoCAD; em outro programa o caminho pode mudar, mas o teste é o mesmo.
 </div>
+<p style="margin:0 0 18px;padding:10px 14px;background:#FFFBEB;border-radius:8px;font-size:14px;line-height:1.6;color:#78350F;">&#128161; <b>Pronta pra copiar e mandar ao projetista:</b> “Pode me mandar o DWG das plantas, com o desenho no Modelo em escala real? Se passar de 60 MB, só as plantas que vou medir, num arquivo novo.”</p>
 <b style="color:#0F172A;font-size:15px;">&#10024; Vale saber sobre a sua planilha</b>
 <ul style="margin:8px 0 14px;padding-left:20px;font-size:14px;line-height:1.6;">
-<li style="margin-bottom:8px;"><b>Escala em dúvida fica sem selo.</b> Quando a unidade não fecha, as quantidades em metro, m² e m³ daquelas pranchas saem sem o selo ✓ MEDIDO do CAD, e a página do projeto mostra o aviso ⚠ ESCALA SUSPEITA com o motivo. As contagens de peças não mudam, porque contar não depende de escala. Corrigiu a unidade? É só enviar de novo.</li>
-<li style="margin-bottom:8px;"><b>PDF e CAD medem coisas diferentes.</b> De um PDF, sai como medido só o número escrito num quadro ou numa tabela da prancha, e que confere com o texto do arquivo; o resto sai como estimativa. É no DWG e no DXF que comprimento, área e contagem podem sair medidos do próprio desenho. <a href="https://ai.arq.br/levantamento-de-quantitativos-dwg-dxf.html?utm_source=newsletter&utm_campaign=out26" style="color:#4F46E5;">Veja como preparar o arquivo</a>.</li>
-<li style="margin-bottom:8px;"><b>Cronograma com a conta à vista.</b> Os percentuais de cada serviço fecham em 100% nos meses, e a duração sai da quantidade sempre que a fase tem coeficiente pra isso. Quando não tem, a coluna Origem da duração avisa que é só um prazo de referência, pra você ajustar.</li>
-<li><b>A tela pergunta antes de processar.</b> Se o nome dos arquivos indica estrutura e você marcou Arquitetura, ou o contrário, a tela pergunta qual leitura você quer antes de enviar.</li>
+<li style="margin-bottom:8px;"><b>Arquivo grande diz quanto cabe.</b> Quando o DWG passa do que a gente lê de uma vez (hoje, 62 MB), a tela e o e-mail dizem o tamanho e o passo a passo pra reduzir.</li>
+<li style="margin-bottom:8px;"><b>A tipologia da obra não vem mais marcada.</b> O campo começa vazio e o Processar pede a escolha, porque ela entra na leitura, na planilha, no memorial e no prazo do cronograma.</li>
+<li style="margin-bottom:8px;"><b>Esquadria repetida ganha aviso.</b> Quando a mesma esquadria (mesmo código) aparece no quadro, na fachada ou no corte e também na planta, a linha avisa pra você conferir se não foi contada duas vezes. A quantidade não muda.</li>
+<li><b>Revisão mais limpa.</b> Os avisos que pedem ação ficam no topo e as notas por prancha se recolhem. No celular, a primeira linha já aparece na primeira tela.</li>
 </ul>
-<p style="margin:0 0 18px;padding:10px 14px;background:#FFFBEB;border-radius:8px;font-size:14px;line-height:1.6;color:#78350F;">&#128161; <b>Dica:</b> feche o arquivo no AutoCAD antes de enviar. Arquivo aberto no programa, em pasta de nuvem que ainda não baixou ou em pasta de rede pode derrubar o envio logo no começo.</p>
 <div style="background:#F1F5F9;border-radius:10px;padding:16px;text-align:center;margin:0 0 18px;">
-<p style="margin:0 0 12px;font-size:15px;color:#0F172A;"><b>Tem projeto novo?</b> Faça o teste da porta e suba o DWG ou DXF. Durante o beta é <b>grátis</b>, quantos projetos você quiser — sem cartão.</p>
-<a href="https://ai.arq.br/dashboard.html?utm_source=newsletter&utm_campaign=out26" style="display:inline-block;background:#4F46E5;color:#fff;text-decoration:none;padding:12px 24px;border-radius:10px;font-size:15px;font-weight:600;">Abrir o AI.arq</a>
-<p style="margin:12px 0 0;font-size:13px;line-height:1.6;color:#475569;">Ainda não subiu nenhum projeto? <a href="https://ai.arq.br/exemplo.html?utm_source=newsletter&utm_campaign=out26" style="color:#4F46E5;">Veja o exemplo</a> com a planilha, o cronograma e o rascunho do memorial.</p>
+<p style="margin:0 0 12px;font-size:15px;color:#0F172A;"><b>Tem projeto novo?</b> Peça o DWG e suba aqui. Durante o beta é <b>grátis</b>, quantos projetos você quiser — sem cartão.</p>
+<a href="https://ai.arq.br/dashboard.html?utm_source=newsletter&utm_campaign=nov26" style="display:inline-block;background:#4F46E5;color:#fff;text-decoration:none;padding:12px 24px;border-radius:10px;font-size:15px;font-weight:600;">Abrir o AI.arq</a>
+<p style="margin:12px 0 0;font-size:13px;line-height:1.6;color:#475569;">Ainda não subiu nenhum projeto? <a href="https://ai.arq.br/exemplo.html?utm_source=newsletter&utm_campaign=nov26" style="color:#4F46E5;">Veja o exemplo</a> com a planilha, o cronograma e o rascunho do memorial.</p>
 </div>
 <div style="border-top:1px solid #eef2f7;padding-top:16px;font-size:14px;color:#475569;">Um abraço,<br><b style="color:#0F172A;">Pedro</b> <span style="color:#475569;">— AI.arq</span>
-<p style="margin:12px 0 0;font-size:14px;line-height:1.6;">Ficou na dúvida com o seu arquivo? Fala com a gente no WhatsApp.</p>
-<div style="margin-top:8px;"><a href="{{WPP}}" style="display:inline-block;border:1px solid #25D366;color:#128C4A;text-decoration:none;padding:8px 14px;border-radius:8px;font-size:13px;font-weight:600;">&#128172; Falar no WhatsApp</a></div>
-<p style="margin:14px 0 0;font-size:13px;line-height:1.6;color:#475569;"><b>P.S.:</b> saiu no blog: <a href="https://ai.arq.br/blog/posts/memorial-a-partir-do-quantitativo-caminho-inverso.html?utm_source=newsletter&utm_campaign=out26" style="color:#4F46E5;">Memorial a partir do quantitativo: o caminho inverso</a>.</p></div>
-<div style="margin-top:14px;font-size:11px;color:#475569;line-height:1.6;">Você recebe porque tem conta no AI.arq. <a href="{{UNSUB}}" style="color:#4F46E5;">Sair da lista</a> &middot; <a href="https://ai.arq.br/privacidade.html?utm_source=newsletter&utm_campaign=out26" style="color:#4F46E5;">Privacidade</a></div>
+<p style="margin:12px 0 0;font-size:14px;line-height:1.6;">Ficou na dúvida com o seu arquivo? É só responder este e-mail.</p>
+<p style="margin:14px 0 0;font-size:13px;line-height:1.6;color:#475569;"><b>P.S.:</b> saiu no blog: <a href="https://ai.arq.br/blog/posts/conferir-dwg-dxf-antes-de-levantar-quantitativo.html?utm_source=newsletter&utm_campaign=nov26" style="color:#4F46E5;">Antes de levantar o quantitativo: 10 conferências no DWG e no DXF</a>.</p></div>
+<div style="margin-top:14px;font-size:11px;color:#475569;line-height:1.6;">Você recebe porque tem conta no AI.arq. <a href="{{UNSUB}}" style="color:#4F46E5;">Sair da lista</a> &middot; <a href="https://ai.arq.br/privacidade.html?utm_source=newsletter&utm_campaign=nov26" style="color:#4F46E5;">Privacidade</a></div>
 </div></div></div>"""
 
 import hmac as _hmac_nl, hashlib as _hashlib_nl
@@ -28196,10 +28194,19 @@ def _tirar_quem_ja_recebeu(subject, recipients, dias=7):
     return fica
 
 
+# 🩸 30/10/2026 — a edição de outubro parou no 231º e-mail: cada envio abre conexão
+# e login novos no Google (~35 por minuto) e o Google derrubou o SMTP em ondas,
+# levando junto uma boas-vindas. A 2ª rodada, 88 de uma vez, passou. Com a lista
+# passando de 400, a pausa entre mensagens deixa o ritmo em ~13 por minuto.
+# Só entre uma mensagem e a seguinte: o teste pro admin (1 destinatário) não espera.
+_NEWSLETTER_PAUSA_S = 3.0
+
+
 def _newsletter_blast(subject, html_template, recipients, pular_quem_ja_recebeu=True):
     """Manda html_template (com {{SAUDACAO}} e {{UNSUB}}) pra cada (email, nome).
     Retorna (sent, fail). Best-effort por destinatário. Usado pelo envio manual e
-    pelo tick agendado. Pula quem já recebeu esta edição (só o teste pro admin não pula)."""
+    pelo tick agendado. Pula quem já recebeu esta edição (só o teste pro admin não pula).
+    Espera `_NEWSLETTER_PAUSA_S` entre uma mensagem e a seguinte."""
     import urllib.parse as _up
     if pular_quem_ja_recebeu:
         recipients = _tirar_quem_ja_recebeu(subject, recipients)
@@ -28207,7 +28214,9 @@ def _newsletter_blast(subject, html_template, recipients, pular_quem_ja_recebeu=
             return 0, 0
     sent = 0
     fail = 0
-    for email, name in recipients:
+    for _i_nl, (email, name) in enumerate(recipients):
+        if _i_nl and _NEWSLETTER_PAUSA_S > 0:
+            time.sleep(_NEWSLETTER_PAUSA_S)
         try:
             first = (name or "").strip().split(" ")[0] if (name or "").strip() else ""
             greet = f"Olá, {first}!" if first else "Olá, tudo bem?"
