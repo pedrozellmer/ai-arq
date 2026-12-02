@@ -91,7 +91,7 @@
      que é ligado por addEventListener e não casava com a regra do onclick */
   .so-leitura #btn-review, .so-leitura #expansao-disciplinas, .so-leitura #pd-prompt, .so-leitura [data-coer],
   .so-leitura #aviso-coerencia, .so-leitura .aviso-coerencia,
-  .sem-baixar #btn-download { display: none !important; }
+  .sem-baixar #btn-download, .sem-baixar #btn-download-visao { display: none !important; }
   .so-leitura .card-clickable-review { cursor: default !important; }
 </style>
 </head>
@@ -473,6 +473,19 @@
       <div id="rx-bar-confirmar" class="bg-amber-400" style="width:0%"></div>
     </div>
     <p id="rx-pct" class="text-xs text-gray-500 mt-2"></p>
+    <!-- 01/12/2026 — A PLANILHA NAO TINHA BOTAO NA TELA QUE ABRE.
+         O XLSX so existia em #entregas-section, na vista "quantitativo" (nasce
+         hidden); a pagina abre na "visao". Um cliente perguntou "onde esta a
+         planilha?" na avaliacao e nunca baixou. Este botao e o atalho na vista
+         que abre; o de #entregas-section continua. Guarda:
+         backend/tests/test_a_planilha_baixa_da_tela_que_abre.py -->
+    <div class="mt-4 flex flex-wrap items-center gap-3">
+      <a id="btn-download-visao" href="#" style="pointer-events:none;opacity:0.6"
+         class="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold no-underline transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v12m0 0l-4-4m4 4l4-4M4 20h16"/></svg>
+        Baixar planilha (XLSX)
+      </a>
+    </div>
   </div>
 
   <!-- 31/08/2026 - ESTE CARTAO MOROU NA VISTA ERRADA A VIDA TODA.
@@ -1256,6 +1269,20 @@ async function carregarStatsEntregas(itensJaLidos) {
         // contavam como "baixou". `downloadProtected` devolve true/false exatamente pra isso.
         const _ok = await downloadProtected(`${API_BASE}/api/download/${jobId}`, `quantitativos_aiarq_${jobId}.xlsx`);
         if (window.trackEvent) trackEvent('download_xlsx', { job_id: jobId, tela: 'projeto', motivo: _ok ? 'ok' : 'falhou' });
+      });
+    }
+    // Atalho do XLSX na Visão geral (01/12): mesmo download, rótulo próprio na
+    // telemetria pra medir quantos baixam pela tela que abre.
+    const btnDownloadVisao = document.getElementById('btn-download-visao');
+    if (btnDownloadVisao) {
+      btnDownloadVisao.style.pointerEvents = '';
+      btnDownloadVisao.style.opacity = '';
+      btnDownloadVisao.style.cursor = 'pointer';
+      btnDownloadVisao.setAttribute('href', 'javascript:void(0)');
+      btnDownloadVisao.addEventListener('click', async (e) => {
+        e.preventDefault();
+        const _ok = await downloadProtected(`${API_BASE}/api/download/${jobId}`, `quantitativos_aiarq_${jobId}.xlsx`);
+        if (window.trackEvent) trackEvent('download_xlsx', { job_id: jobId, tela: 'projeto-visao', motivo: _ok ? 'ok' : 'falhou' });
       });
     }
     enableLink('btn-cronograma', `cronograma.html?job=${jobId}`);
