@@ -81,7 +81,7 @@
   .so-leitura #btn-edit-client, .so-leitura #client-edit, .so-leitura #client-data, .so-leitura #btn-reprocess,
   .so-leitura #reprocess-box, .so-leitura #btn-upload-quote, .so-leitura #cotacoes-section,
   .so-leitura #btn-upload-rev, .so-leitura #cad-upload-btn, .so-leitura #cad-upload-status,
-  .so-leitura #area-prompt, .so-leitura #feedback-card, .so-leitura #chat-quant, .so-leitura #caminhos-card,
+  .so-leitura #area-prompt, .so-leitura #unidade-prompt, .so-leitura #feedback-card, .so-leitura #chat-quant, .so-leitura #caminhos-card,
   .so-leitura [onclick^="saveProjectAndClient"], .so-leitura [onclick^="enviarRespostasProc"],
   .so-leitura [onclick^="submitInformed"], .so-leitura [onclick^="switchUploadTab"],
   .so-leitura [onclick^="sendFeedback"], .so-leitura [onclick^="openClientEdit"],
@@ -252,6 +252,27 @@
           <summary id="proj-notas-titulo" class="text-sm font-medium text-amber-900 cursor-pointer"></summary>
           <ul id="proj-notas-lista" class="mt-2 space-y-1.5 text-sm text-amber-800 max-h-64 overflow-y-auto"></ul>
         </details>
+      </div>
+    </div>
+  </div>
+<!-- 🔑 04/12/2026 — EM QUE UNIDADE VOCÊ DESENHOU? Quando o motor chutou a
+     unidade (nenhuma cota provou), nada daquelas pranchas sai medido. Em 90
+     dias, 66 projetos; reenviar com a unidade corrigida no CAD deu certo em 1
+     de 8. A resposta volta pelo reprocesso, e o motor confere pela espessura
+     das paredes e pelo texto antes de medir (decisão do Pedro). Só aparece
+     com a chave PERGUNTA_UNIDADE_NA_TELA=1 (o servidor decide). -->
+<div id="unidade-prompt" class="hidden rounded-xl border-2 border-indigo-200 bg-indigo-50 p-5">
+    <div class="flex items-start gap-3">
+      <span class="text-2xl shrink-0" aria-hidden="true">📏</span>
+      <div class="flex-1">
+        <h3 class="font-semibold text-indigo-900 mb-1">Em que unidade você desenhou?</h3>
+        <p id="unidade-prompt-texto" class="text-sm text-indigo-800 mb-3"></p>
+        <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Unidade do desenho">
+          <button type="button" data-unidade="m" class="unidade-opcao px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg font-medium">Metros</button>
+          <button type="button" data-unidade="cm" class="unidade-opcao px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg font-medium">Centímetros</button>
+          <button type="button" data-unidade="mm" class="unidade-opcao px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg font-medium">Milímetros</button>
+          <span id="unidade-msg" class="text-sm" aria-live="polite"></span>
+        </div>
       </div>
     </div>
   </div>
@@ -1538,6 +1559,7 @@ async function carregarStatsEntregas(itensJaLidos) {
   safeRun(() => renderHeader(proj), 'renderHeader');
   safeRun(() => renderMetrics(proj, items), 'renderMetrics');
   safeRun(() => renderWarnings(proj.warnings || []), 'renderWarnings');
+  if (!emProcesso && !emErro) safeRun(() => maybeShowUnidadePrompt(proj), 'maybeShowUnidadePrompt');
   safeRun(() => maybeShowAreaPrompt(proj, items), 'maybeShowAreaPrompt');
   safeRun(() => maybeShowPeDireitoPrompt(proj, items), 'maybeShowPeDireitoPrompt');
   safeRun(() => renderCaminhos(proj, items), 'renderCaminhos');   // depois dos convites: lê quem apareceu
@@ -2283,6 +2305,7 @@ window.switchUploadTab = switchUploadTab;
       'erro-block',             // 3. estado vivo: erro (condicional)
       'caminhos-card',          // 3b. por que há linhas em branco e o que fazer (condicional)
       'proj-warnings',          // 4. avisos do motor (condicional)
+      'unidade-prompt',         // 4a. em que unidade você desenhou? (condicional — unidade chutada)
       'area-prompt',            // 4b. informe a metragem (condicional — planta sem cota)
       'pd-prompt',              // 4c. informe o pé-direito (condicional — pintura de parede em branco)
       'dados-card',             // 5. dados do projeto/cliente (orientacao)
@@ -3408,6 +3431,63 @@ function _contarAvisoDoTopo() {
 // preenchidas: quem decide item a item é a honestidade de área no backend, e
 // prometer número que não depende da tela é a mentira que a gente vive
 // consertando.
+// 🔑 04/12/2026 — "Em que unidade você desenhou?" Quem decide se pergunta é o
+// SERVIDOR (`/unidade-a-confirmar`: chave + log do motor); a tela só mostra.
+// 🪤 O texto NÃO promete medir: o motor só mede se a parede e o texto do
+// desenho fecharem na unidade dita — senão segue estimado, e diz por quê.
+async function maybeShowUnidadePrompt(proj) {
+  try {
+    const jid = proj && (proj.job_id || jobId);
+    if (!jid) return;
+    const r = await authFetch(`${API_BASE}/api/project/${jid}/unidade-a-confirmar`);
+    if (!r.ok) return;
+    const d = await r.json();
+    if (!d || !d.perguntar) return;
+    const palp = d.palpite ? ` A gente leu como <b>${d.palpite}</b>, mas é um palpite.` : '';
+    document.getElementById('unidade-prompt-texto').innerHTML =
+      'O arquivo não diz com prova em que unidade o desenho foi feito (nenhuma cota confirmou).' + palp +
+      ' Por isso comprimentos e áreas saíram como <b>&#9888; estimado</b>. Diga a unidade e a gente' +
+      ' refaz a planilha nela. Se a espessura das paredes e o tamanho do texto do desenho fecharem' +
+      ' nessa unidade, as medidas saem <b>&#10003; medidas</b>; se não fecharem, continuam estimadas' +
+      ' e a gente diz por quê. <b>Grátis no beta.</b>';
+    const card = document.getElementById('unidade-prompt');
+    card.classList.remove('hidden');
+    try { if (window.trackEvent) trackEvent('unidade_pergunta_vista', { job_id: jid, palpite: d.palpite || '' }); } catch (_) {}
+    const nomes = { m: 'metros', cm: 'centímetros', mm: 'milímetros' };
+    card.querySelectorAll('.unidade-opcao').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const un = btn.getAttribute('data-unidade');
+        const aviso = `Refazer a planilha lendo o desenho em ${nomes[un]}? A planilha atual será substituída.`;
+        const ok = window.toast
+          ? await window.toast.confirm(aviso, { ok: 'Refazer', cancel: 'Cancelar' })
+          : confirm(aviso);
+        if (!ok) return;
+        const msg = document.getElementById('unidade-msg');
+        card.querySelectorAll('.unidade-opcao').forEach(b => { b.disabled = true; });
+        msg.textContent = 'Refazendo...';
+        try {
+          const res = await authFetch(`${API_BASE}/api/project/${jid}/reprocess`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ unidade: un }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.detail || 'Erro');
+          try { if (window.trackEvent) trackEvent('unidade_confirmada', { job_id: jid, unidade: un }); } catch (_) {}
+          msg.textContent = 'Pronto: a planilha nova está sendo feita. Vou abrir em 5s.';
+          setTimeout(() => {
+            if (data.new_job_id) window.location.href = `projeto.html?job_id=${data.new_job_id}`;
+            else window.location.reload();
+          }, 5000);
+        } catch (e) {
+          msg.textContent = 'Não deu pra refazer: ' + e.message;
+          card.querySelectorAll('.unidade-opcao').forEach(b => { b.disabled = false; });
+        }
+      });
+    });
+  } catch (_) { /* a pergunta nunca quebra a página */ }
+}
+
 const _AREA_M2_UI = ['m²', 'm2', 'm2.', 'm².'];
 function maybeShowAreaPrompt(proj, items) {
   try {

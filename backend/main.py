@@ -11054,6 +11054,9 @@ _CHAVES_AVALIAVEIS = frozenset({
     "CONTAR_BLOCO_DINAMICO",
     # 04/12: a área dentro de perspectiva não é medida (não é verdadeira grandeza)
     "PERSPECTIVA_SEM_AREA",
+    # 04/12: "=1" avalia como se o cliente tivesse confirmado METRO na tela (o
+    # extrator lê o valor como fator; a avaliação só aceita 0/1)
+    "UNIDADE_DO_CLIENTE",
     # 11/11: correção do cliente que não casou pelo nome avisa a provável irmã
     "FUSAO_AVISO_DOBRO",
     # 18/10: a base copiada em plantas temáticas do mesmo andar conta 1×
@@ -11279,10 +11282,24 @@ def _env_da_extracao(job_id: str):
     por cima (só job de avaliação que pediu chaves)."""
     chaves = _CHAVES_DA_AVALIACAO.get(str(job_id or ""))
     if not chaves or not str(job_id).startswith("ev"):
+        chaves = None
+    # 🔑 04/12: a unidade que o cliente confirmou no reprocesso (só o job dele)
+    _f_cli = _UNIDADE_DO_CLIENTE_DO_JOB.get(str(job_id or ""))
+    if chaves is None and _f_cli is None:
         return None
     env = dict(os.environ)
-    env.update(chaves)
+    env.update(chaves or {})
+    if _f_cli is not None:
+        env["UNIDADE_DO_CLIENTE"] = repr(float(_f_cli))
     return env
+
+
+# 🔑 04/12/2026 — job_id → fator (m/unidade) que o cliente confirmou na tela
+# ("em que unidade você desenhou?"). Preenchido pela rota de reprocesso, lido
+# pelo `_env_da_extracao`. Em memória: se o servidor reiniciar no meio, o job
+# roda sem a resposta — sai como sairia antes (estimado), nunca mais medido.
+_UNIDADE_DO_CLIENTE_DO_JOB: dict = {}
+_UNIDADES_DA_TELA = {"m": 1.0, "cm": 0.01, "mm": 0.001}
 
 
 def _chave_do_job(job_id: str, nome: str, padrao: str = "0") -> str:
@@ -15371,6 +15388,13 @@ def _resumo_escala_arquivo(caminho: str, md: dict) -> dict:
                 float(_nc["escolha"]), "")
             return {"nome": nome, "status": "nota", "n": max(_cts) if _cts else 0,
                     "unidade": _uni_nota}
+        if md.get("unidade_confirmada_pelo_cliente"):
+            # 🔑 04/12/2026 — o cliente disse a unidade e a parede e o texto do
+            # desenho fecham nela (`conferencia_fisica_da_unidade`).
+            _m_cli = _re.search(r"fator=([0-9.]+)", str(md.get("unidade_do_cliente") or ""))
+            _uni_cli = {"0.001": "milímetro", "0.01": "centímetro", "0.1": "decímetro",
+                        "1": "metro"}.get(_m_cli.group(1) if _m_cli else "", "")
+            return {"nome": nome, "status": "cliente", "n": 0, "unidade": _uni_cli}
         if md.get("unidade_contradita_pela_parede"):
             # 🩸 30/09/2026 (H51) — a espessura das paredes desmente a unidade
             # lida: é a razão mais concreta, e o texto já diz o fator provável.
@@ -15449,7 +15473,7 @@ def _linhas_escala_projeto(arqs: list, n_medidos: int = -1,
     a gente parou. `n_medidos = -1` significa "não deu pra saber", e aí nada é
     afirmado.
     """
-    provadas = [a for a in arqs if a.get("status") in ("cotas", "rotulo", "consenso", "nota")]
+    provadas = [a for a in arqs if a.get("status") in ("cotas", "rotulo", "consenso", "nota", "cliente")]
     sem = [a for a in arqs if a.get("status") == "sem_prova"]
     # 🚨 01/09 (caso cliente-80): 'alerta' não gerava linha NENHUMA — o desfecho
     # mais grave era o único mudo. Vai PRIMEIRO, porque "a escala está suspeita"
@@ -15530,6 +15554,10 @@ def _linhas_escala_projeto(arqs: list, n_medidos: int = -1,
                 # 30/09: a nota diz a unidade; as cotas desenhadas à mão confirmam
                 partes.append(f"{a['nome']}: a nota do desenho diz {a.get('unidade') or 'a unidade'} "
                               f"e {a.get('n') or 'as'} cotas desenhadas batem com a geometria")
+            elif a["status"] == "cliente":
+                # 04/12: a unidade veio do cliente; o desenho conferiu
+                partes.append(f"{a['nome']}: você confirmou {a.get('unidade') or 'a unidade'} e a "
+                              f"espessura das paredes e a altura do texto fecham nela")
             else:
                 partes.append(f"{a['nome']}: usa a escala provada por cota em outra prancha deste projeto{u}")
         _linha_ok = "✅ Escala conferida pelo próprio desenho — " + "; ".join(partes) + "."
@@ -17589,7 +17617,9 @@ def process_job(job_id: str, file_paths: list[str], work_dir: str,
                             f"elem_archicad=[{_md_u.get('elementos_archicad') or '-'}] "
                             # 📏 26/09 (job 32a27efc): DIMLFAC efetivo por cota —
                             # mede no acervo quantas pranchas são folha de papel.
-                            f"lfac={_md_u.get('lfac_por_cota') or '-'}",
+                            f"lfac={_md_u.get('lfac_por_cota') or '-'} "
+                            # 📏 04/12: a unidade que o cliente confirmou e a conferência
+                            f"cliente={_md_u.get('unidade_do_cliente') or '-'}",
                             job_id)
                         try:
                             _res_esc = _resumo_escala_arquivo(dxf_path, _md_u)
@@ -24220,7 +24250,7 @@ bloco — só cite os que estão no inventário deste arquivo."""
                     except NameError:
                         _esc_email = []     # fatia sem o laço dos CAD
                     _esc_provada = bool(_esc_email) and all(
-                        (_a or {}).get("status") in ("cotas", "rotulo", "consenso", "nota")
+                        (_a or {}).get("status") in ("cotas", "rotulo", "consenso", "nota", "cliente")
                         for _a in _esc_email)
                     _subj_pp, _html_pp = _build_leu_sem_medir_email(
                         _nm, _rows[0].get("project_name") or "", job_id,
@@ -38230,6 +38260,50 @@ def _nome_do_reprocesso(nome) -> str:
     return f"{base or 'Projeto'} (reprocessado)"
 
 
+_RX_FATOR_DO_LOG = _re.compile(r"\sfator=([0-9.]+)\s")
+_NOME_DO_FATOR = {1.0: "metros", 0.1: "decímetros", 0.01: "centímetros", 0.001: "milímetros"}
+
+
+def _pergunta_unidade_do_log(mensagens) -> dict:
+    """Do log `motor:unidade` de UM job: a tela deve perguntar a unidade?
+
+    Pergunta quando alguma prancha teve a unidade decidida por PALPITE
+    (`regua=corrigida_plausibilidade`) e o cliente ainda não respondeu neste
+    job (`cliente=fator=…` no log: a resposta já foi usada aqui). `palpite` é
+    a unidade que o motor usou na 1ª dessas pranchas."""
+    msgs = [str(m or "") for m in (mensagens or [])]
+    palp = [m for m in msgs if "regua=corrigida_plausibilidade" in m]
+    if not palp or any("cliente=fator=" in m for m in msgs):
+        return {"perguntar": False}
+    _m = _RX_FATOR_DO_LOG.search(palp[0])
+    _f = float(_m.group(1)) if _m else 0.0
+    _nome = next((n for f, n in _NOME_DO_FATOR.items() if abs(_f - f) <= 1e-9), "")
+    return {"perguntar": True, "palpite": _nome, "n_pranchas": len(palp)}
+
+
+@app.get("/api/project/{job_id}/unidade-a-confirmar")
+async def unidade_a_confirmar(job_id: str, request: Request):
+    """🔑 04/12/2026 — a tela do projeto pergunta "em que unidade você
+    desenhou?" quando o motor CHUTOU a unidade (plausibilidade): nada daquelas
+    pranchas sai medido. A resposta volta pelo reprocesso (`unidade` no corpo).
+    📏 90 dias: 66 projetos de cliente nessa situação; reenviar com a unidade
+    corrigida no CAD deu certo em 1 de 8. Chave PERGUNTA_UNIDADE_NA_TELA
+    (nasce 0): desligada, a resposta é sempre {"perguntar": false}."""
+    _require_project_owner(request, job_id)
+    if os.environ.get("PERGUNTA_UNIDADE_NA_TELA", "0").strip() != "1":
+        return {"perguntar": False}
+    try:
+        st, linhas = await run_in_threadpool(
+            _supa_rest_service, "GET", "error_log",
+            params={"job_id": f"eq.{job_id}", "stage": "eq.motor:unidade",
+                    "select": "message", "limit": "300"})
+    except Exception:
+        return {"perguntar": False}
+    if st != 200:
+        return {"perguntar": False}
+    return _pergunta_unidade_do_log([l.get("message") for l in (linhas or [])])
+
+
 @app.post("/api/project/{job_id}/reprocess")
 async def reprocess_project(job_id: str, request: Request):
     """Baixa os arquivos originais do Storage e cria novo job com os mesmos
@@ -38276,6 +38350,7 @@ async def reprocess_project(job_id: str, request: Request):
     # não existe — e o sintoma seria planilha vazia, não erro.
     _TIPOS_VALIDOS = {"arquitetura", "estrutura"}
     _tipo_pedido = None
+    _unidade_pedida = None       # 04/12: "m"/"cm"/"mm" — a unidade que o cliente confirmou
     try:
         _corpo = await request.json()
         _tp = str((_corpo or {}).get("project_type") or "").strip().lower()
@@ -38283,10 +38358,20 @@ async def reprocess_project(job_id: str, request: Request):
             if _tp not in _TIPOS_VALIDOS:
                 raise HTTPException(400, f"Tipo inválido: use {' ou '.join(sorted(_TIPOS_VALIDOS))}.")
             _tipo_pedido = _tp
+        _un = str((_corpo or {}).get("unidade") or "").strip().lower()
+        if _un:
+            # 🔑 PERGUNTA_UNIDADE_NA_TELA (nasce 0): desligada, a rota recusa em
+            # vez de ignorar calada — o cliente acharia que a resposta valeu.
+            if os.environ.get("PERGUNTA_UNIDADE_NA_TELA", "0").strip() != "1":
+                raise HTTPException(400, "Informar a unidade ainda não está disponível.")
+            if _un not in _UNIDADES_DA_TELA:
+                raise HTTPException(400, "Unidade inválida: use m, cm ou mm.")
+            _unidade_pedida = _un
     except HTTPException:
         raise
     except Exception:
         _tipo_pedido = None      # sem corpo / corpo não-JSON: mantém o tipo
+        _unidade_pedida = None
 
     # 1) Buscar projeto original + checar contador.
     # Bug fix 2026-05-25: antes a query usava anon key como Bearer e RLS
@@ -38447,6 +38532,16 @@ async def reprocess_project(job_id: str, request: Request):
         print(f"[reprocess] Erro ao incrementar contador: {_inc_e}")
 
     # 5) Disparar em thread (throttled pelo semáforo — 1 job por vez)
+    if _unidade_pedida:
+        # ANTES do thread: a 1ª prancha já sai com a resposta do cliente
+        _UNIDADE_DO_CLIENTE_DO_JOB[new_job_id] = _UNIDADES_DA_TELA[_unidade_pedida]
+        try:
+            _log_error("motor:unidade-do-cliente",
+                       f"cliente confirmou a unidade '{_unidade_pedida}' "
+                       f"(fator {_UNIDADES_DA_TELA[_unidade_pedida]}) -> novo job {new_job_id}",
+                       job_id, severity="info")
+        except Exception:
+            pass
     import threading
     t = threading.Thread(
         target=_process_job_throttled,

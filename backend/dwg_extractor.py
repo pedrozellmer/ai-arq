@@ -4646,6 +4646,78 @@ def unidade_contradita_pela_parede(walls, unit_factor, status_da_regua=None, tex
     return {}
 
 
+# ── A UNIDADE QUE O CLIENTE CONFIRMOU (04/12/2026) ──────────────────────────
+# 📏 Medido em 04/12: em 90 dias, 66 projetos de cliente tiveram a unidade
+# decidida por PLAUSIBILIDADE (palpite: nada sai medido) e só 1 de 8 que
+# reenviaram voltou com a unidade provada. A tela passa a perguntar ao cliente
+# "em que unidade você desenhou?" e reprocessa com a resposta.
+# 🔑 A resposta NÃO é prova sozinha. Decisão do Pedro (04/12): a linha só sai
+# medida se a CONFERÊNCIA FÍSICA concordar na unidade confirmada — parede E
+# texto. Em 49 arquivos de cliente, 16 passariam; nos outros o cliente
+# confirma e tudo segue estimado, com o motivo dito.
+_FATORES_DO_CLIENTE = (1.0, 0.1, 0.01, 0.001)
+_CONF_PLAUSIVEL_MIN = 0.55     # ≥ 55% do que pareou em 5–35 cm (espelha _ESP_FRACAO_FINA)
+
+
+def unidade_do_cliente():
+    """O fator (m por unidade) que o cliente confirmou pra este job, ou None.
+
+    Chega pelo ambiente do subprocesso de extração (`UNIDADE_DO_CLIENTE`),
+    como as chaves da avaliação. Só os fatores de metro, decímetro, centímetro
+    e milímetro valem; qualquer outra coisa é ignorada."""
+    bruto = os.environ.get("UNIDADE_DO_CLIENTE", "").strip()
+    if not bruto:
+        return None
+    try:
+        f = float(bruto)
+    except ValueError:
+        return None
+    for ok in _FATORES_DO_CLIENTE:
+        if abs(f - ok) <= 1e-9 * ok:
+            return ok
+    return None
+
+
+def conferencia_fisica_da_unidade(walls, unit_factor, texto=None) -> dict:
+    """A unidade se sustenta pelo próprio desenho? Parede E texto.
+
+    - parede: ≥ `_ESP_MIN_PARES` pares, ≥ metade do comprimento em par e
+      ≥ 55% do que pareou com espessura de 5–35 cm (medida de
+      `espessura_dos_pares`, a mesma régua que desmente a unidade);
+    - texto: ≥ `_PLAUS_TEXTO_MIN` textos no modelo e a altura mediana, nesta
+      unidade, entre 5 cm e 1 m (`_PLAUS_TEXTO_OK`).
+    Devolve {'ok', 'parede_ok', 'texto_ok', 'porque'}; `porque` é a frase pro
+    cliente quando não passa."""
+    uf = float(unit_factor or 0.0)
+    if uf <= 0:
+        return {"ok": False, "parede_ok": False, "texto_ok": False, "porque": "sem fator"}
+    e = espessura_dos_pares(walls, uf) if walls else {}
+    parede_ok = bool(e) and e["n"] >= _ESP_MIN_PARES and e["em_par"] >= _ESP_FRACAO_PAR \
+        and e["plausivel"] >= _CONF_PLAUSIVEL_MIN
+    n_t, h = (texto or (0, 0.0))[:2]
+    texto_m = float(h or 0.0) * uf
+    texto_ok = n_t >= _PLAUS_TEXTO_MIN and \
+        _PLAUS_TEXTO_OK[0] <= texto_m <= _PLAUS_TEXTO_OK[1]
+    motivos = []
+    if not parede_ok:
+        if not e or e["n"] < _ESP_MIN_PARES or e["em_par"] < _ESP_FRACAO_PAR:
+            motivos.append("o desenho não tem parede em duas linhas pra conferir a espessura")
+        else:
+            motivos.append("nessa unidade só %d%% das paredes ficam entre 5 e 35 cm"
+                           % round(100 * e["plausivel"]))
+    if not texto_ok:
+        if n_t < _PLAUS_TEXTO_MIN:
+            motivos.append("há pouco texto no desenho pra conferir a altura da letra")
+        else:
+            motivos.append("nessa unidade a letra do texto mediria %s"
+                           % ("%.1f cm" % (texto_m * 100) if texto_m < 1 else "%.2f m" % texto_m))
+    return {"ok": parede_ok and texto_ok, "parede_ok": parede_ok, "texto_ok": texto_ok,
+            "porque": "; ".join(motivos),
+            "parede": ({k: round(e[k], 3) if isinstance(e[k], float) else e[k]
+                        for k in ("n", "em_par", "plausivel")} if e else {}),
+            "texto_m": round(texto_m, 3), "n_texto": n_t}
+
+
 def espessura_dos_pares(walls, unit_factor) -> dict:
     """A MEDIDA da régua da espessura, sem a decisão ({} sem trecho que baste).
 
@@ -10619,6 +10691,23 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
         # metadata em vez de rebaixar tudo pra estimado
         dim_check["heuristica_superada"] = " | ".join(unit_warnings)
         unit_warnings = []
+    # 🔑 04/12/2026 — a unidade que o CLIENTE confirmou (ver
+    # `conferencia_fisica_da_unidade`). Só na prancha em que a unidade saiu de
+    # PALPITE (plausibilidade): prancha com prova (cota, DIMLFAC, rótulo) ou
+    # com o cabeçalho firme não é tocada — num projeto em metros, o detalhe
+    # legitimamente em milímetros não pode virar ×1000. O fator do cliente
+    # entra aqui; o alerta fica até a conferência física decidir, lá embaixo,
+    # quando as paredes já estiverem lidas.
+    _cliente_un = None
+    _f_cliente = unidade_do_cliente()
+    if _f_cliente and dim_check.get("status") == "corrigida_plausibilidade":
+        _cliente_un = {"fator": _f_cliente, "palpite": unit_factor}
+        unit_factor = _f_cliente
+        # refeita no fator do cliente, SEM a frase do palpite: se a extensão
+        # do desenho não fecha nessa unidade, o aviso de extensão continua
+        _, unit_warnings = _validate_unit_factor(doc, unit_factor)
+        logger.warning("[unit-cliente] %s: o cliente confirmou fator %s (palpite era %s)",
+                       os.path.basename(filepath), _f_cliente, _cliente_un["palpite"])
     # 🩸 26/09/2026 — job 32a27efc: a FOLHA inteira desenhada no modelo, cada
     # vista numa escala (ver `folha_de_papel_no_modelo`). Roda DEPOIS da
     # cascata e fora dela: não escolhe fator — não existe um que sirva — só
@@ -10658,6 +10747,9 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
         logger.info("[unit-consenso] %s: fator %s -> %s (escala provada por cota em "
                     "outra prancha do projeto)", os.path.basename(filepath),
                     _unit_consenso[0], _unit_consenso[1])
+        # a escala PROVADA em outra prancha vale mais que a resposta do
+        # cliente: a dele não foi usada aqui, então não é ela que se confere
+        _cliente_un = None
     # ── Unidade IMPERIAL em projeto brasileiro: desconfiar, nunca corrigir ────
     # Medido em 10/08/2026 no `error_log` (stage motor:unidade): 9 pranchas
     # declararam Polegadas — 6 da escola pública da cliente-16 (349e75a5, todas as
@@ -12250,6 +12342,34 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
                 logger.warning("[unit-parede] %s: %s", os.path.basename(filepath), _pf)
     except Exception as _epf:
         logger.warning("[unit-parede] falhou (não-fatal): %s", _epf)
+    # 🔑 04/12: a unidade do cliente passa pela conferência física (parede E
+    # texto) — ANTES do eixo, pelo mesmo motivo da régua acima. Passou: o
+    # alerta do palpite sai e a prancha pode sair medida. Não passou: segue
+    # estimada, e o alerta diz ao cliente o que não fechou.
+    if _cliente_un is not None:
+        _nome_cli = _nome_da_unidade(_cliente_un["fator"]) or ("fator %g" % _cliente_un["fator"])
+        try:
+            _cf = conferencia_fisica_da_unidade(walls, unit_factor, _texto_mediano_do_modelo(doc))
+        except Exception as _ecf:          # conferência que falha não confirma nada
+            logger.warning("[unit-cliente] conferência falhou (não-fatal): %s", _ecf)
+            _cf = {"ok": False, "porque": "a conferência não rodou"}
+        if _cf.get("ok") and unit_warnings:
+            # parede e texto fecham, mas o tamanho do desenho não: não confirma
+            _cf = dict(_cf, ok=False, porque="o tamanho do desenho não fecha nessa unidade (%s)"
+                       % str(unit_warnings[0])[:120])
+        metadata["unidade_do_cliente"] = "fator=%g palpite=%g ok=%d parede=%s texto_m=%s" % (
+            _cliente_un["fator"], _cliente_un["palpite"], int(bool(_cf.get("ok"))),
+            _cf.get("parede") or "-", _cf.get("texto_m", "-"))
+        if _cf.get("ok"):
+            metadata.pop("alerta_unidade", None)
+            metadata["unidade_confirmada_pelo_cliente"] = (
+                "unidade confirmada por você (%s) e conferida no desenho: a espessura "
+                "das paredes e a altura do texto fecham nessa unidade" % _nome_cli)
+        else:
+            metadata["alerta_unidade"] = (
+                "você confirmou %s, mas o desenho não deu pra conferir: %s. As quantidades "
+                "foram lidas em %s e saem como estimativa"
+                % (_nome_cli, _cf.get("porque") or "-", _nome_cli))
     # 26/09: parede em duas faces também mede pelo EIXO (ver a função)
     _zona_cinza_parede: dict = {}
     _faces_espessas: list = []          # E12: a parede de mais de 40 cm (ver a função)
