@@ -10325,6 +10325,27 @@ def vista_e_corte(titulo):
         _minusculo_sem_acento(_RE_SUBLINHADO_AUTOCAD.sub("", titulo or ""))))
 
 
+#: 04/12: perspectiva é vista, mas NÃO em verdadeira grandeza — a área desenhada
+#: nela não é a área da peça. Ver `vista_e_perspectiva`.
+_RE_DESENHO_PERSPECTIVA = _re.compile(r"\bperspectiv")
+
+
+def vista_e_perspectiva(titulo):
+    """True quando a vista é uma PERSPECTIVA ("PERSPECTIVA 01", "corte
+    perspectivado"). Elevação, fachada e corte são projeção ortogonal: a área
+    da hachura ali é a do revestimento. Na perspectiva o plano está encurtado,
+    então a área desenhada não mede nada.
+
+    🩸 04/12/2026 — 2 projetos de cliente (17/11 e 23/10) tiraram da MESMA
+    perspectiva "impermeabilização de laje de varanda 670,65 m²" e
+    "revestimento de fachada 716,68 m²", os dois BRANCOS: a perspectiva caía
+    em 'vista' e a área da vista fica (é onde mora o revestimento de parede).
+    Usada só com a chave PERSPECTIVA_SEM_AREA (ver `aplicar_leitura_por_folha`).
+    """
+    return bool(_RE_DESENHO_PERSPECTIVA.search(
+        _minusculo_sem_acento(_RE_SUBLINHADO_AUTOCAD.sub("", titulo or ""))))
+
+
 _ORDINAIS = {
     "primeiro": 1, "segundo": 2, "terceiro": 3, "quarto": 4, "quinto": 5,
     "sexto": 6, "setimo": 7, "oitavo": 8, "nono": 9, "decimo": 10,

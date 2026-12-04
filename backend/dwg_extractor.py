@@ -8616,15 +8616,22 @@ def aplicar_leitura_por_folha(walls, hatches, polygon_areas, blocks, mapa) -> di
 
     if so_plantas_de_um_andar and not corte_no_nome:
         return _nada_muda()
-    from engine_rules import vista_e_corte
+    from engine_rules import vista_e_corte, vista_e_perspectiva
     corte = {id(f): vista_e_corte(f.get("titulo", "")) for f in regs if f["tipo"] == "vista"}
+    # 🩸 04/12/2026 — a área dentro de PERSPECTIVA sai inteira (não é verdadeira
+    # grandeza). Chave PERSPECTIVA_SEM_AREA, nasce 0: com 0, nada muda.
+    perspectiva = ({id(f): vista_e_perspectiva(f.get("titulo", "")) for f in regs
+                    if f["tipo"] == "vista"}
+                   if os.environ.get("PERSPECTIVA_SEM_AREA", "0").strip() == "1" else {})
     _NA_VISTA = -1                  # bloco: decide depois, pelo resto do arquivo
 
-    ultimo = {"vista": False}       # o peso que acabou de sair veio da regra da vista?
+    # o peso que acabou de sair veio da regra da vista? e da perspectiva?
+    ultimo = {"vista": False, "perspectiva": False}
 
     def peso(p, grandeza):
         """grandeza: 'm' (comprimento), 'm2' (área) ou 'bl' (bloco)."""
         ultimo["vista"] = False
+        ultimo["perspectiva"] = False
         if p is None:
             return 1
         tocam = [f for f in regs if _dentro(p, f["caixa"])]
@@ -8645,6 +8652,9 @@ def aplicar_leitura_por_folha(walls, hatches, polygon_areas, blocks, mapa) -> di
         if grandeza == "m":
             return 0
         if grandeza == "m2":
+            if perspectiva and all(perspectiva.get(id(f)) for f in tocam):
+                ultimo["perspectiva"] = True
+                return 0
             return 0 if all(corte[id(f)] for f in tocam) else 1
         return _NA_VISTA
 
@@ -8687,7 +8697,8 @@ def aplicar_leitura_por_folha(walls, hatches, polygon_areas, blocks, mapa) -> di
         for h in lista:
             bb = getattr(h, "bbox", ()) or ()
             pk = peso(((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2), "m2") if len(bb) == 4 else 1
-            if pk == 0 and ultimo["vista"] and not _secao_cortada(h):
+            if (pk == 0 and ultimo["vista"] and not ultimo["perspectiva"]
+                    and not _secao_cortada(h)):
                 pk = 1                               # corte: revestimento ao fundo fica
             if pk and ultimo["vista"]:
                 # 🩸 25/09 (releitura do mesmo job): a área cheia que ficou no

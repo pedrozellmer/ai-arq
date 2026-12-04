@@ -11052,6 +11052,8 @@ _CHAVES_AVALIAVEIS = frozenset({
     "ABRIR_ELEMENTO_ARCHICAD",
     # 18/11: o bloco dinâmico (*U) conta pelo nome do dinâmico
     "CONTAR_BLOCO_DINAMICO",
+    # 04/12: a área dentro de perspectiva não é medida (não é verdadeira grandeza)
+    "PERSPECTIVA_SEM_AREA",
     # 11/11: correção do cliente que não casou pelo nome avisa a provável irmã
     "FUSAO_AVISO_DOBRO",
     # 18/10: a base copiada em plantas temáticas do mesmo andar conta 1×
