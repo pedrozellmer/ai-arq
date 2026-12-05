@@ -1559,12 +1559,14 @@ async function carregarStatsEntregas(itensJaLidos) {
   safeRun(() => renderHeader(proj), 'renderHeader');
   safeRun(() => renderMetrics(proj, items), 'renderMetrics');
   safeRun(() => renderWarnings(proj.warnings || []), 'renderWarnings');
-  if (!emProcesso && !emErro) safeRun(() => maybeShowUnidadePrompt(proj), 'maybeShowUnidadePrompt');
   safeRun(() => maybeShowAreaPrompt(proj, items), 'maybeShowAreaPrompt');
   safeRun(() => maybeShowPeDireitoPrompt(proj, items), 'maybeShowPeDireitoPrompt');
   safeRun(() => renderCaminhos(proj, items), 'renderCaminhos');   // depois dos convites: lê quem apareceu
   safeRun(() => renderDates(proj), 'renderDates');
   safeRun(() => renderFiles(proj, items), 'renderFiles');
+  // 04/12: fora da fatia acima de propósito (o guarda do convite de área exige
+  // que nada condicional more entre os renders). Assíncrono: o servidor decide.
+  if (!emProcesso && !emErro) safeRun(() => maybeShowUnidadePrompt(proj), 'maybeShowUnidadePrompt');
 
   // Estado vivo por cima dos renders (esconde o que não vale ainda):
   if (emProcesso) {
@@ -3452,7 +3454,7 @@ async function maybeShowUnidadePrompt(proj) {
       ' e a gente diz por quê. <b>Grátis no beta.</b>';
     const card = document.getElementById('unidade-prompt');
     card.classList.remove('hidden');
-    try { if (window.trackEvent) trackEvent('unidade_pergunta_vista', { job_id: jid, palpite: d.palpite || '' }); } catch (_) {}
+    try { if (window.trackEvent) trackEvent('unidade_pergunta_vista', { job_id: jid }); } catch (_) {}
     const nomes = { m: 'metros', cm: 'centímetros', mm: 'milímetros' };
     card.querySelectorAll('.unidade-opcao').forEach(btn => {
       btn.addEventListener('click', async () => {

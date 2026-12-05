@@ -37072,6 +37072,8 @@ _TRACK_ALLOWED = {
     "view_comparativo", "cotacao_enviada", "cotacao_erro", "comparativo_erro",
     "planilha_revisada_enviada", "planilha_revisada_erro",
     "reprocesso_pedido", "reprocesso_erro", "reprocesso_bloqueado",
+    # 04/12: a pergunta "em que unidade você desenhou?" (vista / respondida)
+    "unidade_pergunta_vista", "unidade_confirmada",
     # 27/09/2026 — saíram "chat_pergunta", "chat_portao_exibido" e "chat_lead_ok": quem disparava os
     # três era o chat PÚBLICO (chat-widget.js, apagado em 27/09). O chat de dentro do projeto nunca
     # disparou "chat_pergunta" — o comentário antigo dizia que sim. As linhas antigas seguem no banco.
@@ -37353,7 +37355,9 @@ async def track_event(payload: TrackPayload, request: Request):
                 # ('quantitativo', 'comparativo', 'livre'). Diz de onde o dinheiro
                 # entrou: sem isso não dá pra saber se o vínculo com o quantitativo
                 # (o nosso diferencial) é o que o arquiteto de fato usa.
-                ("origem", r"[^a-z0-9_-]", 20)):
+                ("origem", r"[^a-z0-9_-]", 20),
+                # 04/12: a unidade que o cliente confirmou na tela ('m', 'cm', 'mm')
+                ("unidade", r"[^a-z]", 4)):
             # 🩸 29/08: esta linha ficou 29 HORAS derrubando a rota inteira.
             # `re.sub` pede TRÊS argumentos (padrão, substituição, texto) e eu
             # passei dois — TypeError em TODO POST, 500 pra todo evento de todo
