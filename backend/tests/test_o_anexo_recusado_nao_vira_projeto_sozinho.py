@@ -67,7 +67,9 @@ _FUNCOES = ("startProcessing", "_acharProjetoIrmao", "_assinaturaLocalDXF",
             # 07/10: a pergunta do tipo antes do envio (test_o_tipo_estrutural_e_perguntado_antes.py)
             "_arquivosComCaraDeEstrutura", "_confirmarTipoEstrutural",
             # 22/10: o espelho (test_o_tipo_arquitetura_e_perguntado_antes.py)
-            "_arquivosComCaraDeArquitetura", "_confirmarTipoArquitetura")
+            "_arquivosComCaraDeArquitetura", "_confirmarTipoArquitetura",
+            # 06/12: os nomes de instalações (test_instalacao_marcada_estrutura_e_perguntada.py)
+            "_arquivosComCaraDeInstalacao")
 
 
 def _padrao_do_select(site):
@@ -182,6 +184,7 @@ var _ehPdf = function (f) { return /[.]pdf$/i.test((f && f.name) || ''); };
 // pergunta do tipo não abre: o assunto deste arquivo é o anexo recusado.
 var _nomeEstrutural = new Map();
 var _nomeArquitetura = new Map();   // 22/10: o espelho, idem
+var _nomeInstalacao = new Map();    // 06/12: o de instalações, idem
 var _efKey = function (f) { return f.name + ':' + f.size + ':' + f.lastModified; };
 var document = {
   getElementById: function (id) { return __els[id] || null; },

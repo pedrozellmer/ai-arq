@@ -110,6 +110,9 @@ def _cena(respostas, sem_limpeza=False):
           # 22/10: o espelho (Estrutura marcada, nomes de arquitetura) — mapa
           # vazio, a pergunta também não abre.
           "var _nomeArquitetura = new Map();",
+          # 06/12: e o de instalações — mapa vazio, idem
+          "var _nomeInstalacao = new Map();",
+          bloco_a_partir_de(site, "function _arquivosComCaraDeInstalacao(", "dashboard.html", fecho=""),
           bloco_a_partir_de(site, "function _arquivosComCaraDeArquitetura(", "dashboard.html", fecho=""),
           bloco_a_partir_de(site, "function _confirmarTipoArquitetura(", "dashboard.html", fecho=""),
           "function startProcessing__real() {}",

@@ -92,7 +92,7 @@ def test_o_evento_da_pergunta_e_aceito_pelo_track():
 #  A TELA: a pergunta, rodando de verdade
 # ══════════════════════════════════════════════════════════════════════════
 def _preludio(nomes, marcados, tipo="estrutura", com_toast=True, escolha=True,
-              toast_quebra=False, estruturais=()):
+              toast_quebra=False, estruturais=(), instalacoes=()):
     lista = ", ".join("{name: %s, size: 10, lastModified: 1}" % json.dumps(n)
                       for n in nomes)
     partes = [
@@ -101,7 +101,11 @@ def _preludio(nomes, marcados, tipo="estrutura", com_toast=True, escolha=True,
         "var _nomeArquitetura = new Map();",
         # 08/11: a pergunta também olha os nomes com cara de ESTRUTURA
         "var _nomeEstrutural = new Map();",
+        # 06/12: e os com cara de INSTALAÇÕES
+        "var _nomeInstalacao = new Map();",
     ]
+    for n in instalacoes:
+        partes.append("_nomeInstalacao.set(%s + ':10:1', true);" % json.dumps(n))
     for n in marcados:
         partes.append("_nomeArquitetura.set(%s + ':10:1', true);" % json.dumps(n))
     for n in estruturais:
@@ -126,6 +130,7 @@ def _preludio(nomes, marcados, tipo="estrutura", com_toast=True, escolha=True,
                 " return Promise.resolve(%s); } };" % ("true" if escolha else "false"))
     partes += [funcao_js("_arquivosComCaraDeArquitetura", "dashboard.html", _SRC),
                funcao_js("_arquivosComCaraDeEstrutura", "dashboard.html", _SRC),
+               funcao_js("_arquivosComCaraDeInstalacao", "dashboard.html", _SRC),
                funcao_js("_confirmarTipoArquitetura", "dashboard.html", _SRC)]
     return NL.join(partes)
 

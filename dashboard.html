@@ -491,10 +491,10 @@
           <div class="mb-6">
             <label for="project-type" class="block text-sm font-medium text-gray-700 mb-2">Tipo de projeto</label>
             <select id="project-type" class="w-full px-4 py-3 rounded-xl border border-gray-300 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none bg-white">
-              <option value="arquitetura">&#127963;&#65039; Arquitetura / Interiores</option>
+              <option value="arquitetura">&#127963;&#65039; Arquitetura / Interiores / Instala&ccedil;&otilde;es</option>
               <option value="estrutura">&#128208; Estrutura (concreto armado) &mdash; beta</option>
             </select>
-            <p class="text-xs text-gray-500 mt-1.5">Ensina a IA a ler certo: <b>arquitetura</b> (paredes, piso, forro, esquadrias) ou <b>estrutura</b> (concreto em m&sup3;, f&ocirc;rma em m&sup2;, a&ccedil;o em kg &mdash; <b>ainda em beta</b>). Na d&uacute;vida, deixe <b>Arquitetura</b>.</p>
+            <p class="text-xs text-gray-500 mt-1.5">Ensina a IA a ler certo: <b>arquitetura</b> (paredes, piso, forro, esquadrias &mdash; e tamb&eacute;m <b>instala&ccedil;&otilde;es</b>: hidr&aacute;ulica, el&eacute;trica, inc&ecirc;ndio) ou <b>estrutura</b> (concreto em m&sup3;, f&ocirc;rma em m&sup2;, a&ccedil;o em kg &mdash; <b>ainda em beta</b>). Na d&uacute;vida, deixe <b>Arquitetura</b>.</p>
           </div>
           <!-- Área total (opcional): base honesta pras áreas quando a planta é layout sem cota.
                🎯 18/08/2026 — GANHOU DESTAQUE POR MEDIÇÃO. Em 90 dias, 53 de 89
@@ -2538,6 +2538,8 @@
   const _nomeEstrutural = new Map();     // _efKey -> true/false
   // 22/10/2026 — o espelho: "este NOME tem cara de ARQUITETURA?" (mesma origem)
   const _nomeArquitetura = new Map();    // _efKey -> true/false
+  // 06/12/2026 — e "este NOME tem cara de INSTALAÇÕES?" (hidráulica, elétrica…)
+  const _nomeInstalacao = new Map();     // _efKey -> true/false
   let estimateDebounce = null;
 
   function estimatePriceForFiles(files) {
@@ -2587,6 +2589,10 @@
       const _na = Array.isArray(data.nomes_arquitetura) ? data.nomes_arquitetura : [];
       if (_na.length === novos.length) {
         novos.forEach((f, i) => _nomeArquitetura.set(_efKey(f), _na[i] === true));
+      }
+      const _ni = Array.isArray(data.nomes_instalacao) ? data.nomes_instalacao : [];
+      if (_ni.length === novos.length) {
+        novos.forEach((f, i) => _nomeInstalacao.set(_efKey(f), _ni[i] === true));
       }
       const bd = data.breakdown || [];
       novos.forEach((f, i) => {
@@ -3799,19 +3805,30 @@
     return selectedFiles.filter(f => _nomeArquitetura.get(_efKey(f)) === true);
   }
 
+  //: 06/12/2026 — INSTALAÇÕES (hidráulica, elétrica, incêndio…) marcadas como
+  //: Estrutura. O texto geral falava só de "planta baixa ou projeto de
+  //: arquitetura", e quem manda hidráulica não se vê em nenhum dos dois. O
+  //: caso e a medida moram no servidor, em `_nome_parece_instalacao`.
+  function _arquivosComCaraDeInstalacao() {
+    if (!selectedFiles || !selectedFiles.length) return [];
+    return selectedFiles.filter(f => _nomeInstalacao.get(_efKey(f)) === true);
+  }
+
   function _confirmarTipoArquitetura() {
     const sel = document.getElementById('project-type');
     if (!sel || sel.value !== 'estrutura') return Promise.resolve('seguir');
     const arq = _arquivosComCaraDeArquitetura();
     const total = (selectedFiles || []).length;
     const maioriaArq = arq.length > 0 && arq.length * 2 >= total;
+    const inst = _arquivosComCaraDeInstalacao();
+    const maioriaInst = !maioriaArq && inst.length > 0 && inst.length * 2 >= total;
     // 🩸 08/11/2026 — NOME NEUTRO TAMBÉM É PERGUNTADO. Só a maioria com cara de
     // arquitetura perguntava, e "planta_baixa.pdf" passou calado e deu erro.
     // O caso e a medida moram no guarda (comentário servido é público):
     // test_o_tipo_arquitetura_e_perguntado_antes. Agora só passa sem pergunta
     // quem tem a MAIORIA dos nomes com cara de estrutura.
     const est = _arquivosComCaraDeEstrutura();
-    if (!maioriaArq && est.length > 0 && est.length * 2 >= total) {
+    if (!maioriaArq && !maioriaInst && est.length > 0 && est.length * 2 >= total) {
       return Promise.resolve('seguir');
     }
     const _curto = n => (n.length > 48 ? n.slice(0, 45) + '...' : n);
@@ -3826,13 +3843,25 @@
           + 'O tipo escolhido é Estrutura (concreto armado, beta), que procura '
           + 'aço, pilares e lajes e não mede paredes, piso, forro nem esquadrias. '
           + 'Quer ler como Arquitetura?';
+    } else if (maioriaInst) {
+      const exemplos = inst.slice(0, 2).map(f => `"${_curto(f.name)}"`).join(', ')
+                     + (inst.length > 2 ? '...' : '');
+      const quem = inst.length === total
+        ? (total === 1 ? 'O arquivo parece' : `Os ${total} arquivos parecem`)
+        : `${inst.length} dos ${total} arquivos parecem`;
+      msg = `${quem} de projeto de INSTALAÇÕES, pelo nome (${exemplos}). `
+          + 'O tipo escolhido é Estrutura (concreto armado, beta), que procura '
+          + 'aço, pilares e lajes e não levanta tubos, conexões, pontos nem cabos. '
+          + 'Aqui, instalações (hidráulica, elétrica, incêndio) são lidas no tipo '
+          + 'Arquitetura. Quer ler como Arquitetura?';
     } else {
       // quem acabou de clicar "Criar projeto novo (Estrutura)" já confirmou
       if (sel.dataset && sel.dataset.tipoConfirmado === '1') return Promise.resolve('seguir');
       msg = 'Você escolheu o tipo Estrutura (concreto armado, beta). Ele lê só o '
           + 'projeto ESTRUTURAL — pilares, vigas, lajes, fôrma e aço — e não mede '
           + 'paredes, piso, forro nem esquadrias. Se o arquivo é planta baixa ou '
-          + 'projeto de arquitetura, leia como Arquitetura.';
+          + 'projeto de arquitetura, ou de instalações (hidráulica, elétrica, '
+          + 'incêndio), leia como Arquitetura.';
     }
     return new Promise(resolve => {
       try {
@@ -3847,8 +3876,11 @@
                 try { aplicarTextoDoPeDireito(); } catch (_) {}
               }
               try {
-                trackEvent('aviso-pre-envio:arquitetura',
-                           { type: v ? 'arquitetura' : 'estrutura', n: arq.length, tela: 'envio' });
+                // 06/12: com nomes de instalações o placar é outro evento
+                trackEvent(maioriaInst ? 'aviso-pre-envio:instalacao'
+                                       : 'aviso-pre-envio:arquitetura',
+                           { type: v ? 'arquitetura' : 'estrutura',
+                             n: maioriaInst ? inst.length : arq.length, tela: 'envio' });
               } catch (_) {}
               resolve(v ? 'trocou' : 'seguir');
             }, () => resolve('seguir'));

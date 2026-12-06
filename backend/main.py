@@ -25142,6 +25142,44 @@ def _nome_parece_arquitetura(nome: str) -> bool:
     antes = nome[max(0, m.start() - 12):m.start()]
     return not _RX_NEGACAO_ANTES.search(antes)
 
+
+#: 06/12: o CÓDIGO de disciplina de instalações ("…-HID-…", "…-ELE-…", "PCI",
+#: "INC"), só MAIÚSCULO e entre separadores (como o "EST": "Inc." de razão
+#: social e "ele" não entram), ou a palavra inteira em qualquer caixa, com
+#: fronteira dos dois lados ("vigas" não vira "gás"). "Iluminação" fica de
+#: fora: no acervo ela vem em prancha de forro, que é arquitetura.
+_RX_INSTAL_NOME = _re_escala.compile(
+    r"(?:^|(?<=[-_ .]))(?:HID|HIDRO|ELE|ELET|ELT|INC|PCI|SPDA|HVAC|ESG|GAS|CFTV|DRE)(?=[-_ .0-9]|$)"
+    r"|(?i:(?<![a-zà-ü])(?:hidr[aá]ulic[ao]s?|hidrossanit[aá]ri[ao]s?"
+    r"|sanit[aá]ri[ao]s?|el[eé]tric[ao]s?|inc[eê]ndio|esgoto|pluvia(?:l|is)"
+    r"|climatiza[cç][aã]o|sprinklers?|cabeamento|luminot[eé]cnic[ao]"
+    r"|ar[- _]condicionado|spda|hvac|drenagem|g[aá]s)(?![a-zà-ü]))")
+
+
+def _nome_parece_instalacao(nome: str) -> bool:
+    """O nome do arquivo tem cara de projeto de INSTALAÇÕES (hidráulica,
+    elétrica, incêndio, climatização…) — pra pergunta do tipo antes do envio.
+
+    🩸 06/12/2026 — um engenheiro mandou 6 DWG de hidráulica ("…-HID-…")
+    marcando Estrutura. A tela perguntou com o texto geral ("se é planta baixa
+    ou projeto de arquitetura, leia como Arquitetura"), e hidráulica não é
+    nenhum dos dois: ele manteve Estrutura e recebeu 17 linhas de estrutura,
+    nenhuma medida. Lido como Arquitetura, o mesmo envio deu 297 linhas de
+    hidráulica. A tela não dizia em lugar nenhum onde instalação entra.
+    📏 120 dias, projetos enviados como Estrutura: 4 de 54 (4 clientes) com a
+    MAIORIA dos nomes assim; no tipo Arquitetura, 54 de 340 são instalações.
+    🔑 Nome que também tem cara de estrutura ("EST-FUROS-HID") não conta: a
+    dúvida não é desta régua. A negação ("SEM ELETRICA") é a mesma do espelho.
+    """
+    nome = nome or ""
+    m = _RX_INSTAL_NOME.search(nome)
+    # a chamada ao espelho também compila `_RX_NEGACAO_ANTES` (preguiçoso lá)
+    if not m or _nome_parece_estrutural(nome):
+        return False
+    antes = nome[max(0, m.start() - 12):m.start()]
+    return not _RX_NEGACAO_ANTES.search(antes)
+
+
 def _recusa_no_upload(status: int, mensagem: str, motivo: str,
                       detalhe: str = "", quem: str = ""):
     """Recusa o upload DEIXANDO RASTRO. Sempre levanta — nunca devolve.
@@ -32841,8 +32879,12 @@ async def estimate_price(request: Request,
         _nomes_est = [bool(_nome_parece_estrutural(f.filename or "")) for f in files]
         # 22/10: o espelho — nome de ARQUITETURA, pra quem marcou Estrutura.
         _nomes_arq = [bool(_nome_parece_arquitetura(f.filename or "")) for f in files]
+        # 06/12: e o nome de INSTALAÇÕES (hidráulica, elétrica, incêndio…), pra
+        # mesma pergunta dizer onde instalação entra.
+        _nomes_inst = [bool(_nome_parece_instalacao(f.filename or "")) for f in files]
         return {"status": "ok", **result, "warnings": warnings,
-                "nomes_estruturais": _nomes_est, "nomes_arquitetura": _nomes_arq}
+                "nomes_estruturais": _nomes_est, "nomes_arquitetura": _nomes_arq,
+                "nomes_instalacao": _nomes_inst}
     finally:
         # Limpa
         for p in saved_paths:
@@ -37215,6 +37257,8 @@ _TRACK_ALLOWED = {
     # pra saber se perguntar antes converte mais que avisar depois (1 em 6).
     "aviso-pre-envio:estrutural",
     "aviso-pre-envio:arquitetura",
+    # 06/12/2026 — a mesma pergunta, quando os nomes são de INSTALAÇÕES
+    "aviso-pre-envio:instalacao",
 }
 _TRACK_CLIQUE_RX = _re.compile(r"^clique:[a-z0-9][a-z0-9-]{0,39}$")
 
