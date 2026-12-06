@@ -593,6 +593,9 @@ class DXFExtraction:
                 # citado pela IA usam a MESMA (29/09)
                 from engine_rules import raiz_do_nome_do_bloco as _raiz_bloco
                 from engine_rules import e_vinculo_de_modelo as _e_vinc_nome
+                # 06/12: a chave do grupo mora em engine_rules — a regra da soma
+                # prova com a MESMA receita o que foi juntado aqui
+                from engine_rules import chave_do_grupo_de_bloco as _chave_grupo
                 for name, count in other.items():
                     a = _assin.get(name, "")
                     # 🩸 30/09/2026 (H60 do estudo do acervo): "CONDOMINIO X - TORRE
@@ -610,7 +613,7 @@ class DXFExtraction:
                     #     derruba pra 17.464 (-83%).
                     #  b) sufixo do conversor: "Viga_12_1" -> "Viga".
                     raiz = _raiz_bloco(name)
-                    chave = (raiz, a) if a else (name, "")
+                    chave = _chave_grupo(name, a)
                     _amo_grupo[chave] += _amo_nome[name]
                     if chave in _grupos:
                         _grupos[chave][0] += count

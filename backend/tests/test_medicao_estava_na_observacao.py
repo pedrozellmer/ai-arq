@@ -179,6 +179,9 @@ def _laco_de_itens_de_producao(items, areas=None, compr=None, extra=None):
         # 19/11: os blocos dinâmicos descartados, a chave e a lista do log
         # (`selo_apos_bloco_descartado`); aqui, nenhum
         "_blocos_descart": {}, "_liga_descart": False, "_linhas_descart": [],
+        # 06/12: o dicionário da chave SOMA_POUPA_NOME_E_CONVERSOR
+        # (`selo_apos_regra_da_soma`); aqui desligada e sem grupo juntado
+        "_poupa_soma": {"liga": False, "grupos": set(), "achados": []},
         # 30/09: os layers de COTA explodida (anotação pela prova do desenho)
         "_ly_cota": set(),
         # 30/09: as contagens das peças desenhadas sem bloco

@@ -853,6 +853,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     # 06/12: selo em linha que diz que o próprio valor é pequeno demais (o
     # alcance da chave)
     "motor:selo-valor-pequeno",
+    # 06/12: linha que a regra da soma rebaixa sem ter somado (o alcance da chave)
+    "motor:soma-poupada",
     # 03/11: nome, endereço e arquiteto lidos com outro nome de campo
     "motor:capa-em-campo-vizinho",
     # 03/11: linhas que só a área informada sustentou (com a chave em 0, contadas)
@@ -11188,6 +11190,9 @@ _CHAVES_AVALIAVEIS = frozenset({
     "SELO_BLOCO_DESCARTADO_REBAIXA",
     # 06/12: linha que diz que o próprio valor é pequeno demais não leva selo
     "VALOR_PEQUENO_NAO_LEVA_SELO",
+    # 06/12: "+" do nome do bloco, conferência rotulada e nomes do conversor
+    # juntados pelo extrator não rebaixam a linha como soma
+    "SOMA_POUPA_NOME_E_CONVERSOR",
     # 15/11: o PDF vai pra IA como prancha inteira + grade 3×2, não por região
     "PLANTA_EM_GRADE",
     # 16/11: JSON com um item quebrado perde só esse item, não o resto da lista
@@ -18633,6 +18638,17 @@ bloco — só cite os que estão no inventário deste arquivo."""
                             _blocos_n = extraction.get_block_summary() or {}
                         except Exception:
                             _blocos_n = {}
+                        # 06/12: o que a regra da soma poupa — com a chave em 0
+                        # só ANOTA (motor:soma-poupada). "grupos" é a prova de que
+                        # a contagem com "N nomes do conversor" é linha do extrator.
+                        _poupa_soma = {"liga": False, "grupos": set(), "achados": []}
+                        try:
+                            from engine_rules import contagens_juntadas_do_conversor as _juntadas
+                            _poupa_soma["liga"] = (
+                                _chave_do_job(job_id, "SOMA_POUPA_NOME_E_CONVERSOR") == "1")
+                            _poupa_soma["grupos"] = _juntadas(extraction.blocks)
+                        except Exception as _eps:
+                            print(f"[soma-poupada] nao-fatal: {_eps}")
                         # 🩸 26/09 (job 32a27efc): os blocos com inserção que é o
                         # SÍMBOLO da legenda — {nome: (contagem, amostras)}.
                         try:
@@ -19135,7 +19151,7 @@ bloco — só cite os que estão no inventário deste arquivo."""
                                 # adversarial provou o buraco movendo o bloco pra depois de
                                 # o item ser montado: código morto, 19 guardas verdes.
                                 from engine_rules import selo_apos_regra_da_soma as _regra_soma
-                                conf, obs_raw, _somou = _regra_soma(conf, obs_raw, qty)
+                                conf, obs_raw, _somou = _regra_soma(conf, obs_raw, qty, poupa=_poupa_soma)
                                 if _somou:
                                     _rebaixado_pela_fonte = True
 
@@ -19338,6 +19354,19 @@ bloco — só cite os que estão no inventário deste arquivo."""
                                     job_id, severity="warning")
                         except Exception:
                             pass
+                        # 06/12: o alcance de SOMA_POUPA_NOME_E_CONVERSOR. 🪤 Num
+                        # try PRÓPRIO, depois do laço: dentro do de cima, uma
+                        # falha aqui comeria a linha do laço de repetição.
+                        try:
+                            if _poupa_soma.get("achados"):
+                                _log_error("motor:soma-poupada",
+                                           f"arq={os.path.basename(dxf_path)} "
+                                           f"linhas={len(_poupa_soma['achados'])} "
+                                           f"poupou={int(bool(_poupa_soma.get('liga')))} | "
+                                           + " · ".join(_poupa_soma["achados"][:6]),
+                                           job_id, severity="info")
+                        except Exception as _elsp:
+                            print(f"[soma-poupada] log falhou (nao-fatal): {_elsp}")
 
                         # ── CHECKPOINT DXF: guarda os itens + contribuições desta
                         # prancha pra retomada não recomeçar do zero. Só chega aqui

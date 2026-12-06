@@ -1110,14 +1110,172 @@ def _conferencias_do_total(texto, quantidade):
 #: Foi removida, e o caso das cotas segue coberto — com teste que prova.
 
 
-def _tem_aritmetica_de_parcelas(texto: str) -> bool:
+# ── 06/12/2026 — O QUE A REGRA DA SOMA POUPA (chave SOMA_POUPA_NOME_E_CONVERSOR)
+# Três rebaixamentos em que a linha NÃO somou nada, medidos nas 1.189 linhas
+# com a marca de soma em 90 dias. Tudo aqui só roda quando quem chama passa
+# `motivos` (uma lista): sem ela a regra é, byte a byte, a de antes.
+#   · nome        — o "+" faz parte do NOME do bloco ('Tq02+ct25_p', 'TOMADA
+#                   DUPLA 2P+T10A-250V…'): 7 linhas em 5 projetos;
+#   · conferencia — a nota confere um total COM RÓTULO do qual a linha é só uma
+#                   parcela ("9 (AXIS M3125-LVE) + 3 (axis2) = 12" na linha de
+#                   9): 1 linha;
+#   · conversor   — a palavra "soma" fala dos nomes que o CONVERSOR deu à mesma
+#                   peça, e quem juntou foi o extrator ("[2 nomes do conversor,
+#                   mesma peca]" na CONTAGEM DE BLOCOS): 60 linhas rebaixadas
+#                   contra 246 com selo — sorteio de redação.
+# 🔑 Só POUPA de um rebaixamento; nunca promove linha que chegou estimada.
+
+#: nome entre aspas, casado da esquerda pra direita (as duas aspas do MESMO tipo)
+_RE_NOME_ENTRE_ASPAS = _re.compile(r"'[^'\n]{1,160}'|\"[^\"\n]{1,160}\"")
+
+
+def _mais_dentro_de_nome(texto: str, i: int, nomes) -> bool:
+    """O "+" da posição `i` está COLADO dentro de um nome entre aspas?
+
+    🪤 Colado e com LETRA de um dos lados — medido: "(6+6MM)" e "2+2+1+1 INSERTs"
+    também aparecem perto de aspas e são conta; e "V751+V752" (ids de instância
+    somados) fica FORA das aspas. Dígito dos dois lados continua sendo soma."""
+    # 🪤 nome de verdade não começa nem termina em espaço: uma aspa solta antes
+    # ("caixa d'água") desloca o par, e o "nome" vira o VÃO entre dois nomes.
+    if not any(a < i < b - 1 and not texto[a + 1].isspace()
+               and not texto[b - 2].isspace() for a, b in nomes):
+        return False
+    e, d = texto[i - 1:i], texto[i + 1:i + 2]
+    if not (e.isalnum() and d.isalnum()):
+        return False
+    return e.isalpha() or d.isalpha()
+
+
+#: parcela COM RÓTULO: "9 (AXIS M3125-LVE)", "4 un (1º pav)". 🪤 "tipo 1 (13) +
+#: tipo 2 (5)" não casa: ali a parcela é o parêntese, e depois do "+" vem
+#: palavra, não número. (Proibir rótulo começado por dígito não guardava nada —
+#: a sabotagem provou — e barrava o "(1º pav)".)
+_PARC_ROT = (r"(?<![\w,.(])" + _NUM_CONF + _UN_CONF
+             + r"(?:\s*\([^()+=]{1,41}\))?")
+_RE_CONFERENCIA_ROTULADA = _re.compile(
+    r"(?P<parc>" + _PARC_ROT + r"(?:\s*\+\s*" + _PARC_ROT + r")+)"
+    r"\s*=\s*(?P<tot>" + _NUM_CONF + r")", _re.IGNORECASE)
+
+
+def _conferencias_rotuladas(texto, quantidade):
+    """Como `_conferencias_do_total`, pra conta em que cada parcela pode levar
+    um rótulo entre parênteses. As MESMAS três exigências: a linha não é o
+    total, a linha é uma parcela, e a conta fecha."""
+    try:
+        q = float(quantidade)
+    except (TypeError, ValueError):
+        return []
+    if q <= 0:
+        return []
+    trechos = []
+    for m in _RE_CONFERENCIA_ROTULADA.finditer(texto):
+        if "(" not in m.group("parc"):
+            continue                 # sem rótulo: é a conferência numérica de cima
+        termos = []
+        for pedaco in _re.split(r"\s*\+\s*", m.group("parc")):
+            n = _re.match(_NUM_CONF, pedaco.strip())
+            termos.append(num_br_para_float(n.group(0)) if n else None)
+        total = num_br_para_float(m.group("tot"))
+        if total is None or any(t is None for t in termos):
+            continue
+        if _bate(q, total):
+            continue                 # a linha É o total: somou, e cai
+        if not any(_bate(q, t) for t in termos):
+            continue
+        if not _bate(sum(termos), total):
+            continue
+        trechos.append(m.span())
+    return trechos
+
+
+_RE_NOMES_DO_CONVERSOR = _re.compile(r"(\d+)\s+nomes?\s+d[oe]\s+conversor",
+                                     _re.IGNORECASE)
+#: toda contagem escrita na oração: "27 INSERTs", "8 un"
+_RE_CONTAGEM_NA_ORACAO = _re.compile(r"(?<![\w,.])(\d+)\s*(?:un\b|INSERTs?\b)",
+                                     _re.IGNORECASE)
+
+
+def _soma_e_a_juncao_do_conversor(oracao, m, quantidade, grupos) -> bool:
+    """A palavra de soma `m` fala dos N nomes que o conversor deu à MESMA peça —
+    e a quantidade da linha é a contagem que o extrator imprimiu pra um grupo
+    com esses N nomes?
+
+    🍽️ Confere o INGREDIENTE, não a frase: `grupos` vem da extração
+    (`contagens_juntadas_do_conversor`). Sem o par (quantidade, N) lá, a frase
+    sozinha não poupa nada — "bloco A (2 un) + bloco B (8 un, 2 nomes do
+    conversor somados) = 10 un" segue caindo."""
+    if not grupos:
+        return False
+    try:
+        q = float(quantidade)
+    except (TypeError, ValueError):
+        return False
+    if q <= 0 or q != int(q):
+        return False
+    # 🪤 A prova sozinha deixa passar a coincidência: "bloco A (2 un) + bloco B
+    # (8 un, 2 nomes do conversor somados) = 10 un" numa prancha que também tem
+    # um grupo de 10 un com 2 nomes. Na leitura direta a oração só traz UMA
+    # contagem, a da linha; outra contagem ali é parcela.
+    if any(int(n) != int(q) for n in _RE_CONTAGEM_NA_ORACAO.findall(oracao)):
+        return False
+    for c in _RE_NOMES_DO_CONVERSOR.finditer(oracao):
+        if c.end() <= m.start():       # "2 nomes do conversor[, mesma peça, já] somados"
+            meio = oracao[c.end():m.start()]
+            colado = len(meio) <= 30 and not _re.search(r"[+=\d]", meio)
+        elif m.end() <= c.start():     # "soma de 2 nomes do conversor"
+            colado = bool(_re.fullmatch(r"\s+d[eo]s?\s+", oracao[m.end():c.start()]))
+        else:
+            colado = False
+        if colado and (int(q), int(c.group(1))) in grupos:
+            return True
+    return False
+
+
+def chave_do_grupo_de_bloco(nome, assinatura):
+    """A chave com que a CONTAGEM DE BLOCOS junta os nomes do conversor: a raiz
+    do nome + a assinatura da definição; sem assinatura (ou vínculo de modelo),
+    o nome sozinho. 🔑 UMA receita: o extrator e a prova da regra da soma usam
+    esta mesma função."""
+    a = assinatura or ""
+    if a and e_vinculo_de_modelo(nome):
+        a = ""
+    return (raiz_do_nome_do_bloco(nome), a) if a else (nome, "")
+
+
+def contagens_juntadas_do_conversor(blocos) -> set:
+    """{(contagem, n_nomes)} dos grupos que a seção CONTAGEM DE BLOCOS imprime
+    com "[N nomes do conversor, mesma peca]" — a prova de que o número com essa
+    nota é uma linha do extrator, não soma da IA."""
+    soma, assin, esquadria = {}, {}, set()
+    for b in (blocos or []):
+        nome = getattr(b, "name", "")
+        soma[nome] = soma.get(nome, 0) + (getattr(b, "count", 0) or 0)
+        assin[nome] = getattr(b, "assinatura", "")
+        if (getattr(b, "width_m", 0) or 0) > 0:
+            esquadria.add(nome)        # sai na seção ESQUADRIAS, sem juntar
+    grupos = {}
+    for nome, n in soma.items():
+        if nome in esquadria:
+            continue
+        g = grupos.setdefault(chave_do_grupo_de_bloco(nome, assin.get(nome, "")), [0, 0])
+        g[0] += n
+        g[1] += 1
+    return {(int(c), k) for c, k in grupos.values() if k > 1}
+
+
+def _tem_aritmetica_de_parcelas(texto: str, motivos=None) -> bool:
     """Varre CADA "+" com o contexto dele.
 
     🩸 A 1ª versão casava um padrão grande e perdia soma de verdade: num item que
     citava "tomada 2P+T" e somava tipos logo depois, o casamento do nome do
     produto ENGOLIA o trecho onde a soma estava, e a linha escapava. Varrer sinal
     a sinal é o que faz a exceção valer por OCORRÊNCIA, como ela promete.
+
+    `motivos` (lista) liga a variante de 06/12: o "+" colado dentro de um nome
+    entre aspas não conta, e o motivo é anotado nela.
     """
+    _nomes = ([m.span() for m in _RE_NOME_ENTRE_ASPAS.finditer(texto)]
+              if motivos is not None else ())
     for i, ch in enumerate(texto):
         if ch != "+":
             continue
@@ -1138,11 +1296,15 @@ def _tem_aritmetica_de_parcelas(texto: str) -> bool:
         if (_RE_TERMO_MULTIPLICADO.search(esq)
                 or _RE_TERMO_MULTIPLICADO.search(dir_)):
             continue                      # fórmula de dimensão, não parcelas
+        if motivos is not None and _mais_dentro_de_nome(texto, i, _nomes):
+            motivos.append("nome")
+            continue                      # o "+" é do NOME do bloco
         return True
     return False
 
 
-def a_fonte_declarada_e_uma_soma(obs, quantidade=None) -> bool:
+def a_fonte_declarada_e_uma_soma(obs, quantidade=None, *, motivos=None,
+                                 grupos_do_conversor=()) -> bool:
     """A observação diz, ela mesma, que o número veio de somar parcelas?
 
     🚨 18/09/2026 — REGRA DURA Nº1, medida. O prompt manda, com todas as letras:
@@ -1175,6 +1337,10 @@ def a_fonte_declarada_e_uma_soma(obs, quantidade=None) -> bool:
     🪤 O que ela NÃO faz: julgar se a soma está certa. "soma de 4 INSERTs = 6 un"
     pode estar aritmeticamente perfeita — e continua não sendo leitura direta,
     que é o que o selo branco promete ao cliente.
+
+    06/12: `motivos` (lista) liga a variante que poupa o "+" do nome do bloco,
+    a conferência rotulada e a junção do conversor provada por
+    `grupos_do_conversor`. Sem `motivos`, nada muda.
     """
     if not obs:
         return False
@@ -1189,12 +1355,20 @@ def a_fonte_declarada_e_uma_soma(obs, quantidade=None) -> bool:
             # do recorte. Sem esta checagem a régua rebaixava contagem direta.
             if _RE_NEGACAO.search(_o[:m.start()]):
                 continue
+            if motivos is not None and _soma_e_a_juncao_do_conversor(
+                    _o, m, quantidade, grupos_do_conversor):
+                motivos.append("conversor")
+                continue
             return True
     # 🩸 26/09: a conta que só CONFERE um total do qual a linha é parcela sai
     # da varredura (em branco, pra não mexer nas posições do resto).
     for ini, fim in reversed(_conferencias_do_total(texto, quantidade)):
         texto = texto[:ini] + " " * (fim - ini) + texto[fim:]
-    return _tem_aritmetica_de_parcelas(texto)
+    if motivos is not None:
+        for ini, fim in reversed(_conferencias_rotuladas(texto, quantidade)):
+            texto = texto[:ini] + " " * (fim - ini) + texto[fim:]
+            motivos.append("conferencia")
+    return _tem_aritmetica_de_parcelas(texto, motivos)
 
 
 #: 🩸 27/09 (estudo, item 3): o começo do aviso de SOMA — constante, porque a
@@ -1202,7 +1376,7 @@ def a_fonte_declarada_e_uma_soma(obs, quantidade=None) -> bool:
 MARCA_SOMA = "⚠ SOMA, não leitura direta"
 
 
-def selo_apos_regra_da_soma(conf, obs, quantidade=None):
+def selo_apos_regra_da_soma(conf, obs, quantidade=None, poupa=None):
     """Aplica a regra ao par (selo, observação). Devolve `(conf, obs, rebaixou)`.
 
     🚨 18/09/2026 — esta função existe por causa do SEGUNDO achado da revisão
@@ -1216,7 +1390,22 @@ def selo_apos_regra_da_soma(conf, obs, quantidade=None):
 
     🔑 Agora o rebaixamento é uma função que o guarda CHAMA, e o que sobra no
     `main.py` é uma linha só — cuja POSIÇÃO ainda importa e é cobrada à parte.
+
+    06/12: `poupa` é o dicionário da chave SOMA_POUPA_NOME_E_CONVERSOR —
+    {"liga": bool, "grupos": {(contagem, n_nomes)}, "achados": [...]}. A linha
+    que a variante pouparia é ANOTADA em "achados" sempre; só deixa de ser
+    rebaixada com "liga" verdadeiro. Sem `poupa`, a regra é a de antes.
     """
+    if (poupa is not None and conf == "confirmado"
+            and a_fonte_declarada_e_uma_soma(obs, quantidade)):
+        _mot = []
+        if not a_fonte_declarada_e_uma_soma(
+                obs, quantidade, motivos=_mot,
+                grupos_do_conversor=poupa.get("grupos") or ()):
+            poupa.setdefault("achados", []).append(
+                "%s (%s)" % ("+".join(sorted(set(_mot))) or "?", str(obs)[:48]))
+            if poupa.get("liga"):
+                return conf, obs, False
     if conf == "confirmado" and a_fonte_declarada_e_uma_soma(obs, quantidade):
         aviso = (MARCA_SOMA + " — a quantidade veio de somar "
                  "parcelas, então não sai como medida. Confira o total antes "
