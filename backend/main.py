@@ -850,6 +850,9 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:leitura-cortada",
     # 02/11: selo de layer com a nota duvidando da peça (o alcance da chave)
     "motor:selo-ressalva-da-peca",
+    # 06/12: selo em linha que diz que o próprio valor é pequeno demais (o
+    # alcance da chave)
+    "motor:selo-valor-pequeno",
     # 03/11: nome, endereço e arquiteto lidos com outro nome de campo
     "motor:capa-em-campo-vizinho",
     # 03/11: linhas que só a área informada sustentou (com a chave em 0, contadas)
@@ -9241,6 +9244,7 @@ def _resgata_json_do_dxf(json_str, parou_normal, liga):
 def _tira_promocao_com_ressalva(job_id, promovidos):
     """Promoção em que a própria nota duvida que o layer seja a peça. 🔑 Com
     RESSALVA_DA_PECA_NAO_PROMOVE=1 a linha fica estimada; com 0 só conta."""
+    promovidos = _tira_promocao_de_valor_pequeno(job_id, promovidos)
     com_ressalva = [p for p in promovidos if p.get("ressalva_da_peca")]
     if not com_ressalva:
         return promovidos
@@ -9250,6 +9254,75 @@ def _tira_promocao_com_ressalva(job_id, promovidos):
                    f"{p['descricao'][:40]} ({p['ressalva_da_peca']})" for p in com_ressalva[:6]),
                job_id, severity="info")
     return [p for p in promovidos if not p.get("ressalva_da_peca")] if liga else promovidos
+
+
+#: O começo do aviso que a trava do valor pequeno escreve na linha rebaixada.
+_AVISO_VALOR_PEQUENO = "⚠ O próprio levantamento achou este número pequeno demais"
+
+
+def _tira_promocao_de_valor_pequeno(job_id, promovidos):
+    """Promoção de linha que diz que o próprio valor é pequeno demais, ou que a
+    trava do parcial acabou de rebaixar ("mede só parte"). 🔑 Com
+    VALOR_PEQUENO_NAO_LEVA_SELO=1 a linha fica estimada; com 0 só conta.
+
+    🩸 06/12/2026: um conduíte de 0,90 m foi rebaixado por medir só parte do
+    item e, logo depois, a chave do selo devolveu o ✓ por cima do aviso."""
+    pequenos = [p for p in promovidos if p.get("numero_pequeno_ou_parcial")]
+    if not pequenos:
+        return promovidos
+    liga = _chave_do_job(job_id, "VALOR_PEQUENO_NAO_LEVA_SELO") == "1"
+    _log_error("motor:selo-valor-pequeno",
+               f"porta linhas={len(pequenos)} tirou={int(liga)} | " + " · ".join(
+                   f"{p['descricao'][:40]} ({p['numero_pequeno_ou_parcial']})"
+                   for p in pequenos[:6]),
+               job_id, severity="info")
+    return ([p for p in promovidos if not p.get("numero_pequeno_ou_parcial")]
+            if liga else promovidos)
+
+
+def _rebaixa_selo_de_valor_pequeno(job_id, itens):
+    """Linha COM selo cuja observação diz que o valor é pequeno demais: com
+    VALOR_PEQUENO_NAO_LEVA_SELO=1 volta a estimado e ganha o aviso na frente;
+    com 0 só conta. Devolve quantas linhas a trava achou. Só rebaixa — não
+    mexe no número (regra nº3) e nunca promove.
+
+    🩸 06/12/2026: "Soleira 0,12 ml" com ✓ MEDIDO numa escola de 29 portas, e a
+    nota da linha dizendo "valor muito pequeno". O selo veio da IA; a dúvida
+    que ela escreveu só era conferida na porta de promoção."""
+    try:
+        from engine_rules import numero_declarado_pequeno_demais as _e_pequeno
+        from models import Confidence as _CfPeq
+        liga = _chave_do_job(job_id, "VALOR_PEQUENO_NAO_LEVA_SELO") == "1"
+        achados = []
+        for _it in (itens or []):
+            _cf = str(getattr(getattr(_it, "confidence", None), "value",
+                              getattr(_it, "confidence", "")) or "")
+            if _cf != "confirmado":
+                continue
+            _ob = str(getattr(_it, "observations", "") or "")
+            _frase = _e_pequeno(_ob, getattr(_it, "unit", ""))
+            if not _frase:
+                continue
+            achados.append("%s (%s)" % (str(getattr(_it, "description", "") or "")[:40], _frase))
+            if not liga:
+                continue
+            _it.confidence = _CfPeq.ESTIMADO
+            if _AVISO_VALOR_PEQUENO not in _ob:
+                _it.observations = _observacao_que_cabe(
+                    _AVISO_VALOR_PEQUENO + " pra ser o item inteiro — veja a "
+                    "observação abaixo. Pode ser só um trecho desenhado nesta "
+                    "prancha: não leve como quantidade fechada. " + _ob)
+        if achados:
+            _log_error("motor:selo-valor-pequeno",
+                       f"linhas={len(achados)} rebaixou={int(liga)} | "
+                       + " · ".join(achados[:6]),
+                       job_id, severity="info")
+        return len(achados)
+    except Exception as _epeq:
+        print(f"[selo-valor-pequeno] nao-fatal: {_epeq}")
+        _log_error("motor:selo-valor-pequeno", f"FALHOU: {_epeq}", job_id,
+                   severity="warning")
+        return 0
 
 
 def _colhe_area_em_campo_vizinho(job_id, pd, area_readings, reg_area, origem, sf):
@@ -11113,6 +11186,8 @@ _CHAVES_AVALIAVEIS = frozenset({
     "CONTAGEM_FORA_DAS_PRANCHAS_REBAIXA",
     # 19/11: linha que repete a contagem de bloco dinâmico descartado sai laranja
     "SELO_BLOCO_DESCARTADO_REBAIXA",
+    # 06/12: linha que diz que o próprio valor é pequeno demais não leva selo
+    "VALOR_PEQUENO_NAO_LEVA_SELO",
     # 15/11: o PDF vai pra IA como prancha inteira + grade 3×2, não por região
     "PLANTA_EM_GRADE",
     # 16/11: JSON com um item quebrado perde só esse item, não o resto da lista
@@ -23031,6 +23106,15 @@ bloco — só cite os que estão no inventário deste arquivo."""
             print(f"[selo-parcial] nao-fatal: {_epar}")
             _log_error("motor:selo-parcial-rebaixado", f"FALHOU: {_epar}",
                        job_id, severity="warning")
+
+        # 🩸 06/12/2026 — IRMÃ DO PARCIAL: a linha com selo que diz que o
+        # próprio VALOR é pequeno demais ("Soleira 0,12 ml … valor muito
+        # pequeno"). 🔑 VALOR_PEQUENO_NAO_LEVA_SELO: em 0 só conta, em 1
+        # rebaixa. Roda antes da chave do selo, que respeita a mesma chave.
+        try:
+            _rebaixa_selo_de_valor_pequeno(job_id, all_items)
+        except Exception as _epq:
+            print(f"[selo-valor-pequeno] nao-fatal: {_epq}")
 
         # 🩸 14/09: item marcado `[EXISTENTE ...]` não pode sair com quantidade —
         # ninguém compra o que já está instalado, e linha com número entra na

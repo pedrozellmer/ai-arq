@@ -6196,6 +6196,50 @@ def numero_declarado_parcial(observacao):
     return any(rx.search(obs) for rx in _FRASES_DE_VALOR_PARCIAL)
 
 
+# ── O NÚMERO QUE A PRÓPRIA LINHA ACHA PEQUENO DEMAIS (06/12/2026) ──────────
+# 🩸 Uma escola com 29 portas saiu com "Soleira 0,12 ml" e ✓ MEDIDO, e a nota
+# da mesma linha dizia "Valor muito pequeno — provável que apenas 1 soleira foi
+# desenhada". Quem deu o selo foi a IA; a dúvida que ela escreveu só era
+# conferida na porta de promoção (`ressalva_do_numero`), nunca na linha que já
+# chega com selo. O aviso de escala suspeita segurava tudo como estimado e
+# escondia o furo: apareceu no 1º projeto com a unidade confirmada.
+# 📏 Medido antes de escrever (linhas de m/m² com selo, clientes, desde 28/09):
+# 8 em 490, em 4 de 73 projetos — eletroduto de 0,27 m, 0,83 m, 0,90 m.
+# 🪤 Lista POSITIVA e ESTREITA de propósito, como a do parcial: a lista inteira
+# do `ressalva_do_numero` pegaria 63 linhas com selo e a maioria é garantia
+# ("já deduzida a dupla contagem", "bordas não duplicadas", a nota da linha
+# que a deduplicação manteve). Aqui só entra a linha que diz que O VALOR é
+# pequeno.
+_FRASES_DE_VALOR_PEQUENO_DEMAIS = (
+    _re.compile(r"valor\s+(?:muito\s+)?(?:pequeno|baixo|reduzido)", _re.IGNORECASE),
+    _re.compile(r"(?:comprimento|quantidade|metragem|[áa]rea)\s+muito\s+"
+                r"(?:reduzid[oa]|pequen[oa]|curt[oa]|baix[oa])", _re.IGNORECASE),
+)
+#: "o valor não é pequeno", "sem valor baixo": negada, é garantia.
+_RE_NEGA_O_VALOR_PEQUENO = _re.compile(
+    r"\b(?:n[ãa]o|sem|nenhum\w*)\b[^.;|]{0,15}$", _re.IGNORECASE)
+
+
+def numero_declarado_pequeno_demais(observacao, unidade) -> str:
+    """O trecho em que a observação diz que o VALOR é pequeno demais ('' se não diz).
+
+    🚫 Não casa "trecho curto", "peça pequena" nem "área pequena do banheiro":
+    essas falam da peça ou do ambiente. Só a frase sobre o número entregue.
+    🪤 Só linha de MEDIDA (m, ml, m²). Em contagem a frase fala da peça, não do
+    número: "Porta veneziana: 1 un. Dimensão ~0,34×0,25 m (área muito pequena —
+    confirmar o bbox)" duvida do tamanho do bloco, e a porta é 1 mesmo. Das 13
+    linhas com selo que a frase pegava desde 28/09, era a única de contagem.
+    """
+    if str(unidade or "").strip().lower() not in _PROVA_POR_UNIDADE:
+        return ""
+    obs = str(observacao or "")
+    for rx in _FRASES_DE_VALOR_PEQUENO_DEMAIS:
+        for m in rx.finditer(obs):
+            if not _RE_NEGA_O_VALOR_PEQUENO.search(obs[:m.start()]):
+                return m.group(0)
+    return ""
+
+
 # ── O AVISO DE LEITURA CORTADA (uma frase só) ──────────────────────────────
 
 def aviso_de_leitura_cortada(nome_prancha, n_itens_lidos=None):
@@ -9415,6 +9459,11 @@ def selo_com_prova_da_geometria(items, indice):
             "unidade": str(_campo_do_item(it, "unit", "") or "").strip(),
             "motivo": motivo,
             "ressalva_da_peca": ressalva_da_peca(_obs),
+            # 06/12: a linha diz que o valor é pequeno demais, ou que mede só
+            # parte — quem decide se promove é a chave, no main.
+            "numero_pequeno_ou_parcial": (
+                numero_declarado_pequeno_demais(_obs, _campo_do_item(it, "unit", ""))
+                or ("mede só parte" if numero_declarado_parcial(_obs) else "")),
         })
     return promovidos
 
