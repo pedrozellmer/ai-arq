@@ -808,6 +808,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:copia-entre-vistas",
     # 06/12: o código de 2 caracteres ("J1", "P1") que a seção de textos corta
     "motor:codigo-curto",
+    # 06/12: código de peça × linha de quadro/legenda, casado pela posição (o alcance)
+    "motor:censo-de-codigos",
     # 06/12: o aviso de sobreposição pelo nome inteiro do layer (o alcance)
     "motor:sobreposicao-layer-inteiro",
     # 06/12: a contagem laranja cujo bloco fonte tem o mesmo número (só mede)
@@ -11306,6 +11308,8 @@ _CHAVES_AVALIAVEIS = frozenset({
     "COPIA_ENTRE_VISTAS_DO_REVIT",
     # 06/12: o código de 2 caracteres (letra + dígito) entra nos TEXTOS do prompt
     "CODIGO_CURTO_NOS_TEXTOS",
+    # 06/12: o censo de códigos × quadro/legenda vira seção do prompt
+    "CENSO_DE_CODIGOS",
     # 06/12: o aviso de sobreposição de m² compara o nome INTEIRO do layer
     "SOBREPOSICAO_PELO_LAYER_INTEIRO",
     # 18/10: aviso de tipo de bloco com muitas peças que não virou linha
@@ -18077,6 +18081,30 @@ def process_job(job_id: str, file_paths: list[str], work_dir: str,
                                     job_id, severity="info")
                         except Exception as _ecc:
                             print(f"[codigo-curto] log falhou (nao-fatal): {_ecc}")
+                        # 06/12: código de peça × linha de quadro/legenda — o alcance
+                        # e a anatomia da chave CENSO_DE_CODIGOS. Try próprio. Sai
+                        # com 3+ códigos no arquivo, com ou sem quadro achado (o
+                        # arquivo SEM quadro é metade da pergunta).
+                        try:
+                            from dwg_extractor import censo_de_codigos as _censo_fn
+                            _cs = _censo_fn(extraction.texts,
+                                            getattr(extraction, "block_attributes", None))["resumo"]
+                            if _cs.get("codigos", 0) >= 3:
+                                _log_error(
+                                    "motor:censo-de-codigos",
+                                    "arq=%s liga=%d codigos=%d ocorrencias=%d colunas=%d em_ordem=%d "
+                                    "linhas=%d com_etiqueta=%d sem_celula=%d repetidas=%d so_planta=%d "
+                                    "na_planta=%d atributos=%d prefixos=[%s]" % (
+                                        os.path.basename(dxf_path),
+                                        int(bool((extraction.metadata or {}).get(
+                                            "censo_de_codigos_no_prompt"))),
+                                        _cs["codigos"], _cs["ocorrencias"], _cs["colunas"],
+                                        _cs["em_ordem"], _cs["linhas"], _cs["com_etiqueta"],
+                                        _cs["sem_celula"], _cs["repetidas"], _cs["so_planta"],
+                                        _cs["na_planta"], _cs["atributos"], _cs["prefixos"]),
+                                    job_id, severity="info")
+                        except Exception as _ecs:
+                            print(f"[censo-de-codigos] log falhou (nao-fatal): {_ecs}")
                         # 11/10: a seção AMBIENTE ↔ ÁREA ESCRITA, em números. Try
                         # próprio, como os vizinhos.
                         try:

@@ -304,6 +304,8 @@ class DXFExtraction:
                                            # 06/12: a chave CODIGO_CURTO_NOS_TEXTOS, lida no
                                            # extract_dxf (o prompt é refeito no servidor)
                                            "codigos_curtos_no_prompt",
+                                           # 06/12: a chave CENSO_DE_CODIGOS, idem
+                                           "censo_de_codigos_no_prompt",
                                            # 09/11: registro do log `motor:unidade`
                                            "empate_fisico", "elementos_archicad",
                                            # 18/10: dito na linha de atenção da planilha
@@ -1259,6 +1261,16 @@ class DXFExtraction:
                     lines.append(f"  [{layer}]: " + "; ".join(_uniq[:30])
                                  + (f" (+{len(_uniq) - 30})" if len(_uniq) > 30 else ""))
             lines.append("")
+
+        # 06/12: CENSO DE CÓDIGOS × QUADRO/LEGENDA (ver `censo_de_codigos`). Só
+        # com a chave; sem linha de quadro achada a seção não existe.
+        if (self.metadata or {}).get("censo_de_codigos_no_prompt"):
+            try:
+                lines.extend(_linhas_do_censo(
+                    censo_de_codigos(self.texts, getattr(self, "block_attributes", None)),
+                    bool(((self.metadata or {}).get("quadros_com_quantidade") or {}).get("quadros"))))
+            except Exception as _e_censo:          # nunca derruba o prompt
+                logger.warning("[censo-de-codigos] seção do prompt falhou: %s", _e_censo)
 
         # Dimensions
         if self.dimensions:
@@ -8269,6 +8281,352 @@ def codigos_curtos_dos_textos(texts):
     }
 
 
+# ════════════════════════════════════
+#  CENSO DE CÓDIGOS × QUADRO/LEGENDA (06/12/2026)
+# ════════════════════════════════════
+# 🩸 Num projeto de cliente o quadro de esquadrias era uma LEGENDA no modelo
+# (código + dimensão na mesma linha). A planilha saiu com a dimensão da linha
+# VIZINHA em 4 códigos e o aviso disse que o quadro "não veio". Quem casa o
+# código da planta com a linha do quadro hoje é a IA, olhando textos soltos.
+# 🔑 Aqui o arquivo é quem casa: código em COLUNA (≥ 3 códigos distintos, um
+# embaixo do outro) é linha de quadro/legenda; o que está escrito na MESMA
+# linha é a linha dele; código fora de coluna é etiqueta no desenho.
+# 📏 Régua medida em desenho real (legenda de luminárias, 2 colunas de 5): o
+# passo entre linhas vai de 3,0 a 4,7 alturas de texto, e a célula fica de 0,6
+# abaixo a 0,8 acima da linha do código; noutra (10 códigos, com o símbolo
+# desenhado) o passo é 5,7. O quadro tem às vezes DUAS colunas de código (o
+# número e o modelo). A etiqueta na planta vem girada 90° junto de parede
+# vertical (não entra em coluna). É POUCO desenho: por isso o log `motor:censo-de-codigos` sai sempre (o alcance e a
+# anatomia) e a seção do prompt nasce desligada (chave CENSO_DE_CODIGOS).
+# 🪤 "Não vista" nunca vira "não existe": a peça pode estar em outra prancha.
+_RE_CODIGO_DE_PECA = re.compile(r"^([A-Za-z]{1,3})[-. ]?0*(\d{1,3})([A-Za-z]?)$")
+#: o código no COMEÇO de um texto maior: "J1 = 100x80/165", "P2 - PORTA DE ABRIR"
+_RE_CODIGO_NA_FRENTE = re.compile(
+    r"^([A-Za-z]{1,3}[-. ]?\d{1,3}[A-Za-z]?)\s*[-–—=:]\s*(\S.{2,})$")
+#: unidade escrita solta tem a forma de código e não é
+_CENSO_NAO_E_CODIGO = frozenset({"M2", "M3", "CM2", "CM3", "MM2", "DM3"})
+_CENSO_CODIGO_LETRAS_MAX = 8
+_CENSO_X_TOL_H = 0.5        # mesma coluna: âncora a até meia altura de texto
+_CENSO_PASSO_MAX_H = 8.0    # linhas vizinhas: até 8 alturas (medido: 3,0 a 5,7)
+_CENSO_PASSO_MIN_H = 0.8    # abaixo disso é o mesmo texto escrito duas vezes
+_CENSO_LINHA_TOL_H = 1.0    # "na mesma linha" (medido: −0,6 a +0,8)…
+_CENSO_LINHA_TOL_PASSO = 0.45   # …e nunca além de meio passo: não invade a vizinha
+_CENSO_LARGURA_MAX_H = 120.0    # medido: a última célula a 118 alturas
+#: célula de quadro começa no mesmo x da célula de OUTRA linha (é o que faz a
+#: tabela). Medido: as colunas de um quadro real batem a 0,1–0,2 altura, e a do
+#: código do modelo a 1,8. 🪤 Sem isto a etiqueta da PLANTA que calha na linha, ao
+#: lado do quadro, virava célula e saía da contagem da planta, calada. 🪤 Trava
+#: pelo tamanho do buraco NÃO serve: a linha com célula vazia tem buraco de 30
+#: alturas no mesmo quadro (medido), e a trava cortava a linha inteira.
+_CENSO_ALINHA_TOL_H = 2.0
+_CENSO_DISTINTOS_MIN = 3
+_CENSO_LINHAS_MAX = 60
+_CENSO_CELULAS_MAX = 5
+_CENSO_CELULA_LETRAS = 60
+_CENSO_SO_PLANTA_MAX = 30
+
+
+def _chave_do_codigo(s):
+    """'JA-09' → ('JA9', 'JA'); o que não tem forma de código → None."""
+    if not s or len(s) > _CENSO_CODIGO_LETRAS_MAX:
+        return None
+    m = _RE_CODIGO_DE_PECA.match(s)
+    if not m:
+        return None
+    chave = m.group(1).upper() + m.group(2) + m.group(3).upper()
+    if chave in _CENSO_NAO_E_CODIGO:
+        return None
+    return chave, m.group(1).upper()
+
+
+def censo_de_codigos(texts, atributos=None) -> dict:
+    """Cada código de peça do arquivo: a linha DELE no quadro/legenda e quantas
+    etiquetas com ele há fora do quadro. Função pura; nunca levanta por texto torto.
+
+    Devolve {"linhas": [{"cod", "chave", "celulas": [texto], "planta": [(código, n)],
+                         "atributo": n, "repetida": bool}],
+             "so_planta": [(código, n)], "resumo": {...}}.
+
+    - linha de quadro = código numa COLUNA: textos deitados, com a mesma âncora
+      em x (meia altura), um embaixo do outro a até 8 alturas, e ≥ 3 códigos
+      distintos. Ou linhas de UM texto de várias linhas que começam por código
+      ("J1 = 100x80"), ≥ 3 distintos.
+    - `celulas`: o que está escrito na MESMA linha, à direita (a até 1 altura e
+      nunca além de meio passo da coluna: não invade a linha vizinha) e começa
+      no mesmo x da célula de OUTRA linha do quadro — o texto sozinho naquela
+      posição é etiqueta do desenho que calhou na linha, e fica na planta. Não
+      desce nem sobe: célula de várias linhas vem cortada. A 2ª coluna de códigos do
+      mesmo quadro (logo à direita, antes de qualquer texto) entra na linha da
+      1ª; coluna de códigos depois de texto é OUTRO quadro, e a linha para ali.
+    - `planta`: os códigos da linha (o da coluna e os que são célula dela) com as
+      etiquetas contadas FORA de quadro, sem o texto de corte/detalhe
+      (`fora_da_contagem`). Conta etiqueta, não peça.
+    - `atributo`: quantos atributos de bloco trazem o código da coluna.
+    - `so_planta`: código fora de quadro, da mesma letra de algum quadro, sem linha.
+    """
+    import bisect
+    def _altura(t):
+        try:
+            return max(float(getattr(t, "height", 0) or 0), 0.0)
+        except Exception:
+            return 0.0
+    alturas = sorted(h for h in (_altura(t) for t in texts or ()) if h > 0)
+    hmed = alturas[len(alturas) // 2] if alturas else 1.0
+    ts = []          # (x, y, h, texto, deitado, vista)
+    for t in texts or ():
+        try:
+            s = str(getattr(t, "text", "") or "")
+            x, y = float(t.position[0]), float(t.position[1])
+            h = _altura(t) or hmed
+            rot = float(getattr(t, "rotation", 0) or 0) % 180.0
+        except Exception:
+            continue
+        if not s.strip():
+            continue
+        ts.append((x, y, h, s, min(rot, 180.0 - rot) <= 2.0, bool(getattr(t, "fora_da_contagem", False))))
+
+    forma = {}       # chave → como está escrito (a 1ª forma vista)
+    linhas = []      # as linhas de quadro
+    no_quadro = set()    # índices de `ts` que são quadro (coluna ou célula)
+    colunas = em_ordem = 0
+
+    # 1) o texto de várias linhas que é o quadro inteiro ("J1 = …" por linha)
+    for i, (x, y, h, s, _d, _v) in enumerate(ts):
+        if "\n" not in s:
+            continue
+        achadas = []
+        for ln in s.split("\n"):
+            m = _RE_CODIGO_NA_FRENTE.match(" ".join(ln.split()))
+            kc = _chave_do_codigo(m.group(1)) if m else None
+            if kc:
+                achadas.append((kc, m.group(1), m.group(2)))
+        if len({a[0][0] for a in achadas}) < _CENSO_DISTINTOS_MIN:
+            continue
+        colunas += 1
+        no_quadro.add(i)
+        nums = [int(_RE_CODIGO_DE_PECA.match(a[1]).group(2)) for a in achadas]
+        em_ordem += int(all(b >= a for a, b in zip(nums, nums[1:])))
+        for (chave, pref), escrito, resto in achadas:
+            forma.setdefault(chave, escrito)
+            linhas.append({"cod": escrito, "chave": chave, "pref": pref,
+                           "celulas": [resto[:_CENSO_CELULA_LETRAS]], "outros": []})
+
+    # 2) a coluna de códigos: cada código é um texto, as células são os vizinhos
+    cods = []        # (x, y, h, chave, pref, escrito, i)
+    for i, (x, y, h, s, deitado, _v) in enumerate(ts):
+        if i in no_quadro or "\n" in s:
+            continue
+        limpo = " ".join(s.split())
+        kc = _chave_do_codigo(limpo)
+        inline = None
+        if not kc:
+            m = _RE_CODIGO_NA_FRENTE.match(limpo)
+            kc = _chave_do_codigo(m.group(1)) if m else None
+            if not kc:
+                continue
+            limpo, inline = m.group(1), m.group(2)
+        forma.setdefault(kc[0], limpo)
+        cods.append((x, y, h, kc[0], kc[1], limpo, i, deitado, inline))
+    membros = {}     # i → o código que está em coluna
+    passo = {}       # i → a distância em y ao vizinho mais próximo da coluna
+    ordem = {}       # i → (x da coluna, nº da coluna): a saída vem coluna a coluna
+    for_x = sorted((c for c in cods if c[7]), key=lambda c: c[0])
+    grupo = []
+    grupos = []
+    for c in for_x:
+        if grupo and c[0] - grupo[-1][0] > _CENSO_X_TOL_H * c[2]:
+            grupos.append(grupo)
+            grupo = []
+        grupo.append(c)
+    if grupo:
+        grupos.append(grupo)
+    for grupo in grupos:
+        grupo.sort(key=lambda c: -c[1])
+        corrida = [grupo[0]]
+        corridas = []
+        for a, b in zip(grupo, grupo[1:]):
+            if a[1] - b[1] <= _CENSO_PASSO_MAX_H * a[2]:
+                corrida.append(b)
+            else:
+                corridas.append(corrida)
+                corrida = [b]
+        corridas.append(corrida)
+        for cr in corridas:
+            if len({c[3] for c in cr}) < _CENSO_DISTINTOS_MIN:
+                continue
+            # o mesmo código escrito duas vezes no mesmo lugar conta uma linha
+            limpa = [cr[0]]
+            for c in cr[1:]:
+                if limpa[-1][1] - c[1] < _CENSO_PASSO_MIN_H * c[2] and c[3] == limpa[-1][3]:
+                    no_quadro.add(c[6])
+                    continue
+                limpa.append(c)
+            colunas += 1
+            nums = [int(_RE_CODIGO_DE_PECA.match(c[5]).group(2)) for c in limpa]
+            em_ordem += int(all(b >= a for a, b in zip(nums, nums[1:])))
+            x_col = min(c[0] for c in limpa)
+            for n, c in enumerate(limpa):
+                membros[c[6]] = c
+                no_quadro.add(c[6])
+                ordem[c[6]] = (x_col, colunas)
+                passo[c[6]] = min(([limpa[n - 1][1] - c[1]] if n else [])
+                                  + ([c[1] - limpa[n + 1][1]] if n + 1 < len(limpa) else []))
+    # as células: mesma linha, à direita; a coluna da ESQUERDA puxa a linha
+    deitados = sorted((t[1], t[0], i) for i, t in enumerate(ts) if t[4])
+    ys = [d[0] for d in deitados]
+    cand = {}        # i → [(dx, j)]: o que está na linha do código, à direita
+    for i, c in membros.items():
+        x, y, h = c[0], c[1], c[2]
+        tol = min(_CENSO_LINHA_TOL_H * h, _CENSO_LINHA_TOL_PASSO * passo.get(i, 1e30))
+        cand[i] = sorted((d[1] - x, d[2]) for d in
+                         deitados[bisect.bisect_left(ys, y - tol):bisect.bisect_right(ys, y + tol)]
+                         if d[2] != i and 0 < d[1] - x <= _CENSO_LARGURA_MAX_H * h)
+    xs_da_coluna = {}    # nº da coluna → [(x do candidato, a linha dele)], em ordem
+    for i, lst in cand.items():
+        xs_da_coluna.setdefault(ordem[i][1], []).extend((membros[i][0] + dx_, i) for dx_, _j in lst)
+    for lst in xs_da_coluna.values():
+        lst.sort()
+
+    def _alinhada(i, xj, h):
+        """Outra linha da mesma coluna tem texto começando neste x?"""
+        lst, tolx = xs_da_coluna.get(ordem[i][1]) or [], _CENSO_ALINHA_TOL_H * h
+        a = bisect.bisect_left(lst, (xj - tolx, -1))
+        while a < len(lst) and lst[a][0] <= xj + tolx:
+            if lst[a][1] != i:
+                return True
+            a += 1
+        return False
+
+    absorvidos = set()
+    for i, c in sorted(membros.items(), key=lambda kv: (ordem[kv[0]], -kv[1][1])):
+        if i in absorvidos:
+            continue
+        x, h = c[0], c[2]
+        celulas, outros = ([c[8][:_CENSO_CELULA_LETRAS]] if c[8] else []), []
+        tem_texto = bool(c[8])
+        for dx_, j in cand[i]:
+            limpo = " ".join(ts[j][3].split())
+            if j in membros:
+                if tem_texto or j in absorvidos:
+                    break                          # outro quadro começa aqui
+                absorvidos.add(j)                  # a 2ª coluna de códigos do mesmo quadro
+                outros.append(membros[j][3])
+                tem_texto = bool(membros[j][8])
+            else:
+                if not _alinhada(i, x + dx_, h):
+                    continue                       # calhou na linha: não é célula
+                no_quadro.add(j)
+                kc = _chave_do_codigo(limpo)
+                if kc:
+                    forma.setdefault(kc[0], limpo)
+                    outros.append(kc[0])
+                else:
+                    tem_texto = True
+            if len(celulas) < _CENSO_CELULAS_MAX:
+                celulas.append(limpo[:_CENSO_CELULA_LETRAS])
+        linhas.append({"cod": c[5], "chave": c[3], "pref": c[4], "celulas": celulas, "outros": outros})
+
+    # 3) as etiquetas FORA de quadro (sem o texto de corte/detalhe) e os atributos
+    planta = {}
+    for c in cods:
+        # só o código SOZINHO é etiqueta: "P1 - ver detalhe" solto no desenho é
+        # nota, e contava como uma porta a mais na planta
+        if c[6] not in no_quadro and not ts[c[6]][5] and not c[8]:
+            planta[c[3]] = planta.get(c[3], 0) + 1
+    atr = {}
+    for ba in atributos or ():
+        try:
+            for v in ((ba or {}).get("campos") or {}).values():
+                kc = _chave_do_codigo(" ".join(str(v).split()))
+                if kc:
+                    forma.setdefault(kc[0], " ".join(str(v).split()))
+                    atr[kc[0]] = atr.get(kc[0], 0) + 1
+        except Exception:
+            continue
+
+    vezes = {}
+    for l in linhas:
+        vezes[l["chave"]] = vezes.get(l["chave"], 0) + 1
+    com_linha, saida = set(), []
+    for l in linhas:
+        chaves = [l["chave"]] + [k for k in l["outros"] if k != l["chave"]]
+        com_linha.update(chaves)
+        saida.append({"cod": l["cod"], "chave": l["chave"], "celulas": l["celulas"],
+                      "planta": [(forma.get(k, k), planta[k]) for k in chaves if planta.get(k)],
+                      "atributo": sum(atr.get(k, 0) for k in chaves),
+                      "repetida": vezes[l["chave"]] > 1})
+    prefixos = {l["pref"] for l in linhas}
+    so_planta = sorted(((forma.get(k, k), n) for k, n in planta.items()
+                        if k not in com_linha and _RE_CODIGO_DE_PECA.match(forma.get(k, k))
+                        and _RE_CODIGO_DE_PECA.match(forma.get(k, k)).group(1).upper() in prefixos),
+                       key=lambda cn: (-cn[1], cn[0].casefold()))
+    pref_n = {}
+    for l in linhas:
+        pref_n[l["pref"]] = pref_n.get(l["pref"], 0) + 1
+    return {
+        "linhas": saida,
+        "so_planta": so_planta,
+        "resumo": {
+            "codigos": len({c[3] for c in cods}) + len({l["chave"] for l in linhas} - {c[3] for c in cods}),
+            "ocorrencias": len(cods),
+            "colunas": colunas,
+            "em_ordem": em_ordem,
+            "linhas": len(saida),
+            "com_etiqueta": sum(1 for l in saida if l["planta"] or l["atributo"]),
+            "sem_celula": sum(1 for l in saida if not l["celulas"]),
+            "repetidas": sum(1 for l in saida if l["repetida"]),
+            "so_planta": len(so_planta),
+            "na_planta": sum(planta.values()),
+            "atributos": sum(atr.values()),
+            "prefixos": ",".join("%s:%d" % kv for kv in sorted(pref_n.items(), key=lambda kv: -kv[1])[:6]),
+        },
+    }
+
+
+def _linhas_do_censo(censo, tem_quadro_com_quantidade=False) -> list:
+    """A seção CENSO DE CÓDIGOS do prompt. Sem linha de quadro achada, [] — o
+    prompt fica como é. Diz primeiro o que FAZER, depois as ressalvas, e diz
+    quantas linhas ficaram de fora (lista cortada calada vira "não existe")."""
+    linhas = (censo or {}).get("linhas") or []
+    if not linhas:
+        return []
+    ls = ["CENSO DE CÓDIGOS × QUADRO/LEGENDA (casado no arquivo pela posição do texto, não é estimativa):",
+          "  (cada linha abaixo é UMA linha de quadro ou legenda do desenho: o código, o que está escrito",
+          "   na MESMA linha dele, e quantas etiquetas com esse código existem FORA do quadro.",
+          "   → COMO USAR: a especificação de cada código (dimensão, tipo, material) é o texto da linha",
+          "   DELE aqui — nunca o da linha vizinha. A quantidade, quando o quadro não traz, é o",
+          "   'na planta ×N': marque 'estimado' e cite o ×N na observação.",
+          "   ⚠ O ×N conta ETIQUETA, não peça: o desenho de detalhe e a planta repetida também levam",
+          "   o código.",
+          "   ⚠ 'nenhuma etiqueta vista' NÃO quer dizer que a peça não existe: ela pode estar em outra",
+          "   prancha ou desenhada sem etiqueta. Mantenha a linha, sem quantidade inventada.",
+          "   ⚠ Só entra o que está escrito na mesma linha do código: a célula de várias linhas vem",
+          "   cortada.)"]
+    if tem_quadro_com_quantidade:
+        ls.append("   ⚠ Código que é linha de um QUADRO COM QUANTIDADE (acima) leva a quantidade do QUADRO.")
+    for l in linhas[:_CENSO_LINHAS_MAX]:
+        quadro = " | ".join(l["celulas"]) if l["celulas"] else "(nada escrito na mesma linha)"
+        if l["planta"]:
+            onde = "na planta: " + "; ".join("%s ×%d" % cn for cn in l["planta"])
+        else:
+            onde = "na planta: nenhuma etiqueta vista neste arquivo"
+        if l["atributo"]:
+            onde += " (+%d em atributo de bloco)" % l["atributo"]
+        if l["repetida"]:
+            onde += " — este código tem mais de uma linha de quadro: conte UMA vez"
+        ls.append("  %s — quadro: «%s» — %s" % (l["cod"], quadro, onde))
+    if len(linhas) > _CENSO_LINHAS_MAX:
+        ls.append("  (+%d linha(s) de quadro não listada(s))" % (len(linhas) - _CENSO_LINHAS_MAX))
+    so = (censo or {}).get("so_planta") or []
+    if so:
+        ls.append("  códigos da mesma letra SEM linha em quadro deste arquivo (etiquetas na planta): "
+                  + "; ".join("%s ×%d" % cn for cn in so[:_CENSO_SO_PLANTA_MAX])
+                  + (" (+%d não listado(s))" % (len(so) - _CENSO_SO_PLANTA_MAX)
+                     if len(so) > _CENSO_SO_PLANTA_MAX else ""))
+    ls.append("")
+    return ls
+
+
 _RE_SIGLA = re.compile(r"^[A-Z]{1,5}(?:-?\d{1,4})?[º°]?$")
 _RE_SIGLA_IGUAL = re.compile(r"^([A-Z]{1,5}(?:-?\d{1,4}[º°]?)?)\s*=\s*([^=]{4,60})$")
 
@@ -13056,6 +13414,10 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
     # Nasce em 0 — sem ela os metadados e o prompt são os de hoje.
     if os.environ.get("CODIGO_CURTO_NOS_TEXTOS", "0") == "1":
         metadata["codigos_curtos_no_prompt"] = True
+    # 06/12: o censo de códigos × quadro no prompt (ver `censo_de_codigos`). Mesma
+    # viagem: lida aqui, vai nos metadados. Nasce em 0.
+    if os.environ.get("CENSO_DE_CODIGOS", "0") == "1":
+        metadata["censo_de_codigos_no_prompt"] = True
 
     return DXFExtraction(
         filename=os.path.basename(filepath),
