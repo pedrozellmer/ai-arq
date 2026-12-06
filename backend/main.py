@@ -810,6 +810,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:codigo-curto",
     # 06/12: código de peça × linha de quadro/legenda, casado pela posição (o alcance)
     "motor:censo-de-codigos",
+    # 06/12: a face em volta da área escrita bate com ela? (sombra do perímetro)
+    "motor:perimetro-em-sombra",
     # 06/12: o aviso de sobreposição pelo nome inteiro do layer (o alcance)
     "motor:sobreposicao-layer-inteiro",
     # 06/12: a contagem laranja cujo bloco fonte tem o mesmo número (só mede)
@@ -18105,6 +18107,19 @@ def process_job(job_id: str, file_paths: list[str], work_dir: str,
                                     job_id, severity="info")
                         except Exception as _ecs:
                             print(f"[censo-de-codigos] log falhou (nao-fatal): {_ecs}")
+                        # 06/12: SOMBRA do perímetro por ambiente — o registro que
+                        # a extração deixou nos metadados (ver `dxf_perimetro_sombra`).
+                        # Só mede. Try próprio.
+                        try:
+                            _rps = (extraction.metadata or {}).get("perimetro_em_sombra")
+                            if _rps:
+                                from dxf_perimetro_sombra import resumo_do_registro as _per_resumo
+                                _log_error(
+                                    "motor:perimetro-em-sombra",
+                                    "arq=%s %s" % (os.path.basename(dxf_path), _per_resumo(_rps)),
+                                    job_id, severity="info")
+                        except Exception as _eps:
+                            print(f"[perimetro-em-sombra] log falhou (nao-fatal): {_eps}")
                         # 11/10: a seção AMBIENTE ↔ ÁREA ESCRITA, em números. Try
                         # próprio, como os vizinhos.
                         try:

@@ -306,6 +306,8 @@ class DXFExtraction:
                                            "codigos_curtos_no_prompt",
                                            # 06/12: a chave CENSO_DE_CODIGOS, idem
                                            "censo_de_codigos_no_prompt",
+                                           # 06/12: registro do log `motor:perimetro-em-sombra`
+                                           "perimetro_em_sombra",
                                            # 09/11: registro do log `motor:unidade`
                                            "empate_fisico", "elementos_archicad",
                                            # 18/10: dito na linha de atenção da planilha
@@ -13418,6 +13420,19 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
     # viagem: lida aqui, vai nos metadados. Nasce em 0.
     if os.environ.get("CENSO_DE_CODIGOS", "0") == "1":
         metadata["censo_de_codigos_no_prompt"] = True
+
+    # 06/12: SOMBRA do perímetro por ambiente (ver `dxf_perimetro_sombra`): a face
+    # fechada em volta da área escrita tem essa área? Só grava o registro que vira
+    # o log `motor:perimetro-em-sombra` — fora do prompt e da planilha. Roda só
+    # com 3+ áreas escritas de ambiente. 🪤 Desligar: PERIMETRO_EM_SOMBRA=0.
+    if os.environ.get("PERIMETRO_EM_SOMBRA", "1") != "0":
+        try:
+            from dxf_perimetro_sombra import perimetro_em_sombra as _per_sombra
+            _reg_per = _per_sombra(msp, texts, metadata.get("fator_para_metros"))
+            if _reg_per:
+                metadata["perimetro_em_sombra"] = _reg_per
+        except Exception as _eper:
+            logger.warning("[perimetro-em-sombra] falhou (não-fatal): %s", _eper)
 
     return DXFExtraction(
         filename=os.path.basename(filepath),
