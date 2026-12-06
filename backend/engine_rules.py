@@ -9254,7 +9254,7 @@ def selo_apos_faixa_de_paralelas(conf, obs, unit, layers_citados, layers_faixa):
             True)
 
 
-def selo_apos_planta_repetida(conf, obs, quantity, unit, copiados, blocos):
+def selo_apos_planta_repetida(conf, obs, quantity, unit, copiados, blocos, contagens=None):
     """A contagem de um bloco que aparece nas CÓPIAS da planta não sai medida.
     Devolve `(conf, obs, rebaixou)`.
 
@@ -9292,6 +9292,20 @@ def selo_apos_planta_repetida(conf, obs, quantity, unit, copiados, blocos):
         if r != n:
             alvo[r] = alvo.get(r, 0) + blocos[n]
     nome = contagem_de_bloco_citada(obs, quantity, unit, alvo, todos=todos)
+    if not nome and contagens:
+        # 🩸 06/12/2026 (chave COPIA_ENTRE_VISTAS_DO_REVIT; sem ela `contagens`
+        # vem vazio e nada muda). No export do Revit a IA cita a raiz com o
+        # número do GRUPO que o prompt mostra ("raiz (tipo 1): 12 un") — que
+        # não é a soma dos nomes reais em cópia. `contagens` = {raiz: números
+        # dos grupos com peça em cópia + o total da raiz}. A prova segue sendo o
+        # par: o bloco FONTE da linha e o número exato.
+        try:
+            q = int(float(quantity))
+        except (TypeError, ValueError):
+            q = None
+        cand = {r: q for r, ns in contagens.items() if q is not None and q in ns and r in todos}
+        if cand:
+            nome = contagem_de_bloco_citada(obs, quantity, unit, cand, todos=todos)
     if not nome:
         return conf, obs, False
     aviso = ("%s: a contagem pode somar a mesma peça em mais de uma cópia — se as cópias "

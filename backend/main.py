@@ -804,6 +804,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:verbas-preliminares",
     # 24/09: esquema/detalhe fora da medição, planta-tipo × andares
     "motor:leitura-por-folha",
+    # 06/12: a planta desenhada em duas vistas do Revit (o alcance da chave)
+    "motor:copia-entre-vistas",
     # 11/10: a seção AMBIENTE ↔ ÁREA ESCRITA deste arquivo, em números
     "motor:ambiente-area",
     # 26/09: o mesmo arquivo 2× no envio, lido uma vez
@@ -11139,6 +11141,9 @@ _CHAVES_AVALIAVEIS = frozenset({
     "FUSAO_AVISO_DOBRO",
     # 18/10: a base copiada em plantas temáticas do mesmo andar conta 1×
     "BASE_COPIADA_UMA_VEZ",
+    # 06/12: a sombra das cópias casa a mesma peça entre duas vistas do Revit
+    # (o nome do bloco traz o número e a vista)
+    "COPIA_ENTRE_VISTAS_DO_REVIT",
     # 18/10: aviso de tipo de bloco com muitas peças que não virou linha
     "BLOCO_SEM_LINHA",
     # 19/10: o pilar redondo desenhado em arcos (dois de 180°) conta como o CIRCLE
@@ -17872,6 +17877,23 @@ def process_job(job_id: str, file_paths: list[str], work_dir: str,
                                            job_id)
                         except Exception as _elf:
                             print(f"[leitura-por-folha] log falhou (nao-fatal): {_elf}")
+                        # 06/12: a planta em duas vistas do Revit que a sombra das
+                        # cópias só acha sem a vista no nome. Try próprio.
+                        try:
+                            _ev = dict((extraction.metadata or {}).get("copias_entre_vistas") or {})
+                            if _ev:
+                                _log_error(
+                                    "motor:copia-entre-vistas",
+                                    "arq=%s liga=%d pecas=%s antes=%s vetores=[%s] nomes=[%s]" % (
+                                        os.path.basename(dxf_path), int(bool(_ev.get("liga"))),
+                                        _ev.get("pecas"), _ev.get("pecas_antes"),
+                                        "|".join("%s,%s:%s/%s" % tuple(v[:4])
+                                                 for v in (_ev.get("vetores") or [])[:4]),
+                                        "; ".join("%s=%s" % (str(k)[:40], v) for k, v in
+                                                  list((_ev.get("nomes") or {}).items())[:6])),
+                                    job_id, severity="info")
+                        except Exception as _eev:
+                            print(f"[copia-entre-vistas] log falhou (nao-fatal): {_eev}")
                         # 11/10: a seção AMBIENTE ↔ ÁREA ESCRITA, em números. Try
                         # próprio, como os vizinhos.
                         try:
@@ -18671,8 +18693,12 @@ bloco — só cite os que estão no inventário deste arquivo."""
                             _cop_md = (extraction.metadata or {}).get("copias_sombra") or {}
                             _blocos_copiados = set(_cop_md.get("tipos_copiados")
                                                    or _cop_md.get("nomes") or {})
+                            # 06/12: só existe com COPIA_ENTRE_VISTAS_DO_REVIT=1 —
+                            # os números com que o prompt mostra a peça em cópia
+                            _contagens_copia = dict(_cop_md.get("contagens") or {})
                         except Exception:
                             _blocos_copiados = set()
+                            _contagens_copia = {}
                         # 🩸 17/11: os tipos de bloco com a maioria das inserções
                         # FORA de toda janela das pranchas — a contagem deles só
                         # rebaixa, e só com CONTAGEM_FORA_DAS_PRANCHAS_REBAIXA=1
@@ -18996,7 +19022,7 @@ bloco — só cite os que estão no inventário deste arquivo."""
                                     selo_apos_planta_repetida as _regra_copias)
                                 conf, obs_raw, _era_copia = _regra_copias(
                                     conf, obs_raw, qty, normalized_unit, _blocos_copiados,
-                                    _blocos_n)
+                                    _blocos_n, contagens=_contagens_copia)
                                 if _era_copia:
                                     _rebaixado_pela_fonte = True
                                 # 🩸 17/11/2026: a contagem do tipo que mora FORA das

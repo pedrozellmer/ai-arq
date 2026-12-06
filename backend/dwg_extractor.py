@@ -299,6 +299,8 @@ class DXFExtraction:
 
     #: registros de máquina que a IA NÃO lê crus (vão ditos em português)
     _METADADOS_FORA_DO_PROMPT = frozenset({"copias_sombra", "planta_repetida", "dinamicos_contados",
+                                           # 06/12: registro do log `motor:copia-entre-vistas`
+                                           "copias_entre_vistas",
                                            # 09/11: registro do log `motor:unidade`
                                            "empate_fisico", "elementos_archicad",
                                            # 18/10: dito na linha de atenção da planilha
@@ -409,6 +411,11 @@ class DXFExtraction:
         _tc = _cp.get("tipos_copiados") or _cp.get("nomes") or {}
         if _pr_md.get("planta_repetida") and _tc:
             _nomes_cp = list(_tc)
+            if _cp.get("entre_vistas"):
+                # 06/12: no export do Revit o nome real traz o número e a vista;
+                # a CONTAGEM DE BLOCOS mostra a raiz — é ela que a IA reconhece
+                from engine_rules import raiz_do_nome_do_bloco as _raiz_cp
+                _nomes_cp = list(dict.fromkeys(_raiz_cp(n) for n in _tc))
             lines.append(
                 "PLANTA REPETIDA NO MODELO: a mesma planta-base aparece desenhada mais de uma "
                 "vez neste arquivo (uma cópia por prancha, ou um andar por cópia). Estes tipos "
@@ -9300,7 +9307,88 @@ def familia_do_bloco(nome: str) -> str:
     return _RE_SUFIXO_BIBLIOTECA_ARCHICAD.sub("", nome or "").strip() or (nome or "")
 
 
-def copias_em_sombra(blocks, unit_factor) -> dict:
+# 🩸 06/12/2026 — elétrica de uma casa exportada do Revit: a folha traz o térreo
+# em DUAS vistas lado a lado (fiação de iluminação e fiação de tomada, a 34,75 m
+# uma da outra) e cada tomada, interruptor e ponto de luz aparece nas duas, com
+# a MESMA contagem (12/12, 9/9, 8/8, 7/7). A folha saiu no dobro, com selo, e a
+# sombra das cópias não via: o Revit dá ao bloco um nome POR VISTA
+# ("FAMÍLIA - TIPO-<número>-<VISTA>") e ela casa por nome igual. É o gêmeo do
+# caso do ArchiCAD acima. Medido no arquivo com a função do motor: sem o número
+# e a vista no nome, ela acha 1 vetor (34,75; 0), 111 pares, 32 nomes.
+# 🔑 O ANDAR que a vista diz FICA na família: "térreo" e "superior" nunca casam
+# (andar diferente é quantidade). Vista de corte/elevação fica com o nome dela.
+# 🔑 Os NÚMEROS da vista também ficam: "Level 1" × "Level 2", "Piso 1" × "Piso 2"
+# e "Subsolo 1" × "Subsolo 2" são andares que a régua de pavimento não lê. Custa
+# deixar de casar duas vistas do mesmo andar com número diferente no nome
+# ("... 127V" × "... 220V") — fica como é hoje, que é o lado seguro.
+# 🔑 Chave COPIA_ENTRE_VISTAS_DO_REVIT, nasce em 0 (só o registro
+# `copias_entre_vistas`, pro log `motor:copia-entre-vistas`).
+def familia_entre_vistas(nome: str) -> str:
+    """'Tomada - 2P+T-6674085-PAVIMENTO TÉRREO - FIAÇÃO TOMADA' → 'Tomada - 2P+T @ terreo'.
+    Nome que não é do export do Revit: o mesmo de `familia_do_bloco`."""
+    f = familia_do_bloco(nome)
+    base, vista, de_corte = _peca_do_revit(f)
+    if not base or de_corte:
+        return f
+    from engine_rules import _pavimentos_do_titulo
+    numeros = sorted(set(re.findall(r"\d+", vista)))
+    return (base + " @ " + (" + ".join(sorted(_pavimentos_do_titulo(vista))) or "-")
+            + (" #" + ",".join(numeros) if numeros else ""))
+
+
+def copias_com_as_vistas_do_revit(blocks, unit_factor, liga: bool) -> tuple:
+    """(cópias, registro) — a sombra das cópias, e o que ela acharia a MAIS casando
+    a peça entre as vistas do Revit.
+
+    `registro` = {} quando o arquivo não tem nome do Revit ou a família nova não
+    acha mais peças; senão {liga, pecas, pecas_antes, vetores, nomes}. Com
+    `liga` falso as cópias são as de sempre (nada muda). Com `liga`, valem as da
+    família nova, com `entre_vistas` e `blocos` = {nome REAL do bloco: peças}
+    de todo bloco das famílias em cópia — é pelo nome real que o selo e o
+    índice da prova reconhecem a linha — e `contagens` = {raiz: [números]}.
+
+    🩸 `contagens` (medido nas linhas da planilha do caso): no export do Revit
+    a IA nunca cita o nome real. Ela cita o que a CONTAGEM DE BLOCOS mostra —
+    "raiz (tipo 1): 12 un", ou a raiz com o total. Só com o nome real, as
+    linhas com selo do caso ficavam todas com o selo. São os números de cada
+    grupo (raiz + assinatura, a receita do prompt) que tem peça em cópia, e o
+    total da raiz."""
+    cop = copias_em_sombra(blocks, unit_factor)
+    if not any(_peca_do_revit(getattr(b, "name", ""))[0] for b in blocks or []):
+        return cop, {}
+    cop_v = copias_em_sombra(blocks, unit_factor, familia=familia_entre_vistas)
+    antes = int((cop or {}).get("pecas") or 0)
+    agora = int((cop_v or {}).get("pecas") or 0)
+    if agora <= antes:
+        return cop, {}
+    reg = {"liga": bool(liga), "pecas": agora, "pecas_antes": antes,
+           "vetores": [list(v[:4]) for v in (cop_v.get("vetores") or [])],
+           "nomes": dict(cop_v.get("nomes") or {})}
+    if not liga:
+        return cop, reg
+    em_copia = set(cop_v.get("familias") or cop_v.get("nomes") or {})
+    cop_v["entre_vistas"] = True
+    cop_v["blocos"] = {b.name: int(b.count) for b in blocks
+                       if familia_entre_vistas(b.name) in em_copia}
+    from engine_rules import chave_do_grupo_de_bloco, raiz_do_nome_do_bloco
+    grupos, total, tocados = {}, {}, set()
+    for b in blocks:
+        ch = chave_do_grupo_de_bloco(b.name, getattr(b, "assinatura", ""))
+        grupos[ch] = grupos.get(ch, 0) + int(b.count)
+        r = raiz_do_nome_do_bloco(b.name)
+        total[r] = total.get(r, 0) + int(b.count)
+        if b.name in cop_v["blocos"]:
+            tocados.add((r, ch))
+    contagens = {}
+    for r, ch in tocados:
+        contagens.setdefault(r, set()).add(total[r])
+        if ch[1]:                      # sem assinatura o prompt mostra o nome real
+            contagens[r].add(grupos[ch])
+    cop_v["contagens"] = {r: sorted(ns) for r, ns in contagens.items()}
+    return cop_v, reg
+
+
+def copias_em_sombra(blocks, unit_factor, familia=None) -> dict:
     """A mesma planta desenhada 2 ou 3 vezes no modelo — SÓ MEDE, nada muda.
 
     📏 28/09/2026 (estudo de leitura, D1, 1º passo: sombra por 2 semanas). No
@@ -9342,7 +9430,7 @@ def copias_em_sombra(blocks, unit_factor) -> dict:
     for b in blocks:
         p = [tuple(map(float, q)) for q in (getattr(b, "positions", None) or [])]
         if p and len(p) == b.count:
-            pos.setdefault(familia_do_bloco(b.name), []).extend(p)
+            pos.setdefault((familia or familia_do_bloco)(b.name), []).extend(p)
     pos = {n: p for n, p in pos.items() if 2 <= len(p) <= 150}
     if len(pos) < 5:
         return {}
@@ -9496,8 +9584,13 @@ def copias_em_sombra(blocks, unit_factor) -> dict:
     if _n_ins > 0 and pecas < _COPIA_MIN_FRACAO * _n_ins:
         logger.info("[copias] descartada: %d peça(s) em cópia de %d inserção(ões)", pecas, _n_ins)
         return {}
-    return {"pecas": pecas, "vetores": vetores,
-            "nomes": dict(sorted(por_nome.items(), key=lambda kv: -kv[1])[:8])}
+    out = {"pecas": pecas, "vetores": vetores,
+           "nomes": dict(sorted(por_nome.items(), key=lambda kv: -kv[1])[:8])}
+    if familia is not None:
+        # `nomes` são só os 8 maiores; quem traduz a família de volta pro nome
+        # real do bloco precisa de todas
+        out["familias"] = sorted(por_nome)
+    return out
 
 
 _COPIA_MIN_FRACAO = 0.03     # H78: ≥ 3 % das inserções do arquivo em cópia
@@ -12762,11 +12855,17 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
     # 📏 28/09 (estudo, D1): a planta repetida no modelo — SÓ registro, sobre
     # o que a leitura por folha deixou (é o que vai pro cliente)
     try:
-        _cop = copias_em_sombra(blocks, unit_factor)
+        # 🩸 06/12/2026: a mesma peça em duas VISTAS do Revit tem um nome por
+        # vista. COPIA_ENTRE_VISTAS_DO_REVIT=1 casa pela família sem a vista
+        # (ver `familia_entre_vistas`); com 0, só o registro pro log.
+        _cop, _ev = copias_com_as_vistas_do_revit(
+            blocks, unit_factor, os.environ.get("COPIA_ENTRE_VISTAS_DO_REVIT", "0") == "1")
+        if _ev:
+            metadata["copias_entre_vistas"] = _ev
         if _cop:
             # 🩸 29/09: os tipos que moram nos vetores PROVADOS (a 2ª passada —
             # ver `tipos_nas_copias`); é esta lista que o rebaixamento usa
-            _tc = dict(_cop.get("nomes") or {})
+            _tc = dict(_cop.get("blocos") or _cop.get("nomes") or {})
             for _n, _k in tipos_nas_copias(blocks, _cop.get("vetores"), unit_factor).items():
                 _tc[_n] = max(_tc.get(_n, 0), _k)
             _cop["tipos_copiados"] = _tc
