@@ -301,6 +301,9 @@ class DXFExtraction:
     _METADADOS_FORA_DO_PROMPT = frozenset({"copias_sombra", "planta_repetida", "dinamicos_contados",
                                            # 06/12: registro do log `motor:copia-entre-vistas`
                                            "copias_entre_vistas",
+                                           # 06/12: a chave CODIGO_CURTO_NOS_TEXTOS, lida no
+                                           # extract_dxf (o prompt é refeito no servidor)
+                                           "codigos_curtos_no_prompt",
                                            # 09/11: registro do log `motor:unidade`
                                            "empate_fisico", "elementos_archicad",
                                            # 18/10: dito na linha de atenção da planilha
@@ -1151,6 +1154,15 @@ class DXFExtraction:
             except Exception:                      # nunca derruba o prompt
                 _contar = None
             lines.append("TEXTOS/LEGENDAS:")
+            # 06/12: o código de 2 caracteres ("J1", "P1") numa linha à parte de
+            # cada camada, fora do teto de 50. Só com a chave (ver
+            # `codigos_curtos_dos_textos`); sem ela `_codigos` fica vazio.
+            _codigos = {}
+            if _contar is not None and (self.metadata or {}).get("codigos_curtos_no_prompt"):
+                try:
+                    _codigos = codigos_curtos_dos_textos(self.texts)[0]
+                except Exception:                  # nunca derruba o prompt
+                    _codigos = {}
             if _contar is not None:
                 lines.append("  (×N = quantas vezes o MESMO texto aparece na prancha. É contagem")
                 lines.append("   DETERMINÍSTICA feita no arquivo, não estimativa. Para item CONTÁVEL")
@@ -1168,7 +1180,8 @@ class DXFExtraction:
                             lines.append(f"    {t}")
                     continue
                 contagem = _contar(texts)
-                if not contagem:
+                _cod = _codigos.get(layer) or []
+                if not contagem and not _cod:
                     continue
                 lines.append(f"  [{layer}]:")
                 for t, n in contagem[:50]:
@@ -1178,6 +1191,13 @@ class DXFExtraction:
                 if len(contagem) > 50:
                     # honestidade: a IA precisa saber que a lista foi cortada
                     lines.append(f"    (+{len(contagem) - 50} texto(s) desta camada não listado(s))")
+                if _cod:
+                    lines.append(
+                        "    códigos curtos (2 caracteres — etiqueta de peça, ex.: 'J1', 'P1'): "
+                        + "; ".join(t + (f" ×{n}" if (n > 1 and _conta_obj(t)) else "")
+                                    for t, n in _cod[:_CODIGOS_CURTOS_MAX])
+                        + (f" (+{len(_cod) - _CODIGOS_CURTOS_MAX} não listado(s))"
+                           if len(_cod) > _CODIGOS_CURTOS_MAX else ""))
             if _tags_soltas and _contar is not None:
                 _linhas_tags = []
                 _tem_nivel = False
@@ -8194,6 +8214,61 @@ def _descartar_plantas_repetidas(walls, hatches, polygon_areas, blocks, regs) ->
     return out
 
 
+# ════════════════════════════════════════════════════════════════════════════
+#  O CÓDIGO DE 2 CARACTERES ENTRE OS TEXTOS (06/12/2026)
+# ════════════════════════════════════════════════════════════════════════════
+# 🩸 A seção TEXTOS/LEGENDAS do prompt só lista texto de 3 caracteres ou mais
+# (`contar_textos_repetidos`, min_len=3 — o corte tira "0", "A", ".", o eixo).
+# A etiqueta de esquadria de muito escritório tem DOIS: "J1" a "J9", "P1".
+# Num projeto de cliente o quadro de esquadrias era uma legenda no modelo, com
+# J1…J19: a IA recebeu J10 em diante e nenhum dos nove primeiros, e a planilha
+# saiu sem eles. A etiqueta solta (ATTDEF) já passa com 2 desde 11/10; o TEXT
+# e o MTEXT não.
+# 🔑 Só LETRA + DÍGITO. "TH", "00", "A." seguem de fora — o registro conta
+# quantos são (`outros_2`), pra medir antes de abrir mais.
+# 🔑 Numa linha À PARTE por camada, fora do teto de 50: misturado à lista, o
+# código disputaria o teto com os textos que a IA já lê (o mesmo tropeço da
+# etiqueta solta, 11/10).
+# 🔑 Chave CODIGO_CURTO_NOS_TEXTOS, nasce em 0: é texto novo pra IA, e só liga
+# depois de avaliação isolada. Com 0, só o log `motor:codigo-curto` (o alcance).
+_RE_CODIGO_CURTO = re.compile(r"^[A-Za-z]\d$")
+_CODIGOS_CURTOS_MAX = 40
+
+
+def codigos_curtos_dos_textos(texts):
+    """Os textos de 2 caracteres LETRA + DÍGITO que a seção TEXTOS/LEGENDAS deixa
+    de fora. Devolve ({camada: [(código, n)]}, registro).
+
+    Olha os mesmos textos que a seção lista por camada: o de vista/detalhe
+    (`fora_da_contagem`) e a etiqueta solta (`de_attdef`) têm bloco próprio.
+    `registro` = {codigos, ocorrencias, camadas, outros_2, exemplos}: `outros_2`
+    são os textos de 2 caracteres que NÃO são letra + dígito (seguem de fora)."""
+    from engine_rules import contar_textos_repetidos
+    por_camada = {}
+    for t in (texts or []):
+        if getattr(t, "fora_da_contagem", False) or getattr(t, "de_attdef", False):
+            continue
+        s = " ".join(str(getattr(t, "text", "") or "").split())
+        if len(s) == 2:
+            por_camada.setdefault(str(getattr(t, "layer", "") or ""), []).append(s)
+    codigos, outros = {}, 0
+    for camada, lista in por_camada.items():
+        cod = [(c, n) for c, n in contar_textos_repetidos(lista, min_len=2)
+               if _RE_CODIGO_CURTO.match(c)]
+        outros += len(lista) - sum(n for _c, n in cod)
+        if cod:
+            codigos[camada] = cod
+    todos = sorted(((c, n) for cod in codigos.values() for c, n in cod),
+                   key=lambda cn: (-cn[1], cn[0].casefold()))
+    return codigos, {
+        "codigos": len(todos),
+        "ocorrencias": sum(n for _c, n in todos),
+        "camadas": len(codigos),
+        "outros_2": outros,
+        "exemplos": ["%s×%d" % cn for cn in todos[:8]],
+    }
+
+
 _RE_SIGLA = re.compile(r"^[A-Z]{1,5}(?:-?\d{1,4})?[º°]?$")
 _RE_SIGLA_IGUAL = re.compile(r"^([A-Z]{1,5}(?:-?\d{1,4}[º°]?)?)\s*=\s*([^=]{4,60})$")
 
@@ -12974,6 +13049,13 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
                                                **(metadata.get("tubos_em_face_dupla") or {})}
     except Exception as _eefd:
         logger.warning("[eletroduto-face-dupla] falhou (não-fatal): %s", _eefd)
+
+    # 🩸 06/12/2026: o código de 2 caracteres entre os TEXTOS do prompt (ver
+    # `codigos_curtos_dos_textos`). A chave é lida AQUI, no filho, e viaja nos
+    # metadados: o prompt é refeito no servidor, que não tem a chave da avaliação.
+    # Nasce em 0 — sem ela os metadados e o prompt são os de hoje.
+    if os.environ.get("CODIGO_CURTO_NOS_TEXTOS", "0") == "1":
+        metadata["codigos_curtos_no_prompt"] = True
 
     return DXFExtraction(
         filename=os.path.basename(filepath),

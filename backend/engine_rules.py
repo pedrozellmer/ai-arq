@@ -9773,6 +9773,85 @@ def selo_com_prova_da_geometria(items, indice):
     return promovidos
 
 
+def contagem_com_bloco_citado(items, indice):
+    """SÓ CONTA — não promove, não rebaixa, não altera item nenhum.
+
+    Quantas linhas de CONTAGEM laranja teriam a prova ESTRITA: o bloco FONTE da
+    linha (`bloco_fonte_da_linha`) é um bloco que a extração contou, e a
+    quantidade é exatamente a contagem dele.
+
+    🩸 Por que só medir: a chave do selo aceitou "un" em 22/09 e promoveu 564
+    linhas em 23 h por coincidência — inteiro pequeno sempre bate com algum
+    bloco (ver `_PROVA_POR_UNIDADE`). Lá bastava o número igual em QUALQUER
+    bloco; aqui o número tem de ser o do bloco que a própria linha diz ser a
+    fonte. 📏 06/12, 30 dias: 4.461 linhas de contagem do CAD com número e sem
+    selo, 2.694 sem marca de rebaixamento, 766 citando bloco. Este contador diz
+    quantas dessas passam na régua estrita — e quantas são inteiro de 1 ou 2
+    (`provadas_ate_2`), onde o acaso mora. Só depois dele dá pra decidir.
+
+    🪤 Dois limites do índice, que guarda o nome REAL do bloco e não traz o tipo
+    que mora em cópia da planta: (1) no export do Revit a IA cita a raiz
+    ("família (tipo 1)"), não o nome real — essas linhas caem em `sem_fonte`,
+    a menos; (2) se o bloco fonte da linha não está no índice e a observação
+    cita DEPOIS um bloco do índice com o mesmo número, a linha entra em
+    `provadas`, a mais. É medida pra decidir, não régua pra promover.
+
+    Devolve {linhas, brancas, laranjas, com_marca, citam_bloco, provadas,
+    provadas_ate_2, provadas_nome_curto, outro_numero, sem_fonte}; e
+    citam_bloco = provadas + outro_numero + sem_fonte.
+    """
+    contagens = {}
+    for nome, n in (indice or {}).get("contagem", []) or []:
+        try:
+            contagens.setdefault(str(nome), set()).add(int(n))
+        except (TypeError, ValueError):
+            continue
+    r = dict.fromkeys(("linhas", "brancas", "laranjas", "com_marca", "citam_bloco",
+                       "provadas", "provadas_ate_2", "provadas_nome_curto",
+                       "outro_numero", "sem_fonte"), 0)
+    for it in items or []:
+        if str(_campo_do_item(it, "unit", "") or "").strip().lower() not in _UNIDADES_DE_BLOCO:
+            continue
+        if str(_campo_do_item(it, "origem", "") or "").strip().lower() != "dxf_geom":
+            continue
+        try:
+            q = float(_campo_do_item(it, "quantity", 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        if q <= 0 or q != int(q):
+            continue
+        r["linhas"] += 1
+        selo = _campo_do_item(it, "confidence", "")
+        selo = str(getattr(selo, "value", selo) or "").strip().lower()
+        if selo == "confirmado":
+            r["brancas"] += 1
+            continue
+        if selo != "estimado":
+            continue
+        r["laranjas"] += 1
+        obs = str(_campo_do_item(it, "observations", "") or "")
+        if (marca_de_rebaixamento(obs) or ressalva_do_numero(obs)
+                or MARCA_QUANTIDADE_RECUPERADA in obs or MARCA_ESCALA_DIVERGENTE in obs):
+            r["com_marca"] += 1
+            continue
+        if not _RE_CITA_BLOCO.search(obs):
+            continue
+        r["citam_bloco"] += 1
+        fonte = bloco_fonte_da_linha(obs, contagens)
+        if not fonte:
+            r["sem_fonte"] += 1
+            continue
+        if int(q) not in contagens.get(fonte, ()):
+            r["outro_numero"] += 1
+            continue
+        r["provadas"] += 1
+        if q <= 2:
+            r["provadas_ate_2"] += 1
+        if len(fonte.strip()) < _ROTULO_MINIMO:
+            r["provadas_nome_curto"] += 1
+    return r
+
+
 # ══════════════════════════════════════════════════════════════════════════
 #  A MESMA PEÇA COM SELO EM VÁRIAS PRANCHAS (27/09/2026)
 # ══════════════════════════════════════════════════════════════════════════

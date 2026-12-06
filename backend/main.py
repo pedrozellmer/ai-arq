@@ -806,6 +806,14 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:leitura-por-folha",
     # 06/12: a planta desenhada em duas vistas do Revit (o alcance da chave)
     "motor:copia-entre-vistas",
+    # 06/12: o código de 2 caracteres ("J1", "P1") que a seção de textos corta
+    "motor:codigo-curto",
+    # 06/12: o aviso de sobreposição pelo nome inteiro do layer (o alcance)
+    "motor:sobreposicao-layer-inteiro",
+    # 06/12: a contagem laranja cujo bloco fonte tem o mesmo número (só mede)
+    "motor:contagem-com-bloco-citado",
+    # 06/12: o tipo com que cada página de PDF vai pra IA, e de onde veio
+    "motor:tipo-de-prancha-pdf",
     # 11/10: a seção AMBIENTE ↔ ÁREA ESCRITA deste arquivo, em números
     "motor:ambiente-area",
     # 26/09: o mesmo arquivo 2× no envio, lido uma vez
@@ -9207,6 +9215,41 @@ def _liga_planta_em_grade(job_id, sheet_type) -> bool:
     return getattr(sheet_type, "value", sheet_type) == "layout_novo"
 
 
+def _retrato_dos_tipos_de_prancha(page_units, user_sheet_types, acha_ambiente=None) -> str:
+    """O TIPO com que cada página de PDF vai pra IA, e de onde ele veio. Só texto
+    de log (`motor:tipo-de-prancha-pdf`): não decide nada.
+
+    📏 06/12/2026 — em 30 dias, 36 projetos só de PDF, 80 % das linhas de m/m²
+    em branco, e nenhum log dizia com que tipo a prancha foi lida. O tipo
+    escolhe o prompt e os recortes, e a chave PLANTA_EM_GRADE_NO_LAYOUT_NOVO só
+    vale num deles: sem o retrato não dá pra saber quantas pranchas ela pega.
+
+    A origem: `escolha` (o cliente escolheu na tela), `nome` (lido do nome do
+    arquivo), `ambiente-no-nome` (tipo não reconhecido, mas o nome diz o
+    ambiente: vai como detalhe) e `generico` (nada reconhecido: vai com o
+    prompt de arquitetura). Conta PÁGINAS, que é o que a IA lê."""
+    pdfs, por_tipo = set(), {}
+    for caminho, nome, tipo, _pi, _npg in (page_units or []):
+        pdfs.add(caminho)
+        t = str(getattr(tipo, "value", tipo) or "")
+        escolha = str((user_sheet_types or {}).get(caminho) or "")
+        origem = "escolha" if escolha and escolha == t else "nome"
+        if t == "desconhecido":
+            try:
+                amb = acha_ambiente(nome) if acha_ambiente else ""
+            except Exception:
+                amb = ""
+            t, origem = (("detalhe_ambiente", "ambiente-no-nome") if amb
+                         else ("arquitetura", "generico"))
+        por_tipo.setdefault(t, {})
+        por_tipo[t][origem] = por_tipo[t].get(origem, 0) + 1
+    partes = ["%s=%d(%s)" % (t, sum(og.values()),
+                             ",".join("%s=%d" % kv for kv in sorted(og.items())))
+              for t, og in sorted(por_tipo.items(),
+                                  key=lambda kv: (-sum(kv[1].values()), kv[0]))]
+    return "pdfs=%d paginas=%d | %s" % (len(pdfs), len(page_units or []), " ".join(partes))
+
+
 def _liga_resgate_pula_quebrado(job_id) -> bool:
     """🔑 RESGATE_PULA_ITEM_QUEBRADO=1: o item que não abre é pulado e a lista segue."""
     return _chave_do_job(job_id, "RESGATE_PULA_ITEM_QUEBRADO") == "1"
@@ -10496,11 +10539,130 @@ def _detect_multifamiliar_signal(items: list, current_typology: str) -> tuple[bo
     return (len(evidencias) >= 1, evidencias)
 
 
-def _apply_post_consolidation_rules(items: list) -> tuple[list, int]:
+# ════════════════════════════════════════════════════════════════════════════
+#  O NOME INTEIRO DO LAYER NO AVISO DE SOBREPOSIÇÃO (06/12/2026)
+# ════════════════════════════════════════════════════════════════════════════
+# 🩸 `_LAYER_RE` só conhece letra sem acento, número, "_" e "-". O nome para no
+# primeiro espaço, ponto, "$" ou acento: 'ARQ_PAG.PISO_A' e 'ARQ_PAG.PISO_B'
+# viram os dois 'ARQ_PAG'; 'PISO CERAMICO' e 'PISO VINILICO' viram 'PISO';
+# 'Padrão de superfície' vira 'PADR'. A regra 🅑 junta por esse pedaço — e avisa
+# "possível sobreposição" entre dois pisos que moram em layers DIFERENTES,
+# rebaixando o menor. 📏 30 dias: 861 linhas com o aviso em 56 projetos; das 247
+# que citam o layer entre aspas, 142 têm o nome cortado.
+# 🔑 Só ESTA regra muda, e só com a chave SOBREPOSICAO_PELO_LAYER_INTEIRO (nasce
+# em 0). `_LAYER_RE` fica como é: as travas de anotação e de carimbo leem por
+# ela. Com 0 o agrupamento é o de hoje e o log `motor:sobreposicao-layer-inteiro`
+# diz quantos avisos sairiam.
+# 🔑 De onde vem o nome inteiro: (1) citado entre aspas simples, é o que está
+# entre as aspas; (2) sem aspas, o MAIOR nome que outra linha do job citou
+# entre aspas e que continua o texto; (3) senão, o pedaço de hoje.
+_LAYER_INTEIRO_MAX = 120
+
+
+def _layer_inteiro_da_obs(obs: str, conhecidos=()) -> str:
+    """O nome INTEIRO do 1º layer citado na observação (ver o bloco acima).
+    Mesma 1ª citação que `_extract_layer_from_obs` acha; vazio se ela não acha."""
+    if not obs:
+        return ""
+    for m in _LAYER_RE.finditer(obs):
+        if not _e_nome_de_layer(m.group(1)):
+            continue
+        tok = m.group(1).upper()
+        ini = m.start(1)
+        if ini > 0 and obs[ini - 1] == "'":
+            fim = obs.find("'", ini)
+            nome = " ".join(obs[ini:fim].split()) if fim > ini else ""
+            if nome and len(nome) <= _LAYER_INTEIRO_MAX and "|" not in nome:
+                return nome.upper()
+            return tok
+        resto = obs[ini:].upper()
+        melhor = tok
+        for c in conhecidos or ():
+            if len(c) > len(melhor) and resto.startswith(c):
+                depois = resto[len(c):len(c) + 2]
+                colado = depois[:1].isalnum() or depois[:1] in ("_", "-", "$") or (
+                    depois[:1] == "." and depois[1:2].isalnum())
+                if not colado:
+                    melhor = c
+        return melhor
+    return ""
+
+
+def _layers_citados_entre_aspas(items) -> set:
+    """Os nomes inteiros de layer que as observações do job citam entre aspas."""
+    nomes = set()
+    for it in items or []:
+        obs = (getattr(it, "observations", "") or "") if it else ""
+        for m in _LAYER_RE.finditer(obs):
+            ini = m.start(1)
+            if ini > 0 and obs[ini - 1] == "'" and _e_nome_de_layer(m.group(1)):
+                fim = obs.find("'", ini)
+                nome = " ".join(obs[ini:fim].split()) if fim > ini else ""
+                if nome and len(nome) <= _LAYER_INTEIRO_MAX and "|" not in nome:
+                    nomes.add(nome.upper())
+    return nomes
+
+
+def _grupos_de_sobreposicao(items, inteiro: bool = False) -> dict:
+    """{layer: [itens de m²/m³ que o citam]} — os grupos da regra 🅑. Com
+    `inteiro`, o layer é o nome inteiro (`_layer_inteiro_da_obs`)."""
+    conhecidos = _layers_citados_entre_aspas(items) if inteiro else ()
+    by_layer: dict[str, list] = {}
+    for it in items:
+        if not it:
+            continue
+        if (it.unit or "").lower() not in ("m²", "m2", "m³", "m3"):
+            continue
+        obs = it.observations or ""
+        layer = (_layer_inteiro_da_obs(obs, conhecidos) if inteiro
+                 else _extract_layer_from_obs(obs))
+        if not layer:
+            continue
+        if _layer_is_anotacao(layer):
+            continue
+        by_layer.setdefault(layer, []).append(it)
+    return by_layer
+
+
+def _alcance_do_layer_inteiro(items, liga: bool) -> dict:
+    """O que o nome inteiro mudaria na regra 🅑 deste job. SÓ CONTA.
+    `avisos` = linhas que levam "Possível sobreposição" (o grupo menos a maior)."""
+    hoje = _grupos_de_sobreposicao(items, inteiro=False)
+    novo = _grupos_de_sobreposicao(items, inteiro=True)
+
+    def _avisos(g):
+        return sum(len(v) - 1 for v in g.values() if len(v) >= 2)
+
+    conhecidos = _layers_citados_entre_aspas(items)
+    cortados = {}
+    for it in items or []:
+        if not it or (it.unit or "").lower() not in ("m²", "m2", "m³", "m3"):
+            continue
+        tok = _extract_layer_from_obs(it.observations or "")
+        cheio = _layer_inteiro_da_obs(it.observations or "", conhecidos)
+        if tok and cheio and cheio != tok:
+            cortados[(tok, cheio)] = cortados.get((tok, cheio), 0) + 1
+    return {
+        "liga": bool(liga),
+        "avisos_hoje": _avisos(hoje), "avisos_inteiro": _avisos(novo),
+        "grupos_hoje": sum(1 for v in hoje.values() if len(v) >= 2),
+        "grupos_inteiro": sum(1 for v in novo.values() if len(v) >= 2),
+        "cortados": sum(cortados.values()),
+        "exemplos": ["%s>%s" % (a, b[:40]) for (a, b), _n in
+                     sorted(cortados.items(), key=lambda kv: (-kv[1], kv[0]))[:4]],
+    }
+
+
+def _apply_post_consolidation_rules(items: list, layer_inteiro: bool = False,
+                                    registro: dict = None) -> tuple[list, int]:
     """Aplica regras 🅑+🅒+🅓 nos items pós-consolidate.
 
     Retorna (items_modificados, n_alterados).
     Mutate os items in-place (mais simples — preserva referências).
+
+    06/12: `layer_inteiro` (chave SOBREPOSICAO_PELO_LAYER_INTEIRO) faz a regra 🅑
+    juntar pelo nome inteiro do layer; `registro`, se vier, recebe o alcance
+    (`_alcance_do_layer_inteiro`) — o que o log `motor:sobreposicao-layer-inteiro` diz.
     """
     from models import Confidence
     n_changed = 0
@@ -10565,16 +10727,14 @@ def _apply_post_consolidation_rules(items: list) -> tuple[list, int]:
     # Até 09/09 ela existia SÓ aqui, como tupla local, e era usada só pra evitar
     # um alarme falso de sobreposição de m² — conhecimento parado enquanto
     # anotação virava quantidade com selo branco no caminho ao lado.
-    by_layer: dict[str, list] = {}
-    for it in items:
-        if (it.unit or "").lower() not in ("m²", "m2", "m³", "m3"):
-            continue
-        layer = _extract_layer_from_obs(it.observations or "")
-        if not layer:
-            continue
-        if _layer_is_anotacao(layer):
-            continue
-        by_layer.setdefault(layer, []).append(it)
+    # 06/12: o alcance do nome inteiro, tirado ANTES de a regra escrever o aviso
+    # (o aviso cita o layer entre aspas e entraria na conta).
+    if registro is not None:
+        try:
+            registro.update(_alcance_do_layer_inteiro(items, layer_inteiro))
+        except Exception as _eal:
+            print(f"[sobreposicao-layer-inteiro] alcance falhou (nao-fatal): {_eal}")
+    by_layer = _grupos_de_sobreposicao(items, inteiro=layer_inteiro)
 
     for layer, group in by_layer.items():
         if len(group) < 2:
@@ -11144,6 +11304,10 @@ _CHAVES_AVALIAVEIS = frozenset({
     # 06/12: a sombra das cópias casa a mesma peça entre duas vistas do Revit
     # (o nome do bloco traz o número e a vista)
     "COPIA_ENTRE_VISTAS_DO_REVIT",
+    # 06/12: o código de 2 caracteres (letra + dígito) entra nos TEXTOS do prompt
+    "CODIGO_CURTO_NOS_TEXTOS",
+    # 06/12: o aviso de sobreposição de m² compara o nome INTEIRO do layer
+    "SOBREPOSICAO_PELO_LAYER_INTEIRO",
     # 18/10: aviso de tipo de bloco com muitas peças que não virou linha
     "BLOCO_SEM_LINHA",
     # 19/10: o pilar redondo desenhado em arcos (dois de 180°) conta como o CIRCLE
@@ -17894,6 +18058,25 @@ def process_job(job_id: str, file_paths: list[str], work_dir: str,
                                     job_id, severity="info")
                         except Exception as _eev:
                             print(f"[copia-entre-vistas] log falhou (nao-fatal): {_eev}")
+                        # 06/12: o código de 2 caracteres ("J1", "P1") que a seção
+                        # TEXTOS do prompt corta — o alcance da chave
+                        # CODIGO_CURTO_NOS_TEXTOS. Try próprio.
+                        try:
+                            from dwg_extractor import codigos_curtos_dos_textos as _cct
+                            _cc = _cct(extraction.texts)[1]
+                            if _cc.get("codigos"):
+                                _log_error(
+                                    "motor:codigo-curto",
+                                    "arq=%s liga=%d codigos=%d ocorrencias=%d camadas=%d "
+                                    "outros_2=%d ex=[%s]" % (
+                                        os.path.basename(dxf_path),
+                                        int(bool((extraction.metadata or {}).get(
+                                            "codigos_curtos_no_prompt"))),
+                                        _cc["codigos"], _cc["ocorrencias"], _cc["camadas"],
+                                        _cc["outros_2"], "; ".join(_cc["exemplos"])),
+                                    job_id, severity="info")
+                        except Exception as _ecc:
+                            print(f"[codigo-curto] log falhou (nao-fatal): {_ecc}")
                         # 11/10: a seção AMBIENTE ↔ ÁREA ESCRITA, em números. Try
                         # próprio, como os vizinhos.
                         try:
@@ -19637,6 +19820,15 @@ bloco — só cite os que estão no inventário deste arquivo."""
         _u_total = ("página" if total == 1 else "páginas")
         _sufixo_total = (f" de {len(pdf_infos)} PDF" + ("s" if len(pdf_infos) != 1 else "")
                          if total != len(pdf_infos) else "")
+        # 06/12: com que TIPO cada página vai pra IA, e de onde ele veio. Só log.
+        try:
+            if page_units:
+                _log_error("motor:tipo-de-prancha-pdf",
+                           _retrato_dos_tipos_de_prancha(page_units, user_sheet_types,
+                                                         _id_amb_sib),
+                           job_id, severity="info")
+        except Exception as _etp:
+            print(f"[tipo-de-prancha-pdf] log falhou (nao-fatal): {_etp}")
 
         # 🎯 26/08/2026 — ÁREA MEDIDA DO PDF, SOMADA POR PÁGINA.
         # Caso cliente-41 (job de hoje 12:50): o motor vetorial mediu 3
@@ -20745,7 +20937,25 @@ bloco — só cite os que estão no inventário deste arquivo."""
         # 🅑 Dedup m² por layer (evita pisos duplicados somando > área do projeto)
         # 🅒 "Conforme projeto" / "a definir" → estimado obrigatório (regra dura #1)
         # 🅓 "Fundido"/"Consolidado de N entradas" → estimado obrigatório
-        all_items, n_post_changed = _apply_post_consolidation_rules(all_items)
+        # 06/12: 🔑 SOBREPOSICAO_PELO_LAYER_INTEIRO — em 0 a regra 🅑 junta como
+        # sempre e o log diz quantos avisos o nome inteiro tiraria. Try próprio.
+        _liga_sob = _chave_do_job(job_id, "SOBREPOSICAO_PELO_LAYER_INTEIRO") == "1"
+        _reg_sob: dict = {}
+        all_items, n_post_changed = _apply_post_consolidation_rules(
+            all_items, layer_inteiro=_liga_sob, registro=_reg_sob)
+        try:
+            if _reg_sob.get("avisos_hoje") or _reg_sob.get("avisos_inteiro"):
+                _log_error(
+                    "motor:sobreposicao-layer-inteiro",
+                    "liga=%d avisos_hoje=%d avisos_inteiro=%d grupos_hoje=%d "
+                    "grupos_inteiro=%d cortados=%d ex=[%s]" % (
+                        int(bool(_reg_sob.get("liga"))), _reg_sob.get("avisos_hoje") or 0,
+                        _reg_sob.get("avisos_inteiro") or 0, _reg_sob.get("grupos_hoje") or 0,
+                        _reg_sob.get("grupos_inteiro") or 0, _reg_sob.get("cortados") or 0,
+                        "; ".join(_reg_sob.get("exemplos") or [])),
+                    job_id, severity="info")
+        except Exception as _esob:
+            print(f"[sobreposicao-layer-inteiro] log falhou (nao-fatal): {_esob}")
         if n_post_changed > 0:
             print(f"[pós-consolidação] {n_post_changed} itens marcados como estimado por regras 🅑+🅒+🅓")
 
@@ -23526,6 +23736,28 @@ bloco — só cite os que estão no inventário deste arquivo."""
                             + [_aviso_sem_linha(_faltam)])
             except Exception as _ebsl:
                 print(f"[bloco-sem-linha] nao-fatal: {_ebsl}")
+
+        # 📏 06/12/2026 — A CONTAGEM LARANJA COM O BLOCO FONTE NO MESMO NÚMERO.
+        # 🚫 SÓ LOGA: não promove nada (ver `contagem_com_bloco_citado`). Tirado
+        # aqui, com o retrato: é o estado que o cliente vai ler. Try próprio.
+        try:
+            from engine_rules import contagem_com_bloco_citado as _conta_bloco
+            try:
+                _idx_cb = _indice_geom
+            except NameError:
+                _idx_cb = None            # job sem CAD: nada a medir
+            if _idx_cb and _idx_cb.get("contagem"):
+                _cb = _conta_bloco(all_items, _idx_cb)
+                _log_error("motor:contagem-com-bloco-citado",
+                           "linhas_un=%d brancas=%d laranjas=%d com_marca=%d citam_bloco=%d "
+                           "provadas=%d ate_2=%d nome_curto=%d outro_numero=%d sem_fonte=%d"
+                           % (_cb["linhas"], _cb["brancas"], _cb["laranjas"], _cb["com_marca"],
+                              _cb["citam_bloco"], _cb["provadas"], _cb["provadas_ate_2"],
+                              _cb["provadas_nome_curto"], _cb["outro_numero"],
+                              _cb["sem_fonte"]),
+                           job_id, severity="info")
+        except Exception as _ecb:
+            print(f"[contagem-com-bloco-citado] nao-fatal: {_ecb}")
 
         # ── RETRATO DO SELO (instrumento, não conserto) ─────────────────────
         # 🩸 04/09/2026 — MEDIDO: 53% dos projetos concluídos não têm UMA linha
