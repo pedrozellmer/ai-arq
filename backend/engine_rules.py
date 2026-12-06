@@ -475,6 +475,48 @@ def escala_divergente(escalas):
     return (True, suspeitas, resumo)
 
 
+def escala_das_provadas(escalas):
+    """As pranchas que PROVARAM a própria escala por cota discordam entre si?
+
+    🩸 06/12/2026: instalações em milímetros e arquitetura em centímetros, 4 de
+    7 pranchas com a escala conferida por cota. `escala_divergente` cai no
+    ramo "sem árbitro", diz ao cliente que "nenhuma prancha provou a escala" —
+    logo acima do aviso "✅ Escala conferida" — e põe TODAS como suspeitas: 2 das
+    5 linhas rebaixadas eram de prancha com a escala provada. 📏 3 projetos de
+    21 com escala divergente em 90 dias.
+
+    Devolve None quando não é o caso (não diverge, nenhuma provou, ou as
+    provadas concordam — aí `escala_divergente` já tem árbitro). Senão
+    {"suspeitas", "resumo", "provadas"}: suspeita é só a prancha que NÃO provou.
+    🔑 Prancha sem prova segue suspeita mesmo com o fator igual ao de uma
+    provada: com duas "verdades" no projeto não há árbitro pra ela.
+    🪤 Só APONTA, como `escala_divergente`; quem decide usar é a chave
+    ESCALA_PROVADA_NAO_E_SUSPEITA, no chamador.
+    """
+    if not escala_divergente(escalas)[0]:
+        return None
+    val = [e for e in (escalas or [])
+           if isinstance(e, dict) and (e.get("fator") or 0) > 0]
+    provadas = [e for e in val if str(e.get("regua") or "") in REGUAS_QUE_PROVAM]
+    if len({round(float(e["fator"]), 9) for e in provadas}) < 2:
+        return None
+    fatores = sorted({round(float(e["fator"]), 9) for e in val})
+    nomes_prov = {e["prancha"] for e in provadas}
+    suspeitas = {e["prancha"] for e in val} - nomes_prov
+    resumo = ("As pranchas deste projeto estão em unidades diferentes (fatores "
+              "%s). %d tiveram a escala conferida pelas cotas do próprio desenho "
+              "e valem como estão"
+              % (", ".join(str(f) for f in fatores), len(nomes_prov)))
+    if suspeitas:
+        _n = sorted(suspeitas)
+        resumo += ("; em %d nenhuma cota conferiu a unidade (%s%s)."
+                   % (len(_n), ", ".join(_n[:4]),
+                      " e mais %d" % (len(_n) - 4) if len(_n) > 4 else ""))
+    else:
+        resumo += "."
+    return {"suspeitas": suspeitas, "resumo": resumo, "provadas": len(nomes_prov)}
+
+
 def item_e_de_escala(unidade) -> bool:
     """A quantidade deste item depende da escala do desenho?"""
     u = str(unidade or "").strip().lower().replace(" ", "")

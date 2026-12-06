@@ -855,6 +855,9 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:selo-valor-pequeno",
     # 06/12: linha que a regra da soma rebaixa sem ter somado (o alcance da chave)
     "motor:soma-poupada",
+    # 06/12: pranchas com a escala provada por cota que discordam entre si (o
+    # alcance da chave)
+    "motor:escala-provadas-discordam",
     # 03/11: nome, endereço e arquiteto lidos com outro nome de campo
     "motor:capa-em-campo-vizinho",
     # 03/11: linhas que só a área informada sustentou (com a chave em 0, contadas)
@@ -11193,6 +11196,9 @@ _CHAVES_AVALIAVEIS = frozenset({
     # 06/12: "+" do nome do bloco, conferência rotulada e nomes do conversor
     # juntados pelo extrator não rebaixam a linha como soma
     "SOMA_POUPA_NOME_E_CONVERSOR",
+    # 06/12: prancha que provou a própria escala por cota não vira suspeita
+    # quando as provadas estão em unidades diferentes
+    "ESCALA_PROVADA_NAO_E_SUSPEITA",
     # 15/11: o PDF vai pra IA como prancha inteira + grade 3×2, não por região
     "PLANTA_EM_GRADE",
     # 16/11: JSON com um item quebrado perde só esse item, não o resto da lista
@@ -21577,6 +21583,24 @@ bloco — só cite os que estão no inventário deste arquivo."""
                                       MARCA_ESCALA_DIVERGENTE as _MARCA_ESC_DIV)
             from models import Confidence as _CfE
             _div, _suspeitas, _resumo_div = _esc_div(_escala_por_prancha)
+            # 🩸 06/12/2026: provadas em unidades diferentes (instalações em mm,
+            # arquitetura em cm). Com ESCALA_PROVADA_NAO_E_SUSPEITA=1 só a
+            # prancha SEM prova é suspeita e o aviso diz o que houve; com 0 só
+            # conta. 🪤 A chave só é lida quando o caso existe.
+            from engine_rules import escala_das_provadas as _esc_prov
+            _prov = _esc_prov(_escala_por_prancha) if _div else None
+            _liga_prov = bool(_prov) and (
+                _chave_do_job(job_id, "ESCALA_PROVADA_NAO_E_SUSPEITA") == "1")
+            if _prov:
+                _log_error("motor:escala-provadas-discordam",
+                           "liga=%d provadas=%d suspeitas_sem_a_chave=%d "
+                           "suspeitas_com_a_chave=%d | %s" % (
+                               int(_liga_prov), _prov["provadas"], len(_suspeitas),
+                               len(_prov["suspeitas"]), _prov["resumo"][:200]),
+                           job_id, severity="info")
+            if _liga_prov:
+                _suspeitas, _resumo_div = _prov["suspeitas"], _prov["resumo"]
+                _div = bool(_suspeitas)   # todas provadas: nada a rebaixar nem a avisar
             if _div:
                 def _da_suspeita(_it):
                     _rs = str(getattr(_it, "ref_sheet", "") or "")
@@ -21615,14 +21639,20 @@ bloco — só cite os que estão no inventário deste arquivo."""
                                sorted({e["fator"] for e in _escala_por_prancha}),
                                len(_suspeitas), _reb, _resumo_div[:200]),
                            job_id, severity="warning")
-                project_data.warnings = (getattr(project_data, "warnings", None) or []) + [
+                project_data.warnings = (getattr(project_data, "warnings", None) or []) + [(
+                    "⚠ ESCALA: " + _resumo_div + " Por isso as quantidades em "
+                    "metro, m² ou m³ das pranchas sem cota conferida saíram sem o "
+                    "selo \"✓ MEDIDO do CAD\"" +
+                    (" (%d item(ns) rebaixados)" % _reb if _reb else "") +
+                    ". Confira nelas uma medida conhecida antes de fechar o "
+                    "orçamento.") if _liga_prov else (
                     "⚠ ESCALA: " + _resumo_div + " Um projeto tem uma unidade só, "
                     "então alguma dessas leituras está errada e não temos como saber "
                     "qual. Por isso nenhuma quantidade em metro, m² ou m³ dessas "
                     "pranchas saiu com o selo \"✓ MEDIDO do CAD\"" +
                     (" (%d item(ns) rebaixados)" % _reb if _reb else "") +
                     ". Se você souber a unidade real do desenho, reenvie informando a "
-                    "área total — ela serve de conferência."]
+                    "área total — ela serve de conferência.")]
         except Exception as _eed:
             print(f"[escala-divergente] nao-fatal: {_eed}")
             _log_error("motor:escala-divergente", f"FALHOU: {_eed}", job_id,
