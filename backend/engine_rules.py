@@ -713,6 +713,58 @@ _RE_ETIQUETA_CONTA_ANTES = _re.compile(
     r"|[x×*+]\s*[~≈]?\s*$|[~≈]\s*$|aprox\w*\.?\s*(?:de\s*)?$|estimad\w*\s*(?:em|de)?\s*:?\s*$")
 _RE_ETIQUETA_CONTA_DEPOIS = _re.compile(
     r"^\s*\)?\s*(?:[x×*]\s*[~≈]?\s*\d|\+|cada\b|por\s+unidade|/\s*un)")
+# 🩸 06/12/2026 — lido o log da chave (18/11 a 03/12, 12 linhas em 5 projetos de
+# cliente): 3 não eram área de UM ambiente. Duas tinham "Área total do subsolo
+# conforme indicado na prancha (ÁREA = 591,00 M²)" / "Área total do estacionamento
+# explícita na planta: 'ÁREA= 1.354,29M²'" — o "total" ficava a mais de 45
+# caracteres do número. A palavra de resumo vale na FRASE inteira do número.
+# A terceira ("ÁREA = 1.883,00 m²", sem "total") era o pavimento inteiro, e quem
+# dizia isso era OUTRA linha do projeto ("área total 1883 m² menos…"): por isso
+# `areas_de_resumo_citadas`, que quem chama junta do projeto todo.
+# 🪤 "regulariz" de FLOOR_AREA_KW pegava "regularização do fundo de escavação", e
+# "laje" pegava impermeabilização: serviço que não é acabamento do ambiente.
+_ETIQUETA_NAO_E_ACABAMENTO = ("impermeabiliz", "escava")
+_RE_ETIQUETA_FIM_DE_FRASE = _re.compile(r"\.\s|;\s|\s\|\s|\n")
+_ETIQUETA_FRASE_MAX = 160
+_RE_ETIQUETA_TOTAL_NA_FRASE = _re.compile(
+    r"\b(?:area|metragem)\s+total\b|\btotal\s+d[aeo]s?\b")
+
+
+def _frase_antes(texto, pos):
+    """Do começo da frase em que `pos` está até `pos` (no máximo 160 caracteres)."""
+    ini = max(0, pos - _ETIQUETA_FRASE_MAX)
+    trecho = texto[ini:pos]
+    fim = None
+    for fim in _RE_ETIQUETA_FIM_DE_FRASE.finditer(trecho):
+        pass
+    return trecho[fim.end():] if fim else trecho
+
+
+def _numero_e_de_resumo(texto, pos):
+    """O número que começa em `pos` é área de resumo? Palavra de resumo nos 45
+    caracteres antes dele, ou "área total"/"total do…" em qualquer ponto da frase.
+    🪤 Na frase inteira só vale a expressão: "total" solto pegaria "totalmente",
+    e "pavimento" pegaria "Piso do pavimento térreo — Sala (11,27 m²)"."""
+    antes = _sem_acento(texto[max(0, pos - 45):pos]).lower()
+    if any(w in antes for w in _ETIQUETA_E_RESUMO):
+        return True
+    return bool(_RE_ETIQUETA_TOTAL_NA_FRASE.search(
+        _sem_acento(_frase_antes(texto, pos)).lower()))
+
+
+def areas_de_resumo_citadas(desc, obs):
+    """Centésimos de toda área em m² que esta linha cita como RESUMO (área total,
+    construída, do pavimento…). Serve pra recusar, em outra linha do mesmo
+    projeto, o mesmo número vestido de etiqueta de ambiente."""
+    texto = "%s | %s" % (desc or "", obs or "")
+    achados = set()
+    for m in _RE_AREA_DA_PROPRIA_LINHA.finditer(texto):
+        if _numero_e_de_resumo(texto, m.start()):
+            try:
+                achados.add(int(round(_numero_br(m.group(1)) * 100)))
+            except ValueError:
+                continue
+    return achados
 
 
 def area_da_etiqueta_na_linha(desc, obs, q):
@@ -728,6 +780,8 @@ def area_da_etiqueta_na_linha(desc, obs, q):
         return None
     if any(b in d and b not in FLOOR_COMODO_KW for b in FLOOR_AREA_BLOCK_KW):
         return None
+    if any(b in d for b in _ETIQUETA_NAO_E_ACABAMENTO):
+        return None
     try:
         qf = float(q)
     except (TypeError, ValueError):
@@ -742,7 +796,7 @@ def area_da_etiqueta_na_linha(desc, obs, q):
         except ValueError:
             continue
         antes = _sem_acento(texto[max(0, m.start() - 45):m.start()]).lower()
-        if any(w in antes for w in _ETIQUETA_E_RESUMO):
+        if _numero_e_de_resumo(texto, m.start()):
             continue
         if _RE_ETIQUETA_CONTA_ANTES.search(antes):
             continue

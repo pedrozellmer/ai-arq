@@ -14235,7 +14235,15 @@ def _apply_area_honesty(items, total_area: float = 0, total_area_source: str = "
         import os as _os_et
         _etq_liga = _os_et.environ.get("AREA_DA_ETIQUETA_NO_TEXTO", "0") == "1"
     from engine_rules import (area_da_etiqueta_na_linha as _area_da_etq,
+                              areas_de_resumo_citadas as _resumo_da_etq,
                               MARCA_AREA_DA_ETIQUETA as _marca_etq)
+    # 🩸 06/12: "ÁREA = 1.883,00 m²" passava como etiqueta e OUTRA linha do mesmo
+    # projeto dizia "área total 1883 m² menos…". O que qualquer linha chama de
+    # resumo não é área de um ambiente em linha nenhuma.
+    _resumo_etq = set()
+    for _it in items:
+        _resumo_etq |= _resumo_da_etq(getattr(_it, "description", ""),
+                                      getattr(_it, "observations", ""))
     _cand_etq = {}                      # id(item) -> (trecho citado, chave da vaga)
     _etq_tomadas = set()
     _etq_vistos = []
@@ -14263,6 +14271,8 @@ def _apply_area_honesty(items, total_area: float = 0, total_area_source: str = "
                     continue
                 _pg_etq = _pgs_etq[0]
             _cent_etq = int(round(_q_etq * 100))
+            if _cent_etq in _resumo_etq:
+                continue                # outra linha chama este número de total
             if _cent_etq not in (_nums_etq.get((_l["arquivo"], int(_pg_etq))) or ()):
                 continue                # a leitura citou, o texto do PDF não tem
             _d_etq = str(_l["descricao"] or "").lower()

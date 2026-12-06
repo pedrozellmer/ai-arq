@@ -44,6 +44,14 @@ _OBS_WC = "Área lida diretamente da planta: 'WC 02 A=3,77m²'."
     # medida da peca na descricao nao e conta
     ("Porcelanato 90×90 cm — piso do WC", "WC A=3,77 m²", 3.77),
     ("Piso de garagem em concreto", "GARAGEM A=1.284,52 m²", 1284.52),
+    # CONTROLE do aperto de 06/12: "total" solto longe do número não é "área total"
+    ("Piso vinílico — Sala", "Ambiente totalmente revestido conforme a planta de acabamentos do "
+                             "projeto: SALA A=11,27 m²", 11.27),
+    ("Contrapiso do pavimento térreo, conforme a planta de acabamentos do projeto — Sala",
+     "SALA A=11,27 m²", 11.27),
+    # a frase do total terminou antes: a etiqueta é de outra frase
+    ("Piso cerâmico — Cozinha", "Área total da casa não informada nesta prancha do projeto de "
+                                "arquitetura. COZINHA A=9,26 m²", 9.26),
 ])
 def test_a_linha_cita_a_area_de_um_ambiente(desc, obs, q):
     assert er.area_da_etiqueta_na_linha(desc, obs, q)
@@ -63,6 +71,14 @@ def test_a_linha_cita_a_area_de_um_ambiente(desc, obs, q):
     ("Piso cerâmico em toda a casa", "Área total construída: 208,00 m².", 208.0),
     ("Contrapiso do pavimento", "Pavimento térreo A=103,25 m²", 103.25),
     ("Piso externo", "Área do terreno = 360,00 m²", 360.0),
+    # 🩸 06/12: o "total" a mais de 45 caracteres do número, na mesma frase
+    ("Piso de concreto — subsolo",
+     "Área total do subsolo conforme indicado na prancha (ÁREA = 591,00 M²).", 591.0),
+    ("Contrapiso — garagem",
+     "Área total do estacionamento explícita na planta: 'ÁREA= 1.354,29M²'.", 1354.29),
+    # 🩸 06/12: serviço que não é acabamento do ambiente
+    ("Limpeza e regularização do fundo de escavação", "Indicado na prancha: ÁREA = 591,00 m²", 591.0),
+    ("Impermeabilização de laje da garagem", "GARAGEM A=1.284,52 m²", 1284.52),
     # o numero da linha nao e o citado
     (_WC, _OBS_WC, 7.0),
     # nao e superficie horizontal, ou outra palavra barra
@@ -156,6 +172,32 @@ def test_LIGADA_resultado_de_conta_segue_em_branco(monkeypatch):
     h = _roda(monkeypatch, True, [conta], numeros=(376, 1504))
     assert _base._valor(conta) == 0
     assert h.ultimo_area_da_etiqueta == ([], True, 0)
+
+
+def test_areas_de_resumo_citadas():
+    assert er.areas_de_resumo_citadas(
+        "Piso de concreto — circulação",
+        "Estimado: área total 1883 m² menos área do bloco de apoio (~183 m²).") >= {188300}
+    assert er.areas_de_resumo_citadas("Piso — pátio", "Área construída: 1.883,00 m²") == {188300}
+    # CONTROLE: etiqueta de ambiente não é resumo
+    assert er.areas_de_resumo_citadas(_WC, _OBS_WC) == set()
+
+
+def test_LIGADA_numero_que_outra_linha_chama_de_total_segue_em_branco(monkeypatch):
+    """🩸 06/12: 'ÁREA = 1.883,00 m²' não diz 'total'; quem diz é a linha vizinha."""
+    patio = _item("Piso de concreto desempenado — pátio",
+                  1883.0, "Área explícita na planta: ÁREA = 1.883,00 m².")
+    vizinha = _item("Pintura de demarcação de faixas", 0,
+                    "Estimado: área total 1883 m² menos área do bloco de apoio.")
+    h = _roda(monkeypatch, True, [patio, vizinha], numeros=(188300,))
+    assert _base._valor(patio) == 0
+    assert h.ultimo_area_da_etiqueta == ([], True, 0)
+    # CONTROLE: sem a vizinha a mesma linha fica
+    patio.quantity = 1883.0
+    patio.observations = "Área explícita na planta: ÁREA = 1.883,00 m²."
+    h = _roda(monkeypatch, True, [patio], numeros=(188300,))
+    assert _base._valor(patio) == 1883.0
+    assert h.ultimo_area_da_etiqueta[2] == 1
 
 
 def test_o_alcance_nao_conta_a_linha_que_outro_ramo_ja_segurava(monkeypatch):
