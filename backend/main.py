@@ -41,6 +41,7 @@ from models import ProcessingStatus
 from spreadsheet import generate_spreadsheet
 from instagram_webhook import router as instagram_router
 from whatsapp_notify import router as whatsapp_router, send_whatsapp_template
+import blog_agenda as _blog_agenda  # a agenda do blog que o servidor consegue ler (07/12/2026)
 import conector as _conector  # o conector do AI.arq no Claude (Fase 1, 06/12/2026): nasce desligado (CONECTOR=1)
 import escritorio as _escritorio  # piloto DTZ (23/09/2026): convite do escritório; o resto a tela faz direto no banco (RLS)
 import escritorio_drive as _escritorio_drive  # 24/09: a pasta do projeto no Google Drive (tudo pelo servidor)
@@ -28946,39 +28947,28 @@ def admin_blog_agenda(request: Request):
     # 🪤 O container do Render é construído SÓ com a pasta backend/ (`COPY . .`
     # com o contexto em backend/), então `../blog/posts.json` NÃO existe lá — a
     # 1ª versão deste endpoint respondia 503 em produção e funcionava só local.
-    # Ordem: arquivo local (desenvolvimento) → repositório (produção).
-    _p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                      "blog", "posts.json")
-    _raw = None
-    _erros = []
+    # Ordem: arquivo local (desenvolvimento) → ESPELHO que vai no container
+    # (produção, 07/12/2026) → endereço do repositório, que só responde
+    # enquanto o repositório for aberto. O espelho é o que tira o painel dessa
+    # dependência; o guarda da bancada o mantém igual à fonte.
+    def _do_repositorio():
+        import urllib.request as _urb
+        _u = ("https://raw.githubusercontent.com/pedrozellmer/ai-arq/"
+              "main/blog/posts.json")
+        _req = _urb.Request(_u, headers={"User-Agent": "aiarq-admin"})
+        return _json.loads(_urb.urlopen(_req, timeout=12).read().decode("utf-8"))
+
     try:
-        with open(_p, "r", encoding="utf-8") as _f:
-            _raw = _json.load(_f)
-    except Exception as e:
-        _erros.append(f"local: {type(e).__name__}")
-    if _raw is None:
-        try:
-            import urllib.request as _urb
-            _u = ("https://raw.githubusercontent.com/pedrozellmer/ai-arq/"
-                  "main/blog/posts.json")
-            _req = _urb.Request(_u, headers={"User-Agent": "aiarq-admin"})
-            _raw = _json.loads(_urb.urlopen(_req, timeout=12).read().decode("utf-8"))
-        except Exception as e:
-            _erros.append(f"repo: {type(e).__name__}")
-    if _raw is None:
+        _out, _de_onde = _blog_agenda.carregar(baixar=_do_repositorio)
+    except _blog_agenda.SemAgenda as _sem:
         # Falha explícita: o painel PRECISA distinguir "não consegui ler" de
         # "não há nada agendado" — foi essa confusão que gerou o alarme falso.
-        raise HTTPException(503, "Não consegui ler a agenda do blog (" + "; ".join(_erros) + ")")
-    _posts = _raw.get("posts", _raw) if isinstance(_raw, dict) else _raw
-    _out = []
-    for _p2 in (_posts or []):
-        if not isinstance(_p2, dict):
-            continue
-        _out.append({
-            "slug": _p2.get("slug", ""),
-            "title": _p2.get("title", "") or _p2.get("slug", ""),
-            "publish_date": _p2.get("publish_date", ""),
-        })
+        # `motivos` é só "fonte: TipoDoErro", como sempre foi: nada do texto da
+        # exceção vai pra tela.
+        raise HTTPException(503, "Não consegui ler a agenda do blog (" + "; ".join(_sem.motivos) + ")")
+    # De onde veio fica registrado: é a prova, ANTES de o repositório fechar,
+    # de que a produção lê o espelho ("repo" aqui = o espelho não chegou no container).
+    _log_error("admin:blog-agenda", "fonte=%s posts=%d" % (_de_onde, len(_out)), severity="info")
     _out.sort(key=lambda x: x.get("publish_date") or "")
     return {"posts": _out, "total": len(_out)}
 
