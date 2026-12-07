@@ -710,6 +710,27 @@
               <p id="dn-rx-cta-sub" class="hidden text-[11px] text-gray-500 mt-1.5 text-center">Você confere item a item (ou por seção) e a planilha sai com as suas quantidades — leva poucos minutos.</p>
             </div>
 
+            <!-- 07/12/2026 — "Em que unidade você desenhou?" também AQUI. A pergunta nasceu
+                 na página do projeto (04/12), mas quem acaba de receber a planilha está
+                 nesta tela: desde 05/12 foram 2 eventos em projeto.html contra 90 no
+                 painel, e a pergunta não foi vista nenhuma vez. Quem decide se ela
+                 aparece continua sendo o servidor (/unidade-a-confirmar). -->
+            <div id="dn-unidade" class="hidden mb-6 rounded-xl border-2 border-indigo-200 bg-indigo-50 p-5 text-left">
+              <div class="flex items-start gap-3">
+                <span class="text-2xl shrink-0" aria-hidden="true">&#128207;</span>
+                <div class="flex-1">
+                  <h3 class="font-semibold text-indigo-900 mb-1">Em que unidade voc&ecirc; desenhou?</h3>
+                  <p id="dn-unidade-texto" class="text-sm text-indigo-800 mb-3"></p>
+                  <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Unidade do desenho">
+                    <button type="button" data-unidade="m" class="dn-unidade-opcao px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg font-medium disabled:opacity-60">Metros</button>
+                    <button type="button" data-unidade="cm" class="dn-unidade-opcao px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg font-medium disabled:opacity-60">Cent&iacute;metros</button>
+                    <button type="button" data-unidade="mm" class="dn-unidade-opcao px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg font-medium disabled:opacity-60">Mil&iacute;metros</button>
+                    <span id="dn-unidade-msg" class="text-sm text-indigo-900" aria-live="polite"></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <!-- Aviso poucas pranchas -->
             <div id="few-items-warning" class="hidden mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-left">
               <div class="flex items-start gap-2">
@@ -4832,6 +4853,7 @@
         setTimeout(() => {
           showState(stateDone);
           renderDoneRaiox(currentJobId);
+          perguntarUnidadeNoPainel(currentJobId);
           // Tenta carregar conversas anteriores deste job (se houver)
           loadAgentConversation(currentJobId);
         }, 600);
@@ -5068,6 +5090,73 @@
       }
       card.classList.remove('hidden');
     } catch (e) { card.classList.add('hidden'); }
+  }
+
+  // ══════════════════════════════════════════════
+  //  "EM QUE UNIDADE VOCÊ DESENHOU?" no painel (07/12/2026)
+  //  A mesma pergunta de projeto.html (`maybeShowUnidadePrompt`), com o mesmo
+  //  texto e a mesma rota. 🔑 Quem decide se pergunta é o SERVIDOR; a tela só
+  //  mostra. 🪤 O texto NÃO promete medir: o motor só mede se a parede e o
+  //  texto do desenho fecharem na unidade dita.
+  //  🪤 Esta tela é reaproveitada a cada projeto da sessão: o cartão é
+  //  escondido e os botões rearmados a CADA chamada, e a resposta que chega
+  //  atrasada de um projeto anterior é descartada.
+  // ══════════════════════════════════════════════
+  async function perguntarUnidadeNoPainel(jobId) {
+    const card = document.getElementById('dn-unidade');
+    if (!card) return;
+    card.classList.add('hidden');
+    if (!jobId) return;
+    try {
+      const r = await authFetch(`${API_BASE}/api/project/${jobId}/unidade-a-confirmar`);
+      if (!r.ok) return;
+      const d = await r.json();
+      if (!d || !d.perguntar || jobId !== currentJobId) return;
+      const palp = d.palpite ? ` A gente leu como <b>${escapeH(d.palpite)}</b>, mas é um palpite.` : '';
+      document.getElementById('dn-unidade-texto').innerHTML =
+        'O arquivo não diz com prova em que unidade o desenho foi feito (nenhuma cota confirmou).' + palp +
+        ' Por isso comprimentos e áreas saíram como <b>&#9888; estimado</b>. Diga a unidade e a gente' +
+        ' refaz a planilha nela. Se a espessura das paredes e o tamanho do texto do desenho fecharem' +
+        ' nessa unidade, as medidas saem <b>&#10003; medidas</b>; se não fecharem, continuam estimadas' +
+        ' e a gente diz por quê. <b>Grátis no beta.</b>';
+      const msg = document.getElementById('dn-unidade-msg');
+      msg.textContent = '';
+      const botoes = card.querySelectorAll('.dn-unidade-opcao');
+      const nomes = { m: 'metros', cm: 'centímetros', mm: 'milímetros' };
+      botoes.forEach(btn => {
+        btn.disabled = false;
+        btn.onclick = async () => {
+          const un = btn.getAttribute('data-unidade');
+          const aviso = `Refazer a planilha lendo o desenho em ${nomes[un]}? A planilha atual será substituída.`;
+          const ok = window.toast
+            ? await window.toast.confirm(aviso, { ok: 'Refazer', cancel: 'Cancelar' })
+            : confirm(aviso);
+          if (!ok) return;
+          botoes.forEach(b => { b.disabled = true; });
+          msg.textContent = 'Refazendo...';
+          try {
+            const res = await authFetch(`${API_BASE}/api/project/${jobId}/reprocess`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ unidade: un }),
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.detail || 'Erro');
+            try { if (window.trackEvent) trackEvent('unidade_confirmada', { job_id: jobId, unidade: un, onde: 'painel' }); } catch (_) {}
+            msg.textContent = 'Pronto: a planilha nova está sendo feita. Vou abrir em 5s.';
+            setTimeout(() => {
+              if (data.new_job_id) window.location.href = `projeto.html?job_id=${encodeURIComponent(data.new_job_id)}`;
+              else window.location.reload();
+            }, 5000);
+          } catch (e) {
+            msg.textContent = 'Não deu pra refazer: ' + e.message;
+            botoes.forEach(b => { b.disabled = false; });
+          }
+        };
+      });
+      card.classList.remove('hidden');
+      try { if (window.trackEvent) trackEvent('unidade_pergunta_vista', { job_id: jobId, onde: 'painel' }); } catch (_) {}
+    } catch (_) { /* a pergunta nunca quebra a tela */ }
   }
 
   // ══════════════════════════════════════════════
