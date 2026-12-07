@@ -136,6 +136,9 @@ LINHAS = {
     'conferir-dwg-dxf-antes-de-levantar-quantitativo': ('Quantitativo a partir de CAD (DWG, DXF e PDF)',
         'Antes de levantar o quantitativo: 10 conferências no DWG e no DXF',
         'o que conferir antes de medir um DWG ou DXF — unidade, revisão, referências, camadas, blocos e cotas —, com o comando de cada conferência e a fonte.'),
+    'item-repetido-planilha-quantitativos-onde-procurar': ('Quantitativo a partir de CAD (DWG, DXF e PDF)',
+        'Item repetido na planilha de quantitativos: onde procurar antes de entregar',
+        'os quatro lugares onde a quantidade em dobro nasce — objeto sobre objeto, a mesma prancha em DWG e PDF, a arquitetura como referência nos arquivos de disciplina e o mesmo ambiente em duas pranchas — e três comparações que acham o dobro na planilha pronta.'),
 }
 
 

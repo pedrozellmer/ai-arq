@@ -68,6 +68,18 @@
     <priority>0.8</priority>
   </url>
   <url>
+    <loc>https://ai.arq.br/blog/posts/medir-area-e-contar-blocos-no-autocad.html</loc>
+    <lastmod>2026-11-08</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://ai.arq.br/blog/posts/boletim-de-medicao-de-obra-modelo-excel.html</loc>
+    <lastmod>2026-11-01</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
     <loc>https://ai.arq.br/blog/posts/financiamento-caixa-construcao-documentos-pci.html</loc>
     <lastmod>2026-09-27</lastmod>
     <changefreq>monthly</changefreq>
@@ -182,6 +194,12 @@
     <priority>0.8</priority>
   </url>
   <url>
+    <loc>https://ai.arq.br/blog/posts/quantitativo-vs-orcamento-arquiteto-nao-precisa-virar-orcamentista.html</loc>
+    <lastmod>2026-11-15</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
     <loc>https://ai.arq.br/blog/posts/memorial-a-partir-do-quantitativo-caminho-inverso.html</loc>
     <lastmod>2026-10-25</lastmod>
     <changefreq>monthly</changefreq>
@@ -220,6 +238,18 @@
   <url>
     <loc>https://ai.arq.br/blog/posts/ia-conta-melhor-do-que-mede-planta.html</loc>
     <lastmod>2026-10-18</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://ai.arq.br/blog/posts/exportar-revit-autocad-para-dwg-dxf.html</loc>
+    <lastmod>2026-11-22</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://ai.arq.br/blog/posts/conferir-dwg-dxf-antes-de-levantar-quantitativo.html</loc>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
