@@ -33,7 +33,7 @@ import pytest
 _AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(_AQUI))
 
-import conector_teste as ct  # noqa: E402
+import conector as ct  # noqa: E402
 
 # Assinatura PNG por HEX, de propósito: escrever b"\x89PNG..." num arquivo
 # gerado é a armadilha de escape que já custou 16 erros nesta casa.
@@ -129,16 +129,16 @@ def test_o_site_do_servidor_e_o_nosso_e_por_https():
 # ══════════════════════════════════════════════════════════════════════════
 #  A DESCRIÇÃO — é texto que o cliente lê
 # ══════════════════════════════════════════════════════════════════════════
-def test_a_descricao_diz_que_e_TESTE_e_que_nao_le_dado():
-    """Regra dura nº1 aplicada ao texto: a prova não lê projeto de ninguém, e
-    quem instala tem que ler isso ANTES de conectar."""
+def test_a_descricao_diz_que_nesta_fase_nao_le_projeto():
+    """Regra dura nº1 aplicada ao texto: na Fase 1 o conector só confere a
+    conexão, e quem instala tem que ler isso ANTES de conectar."""
     d = (_server_info().get("description") or "").lower()
-    assert "teste" in d, d
+    assert "so confere a conexao" in d, d
     assert "nao le" in d or "não lê" in d, d
 
 
-def test_a_descricao_nao_promete_o_que_a_prova_nao_faz():
-    """A prova NÃO lista projeto nem mede nada — prometer isso na vitrine é a
+def test_a_descricao_nao_promete_o_que_o_conector_nao_faz():
+    """A Fase 1 NÃO lista projeto nem mede nada — prometer isso na vitrine é a
     mesma falha de 'mande a prancha e eu detalho', de hoje mais cedo."""
     d = (_server_info().get("description") or "").lower()
     for promessa in ("orcamento", "orçamento", "preco", "preço", "sinapi"):

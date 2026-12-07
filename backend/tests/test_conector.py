@@ -1,18 +1,17 @@
 # -*- coding: utf-8 -*-
-"""A PROVA do conector do AI.arq no Claude (Fase 0, 21/09/2026).
+"""O CONECTOR do AI.arq no Claude — Fase 1, login de verdade (06/12/2026).
 
-Pedro autorizou em 21/09: construir o conector, só leitura no começo, e ANTES
-de tudo uma prova de 1–2 dias no servidor real, num endereço separado, sem
-dado de cliente. A prova responde se o Claude manda a chave depois do login —
-a issue anthropics/claude-ai-mcp#1038 (15/09/2026) diz que às vezes não manda;
-se acontecer aqui, nada mais se constrói.
+Nasceu dos guardas da prova de setembro (Fase 0), que saiu neste commit. Eles
+EXECUTAM as rotas de verdade pelo `main.app` (TestClient, sem o startup) e
+fazem o caminho inteiro de um cliente OAuth: descoberta → /authorize → tela do
+site → permitir (com a sessão do site) → código → chave → chamada MCP →
+renovação. O banco é um dublê na memória (o de `test_conector_guarda`); a
+sessão do site é um dublê que só conhece duas contas FICTÍCIAS.
 
-Estes guardas EXECUTAM as rotas de verdade pelo `main.app` (TestClient, sem
-o startup) e fazem o caminho inteiro de um cliente OAuth: descoberta →
-tela → código → chave → chamada MCP → renovação. Os ataques que a prova tem
-que recusar mesmo sem dado atrás (porque a Fase 1 herda este código) estão
-aqui também: código reusado, verificador errado, retorno fora da lista,
-chave inventada, resource de outro servidor.
+O que a Fase 1 tem que recusar está aqui: quem não está logado, conta fora da
+lista, documento do cliente que não confere, código reusado, verificador
+errado, retorno fora da lista, chave inventada, sessão do site no /mcp, chave
+do conector no /api, banco fora do ar virando "chave ruim".
 """
 import base64
 import hashlib
@@ -24,21 +23,46 @@ import pytest
 
 _AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(_AQUI))
+sys.path.insert(0, _AQUI)
 
 import main  # noqa: E402
-import conector_teste as ct  # noqa: E402
+import conector as ct  # noqa: E402
+import conector_guarda as cg  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+from test_conector_guarda import Dublê  # noqa: E402
 
 CLAUDE = "https://claude.ai/api/mcp/auth_callback"
-RECURSO = "https://api.ai.arq.br/mcp-teste"
+RECURSO = "https://api.ai.arq.br/mcp"
 EMISSOR = "https://api.ai.arq.br"
-URL_PRM = "https://api.ai.arq.br/.well-known/oauth-protected-resource/mcp-teste"
+URL_PRM = "https://api.ai.arq.br/.well-known/oauth-protected-resource/mcp"
 CID = "https://claude.ai/oauth/mcp-oauth-client-metadata"
 VERIF = "verificador-de-teste-" + "x" * 40
+ANA = {"id": "11111111-1111-1111-1111-111111111111", "email": "ana@exemplo.test"}
+BIA = {"id": "22222222-2222-2222-2222-222222222222", "email": "bia@exemplo.test"}
+SESSOES = {"sessao-da-ana": ANA, "sessao-da-bia": BIA}
+DOC = {"buscado": True, "http": 200, "client_id_confere": True, "client_name": "Claude",
+       "redirect_uris": [CLAUDE, "https://claude.com/api/mcp/auth_callback",
+                         "http://localhost/callback", "http://127.0.0.1/callback"],
+       "auth_method": "none"}
 
 
 def _desafio(v=VERIF):
     return base64.urlsafe_b64encode(hashlib.sha256(v.encode("ascii")).digest()).rstrip(b"=").decode()
+
+
+class Banco(Dublê):
+    """O dublê da guarda, com id em forma de uuid (a rota de desligar confere)."""
+
+    def inserir(self, linha):
+        feitas = super().inserir(linha)
+        novo = "00000000-0000-4000-8000-%012d" % self.n
+        self.linhas[-1]["id"] = feitas[0]["id"] = novo
+        return feitas
+
+
+def _sessao(request):
+    a = request.headers.get("authorization") or ""
+    return SESSOES.get(a[7:]) if a.lower().startswith("bearer ") else None
 
 
 @pytest.fixture
@@ -47,31 +71,39 @@ def cli(monkeypatch):
     monkeypatch.setattr(ct, "_REGISTRAR", lambda *a: logs.append(a))
     # a fila de log roda em thread; aqui síncrono, pra o teste ler na hora
     monkeypatch.setattr(ct, "_registrar",
-                        lambda etapa, dados, *a, **k: logs.append(("conector-teste:" + etapa, dict(dados))))
+                        lambda etapa, dados, *a, **k: logs.append(("conector:" + etapa, dict(dados))))
     buscas = []
-    monkeypatch.setattr(ct, "_buscar_cimd", lambda cid: buscas.append(cid) or {"buscado": True, "fumaca": True})
-    for guardado in (ct._CODIGOS, ct._CHAVES, ct._RENOVACOES, ct._REPETICOES, ct._REVOGADAS,
-                     ct._CIMD_CACHE, ct._ULTIMA_CHAVE_EMITIDA, ct._FREIOS):
+    monkeypatch.setattr(ct, "_buscar_cimd", lambda cid: buscas.append(cid) or dict(DOC))
+    for guardado in (ct._CODIGOS, ct._CIMD_CACHE, ct._ULTIMA_CHAVE_EMITIDA, ct._FREIOS, cg._REPETICOES):
         guardado.clear()
-    monkeypatch.delenv("CONECTOR_TESTE", raising=False)
+    banco = Banco()
+    monkeypatch.setattr(ct, "_BANCO", banco)
+    monkeypatch.setattr(ct, "_QUEM_E", _sessao)
+    monkeypatch.setenv("CONECTOR", "1")
+    monkeypatch.setenv("CONECTOR_CONTAS", "ana@exemplo.test")
     c = TestClient(main.app, base_url="https://api.ai.arq.br")
-    c.logs, c.buscas = logs, buscas
+    c.logs, c.buscas, c.banco = logs, buscas, banco
     return c
 
 
 def _pedido(**troca):
     q = {"response_type": "code", "client_id": CID, "redirect_uri": CLAUDE, "state": "estado-1",
-         "scope": "teste", "code_challenge": _desafio(), "code_challenge_method": "S256",
+         "scope": "ler", "code_challenge": _desafio(), "code_challenge_method": "S256",
          "resource": RECURSO}
     q.update(troca)
     return q
 
 
+def _permitir(cli, q, sessao="sessao-da-ana"):
+    h = {"Authorization": "Bearer " + sessao} if sessao else {}
+    return cli.post("/conector/permitir", json=q, headers=h)
+
+
 def _codigo(cli, **troca):
     q = _pedido(**troca)
-    r = cli.post("/authorize", data=q, follow_redirects=False)
-    assert r.status_code == 302, r.text
-    loc = urllib.parse.urlsplit(r.headers["location"])
+    r = _permitir(cli, q)
+    assert r.status_code == 200, r.text
+    loc = urllib.parse.urlsplit(r.json()["ir_para"])
     return q, urllib.parse.parse_qs(loc.query), loc
 
 
@@ -88,7 +120,7 @@ def _mcp(cli, corpo, chave=None, **cab):
     h = dict(cab)
     if chave:
         h["Authorization"] = "Bearer " + chave
-    return cli.post("/mcp-teste", json=corpo, headers=h)
+    return cli.post("/mcp", json=corpo, headers=h)
 
 
 def _init(versao="2025-06-18"):
@@ -106,8 +138,8 @@ def test_CONTROLE_o_caminho_inteiro_do_claude(cli):
     www = r.headers["www-authenticate"]
     assert www.startswith("Bearer ") and f'resource_metadata="{URL_PRM}"' in www
 
-    prm = cli.get("/.well-known/oauth-protected-resource/mcp-teste").json()
-    assert prm["resource"] == "https://api.ai.arq.br/mcp-teste", "tem que bater BYTE A BYTE com a URL colada"
+    prm = cli.get("/.well-known/oauth-protected-resource/mcp").json()
+    assert prm["resource"] == "https://api.ai.arq.br/mcp", "tem que bater BYTE A BYTE com a URL colada"
     assert prm["authorization_servers"] == [EMISSOR]
 
     meta = cli.get("/.well-known/oauth-authorization-server").json()
@@ -117,9 +149,9 @@ def test_CONTROLE_o_caminho_inteiro_do_claude(cli):
     assert meta["code_challenge_methods_supported"] == ["S256"], "sem isto o cliente MCP recusa"
     assert "registration_endpoint" not in meta, "DCR fica de fora: CIMD primeiro (decisão de 21/09)"
 
-    tela = cli.get("/authorize", params=_pedido())
-    assert tela.status_code == 200 and "Permitir" in tela.text
-    assert "Nenhum projeto nem dado seu é lido" in tela.text
+    ida = cli.get("/authorize", params=_pedido(), follow_redirects=False)
+    assert ida.status_code == 302 and ida.headers["location"].startswith("https://ai.arq.br/conectar.html#")
+    assert cli.post("/conector/conferir", json=_pedido()).json()["ok"] is True
 
     q, qs, loc = _codigo(cli)
     assert f"{loc.scheme}://{loc.netloc}{loc.path}" == CLAUDE
@@ -173,7 +205,7 @@ def test_codigo_nao_serve_duas_vezes(cli):
     ("code_verifier", "outro-verificador-" + "y" * 40),
     ("redirect_uri", "https://claude.com/api/mcp/auth_callback"),
     ("client_id", "https://claude.ai/oauth/outro"),
-    ("resource", "https://api.ai.arq.br/mcp"),
+    ("resource", "https://api.ai.arq.br/outro"),
 ])
 def test_token_recusa_o_que_nao_confere(cli, campo, valor):
     q, qs, _ = _codigo(cli)
@@ -203,12 +235,14 @@ def test_codigo_vencido_nao_vale(cli, monkeypatch):
     {"client_id": ""},
 ])
 def test_cliente_ou_retorno_ruim_para_na_TELA_sem_redirect(cli, troca):
-    """Retorno não conferido: o erro NUNCA redireciona (redirect aberto)."""
+    """Retorno não conferido: o erro NUNCA redireciona (redirect aberto) — nem
+    no /authorize, nem no permitir, nem no cancelar."""
     q = _pedido(**troca)
     tela = cli.get("/authorize", params=q, follow_redirects=False)
-    assert tela.status_code == 400 and "Permitir" not in tela.text
-    r = cli.post("/authorize", data=q, follow_redirects=False)
-    assert r.status_code == 400 and "location" not in r.headers
+    assert tela.status_code == 400 and "location" not in tela.headers
+    for rota in ("/conector/permitir", "/conector/negar", "/conector/conferir"):
+        r = cli.post(rota, json=q, headers={"Authorization": "Bearer sessao-da-ana"})
+        assert r.status_code == 400 and r.json()["ok"] is False and "ir_para" not in r.text, rota
     assert not ct._CODIGOS
 
 
@@ -220,17 +254,18 @@ def test_cliente_ou_retorno_ruim_para_na_TELA_sem_redirect(cli, troca):
     ({"resource": "https://outro.example/mcp"}, "invalid_target"),
 ])
 def test_resto_ruim_VOLTA_pro_claude_com_o_erro(cli, troca, erro):
-    """Com o retorno conferido, o erro volta por redirect com state e iss
-    (OAuth 2.1 §4.1.2.1) — e nenhum código nasce."""
+    """Com o retorno conferido, o erro do /authorize volta por redirect com
+    state e iss (OAuth 2.1 §4.1.2.1) — e nenhum código nasce, nem pela tela."""
     q = _pedido(**troca)
-    for r in (cli.get("/authorize", params=q, follow_redirects=False),
-              cli.post("/authorize", data=q, follow_redirects=False)):
-        assert r.status_code == 302, r.text
-        loc = urllib.parse.urlsplit(r.headers["location"])
-        qs = urllib.parse.parse_qs(loc.query)
-        assert f"{loc.scheme}://{loc.netloc}{loc.path}" == CLAUDE
-        assert qs["error"] == [erro] and qs["state"] == ["estado-1"] and qs["iss"] == [EMISSOR]
-        assert "code" not in qs
+    r = cli.get("/authorize", params=q, follow_redirects=False)
+    assert r.status_code == 302, r.text
+    loc = urllib.parse.urlsplit(r.headers["location"])
+    qs = urllib.parse.parse_qs(loc.query)
+    assert f"{loc.scheme}://{loc.netloc}{loc.path}" == CLAUDE
+    assert qs["error"] == [erro] and qs["state"] == ["estado-1"] and qs["iss"] == [EMISSOR]
+    assert "code" not in qs
+    p = _permitir(cli, q)
+    assert p.status_code == 400 and p.json()["ok"] is False and "ir_para" not in p.text
     assert not ct._CODIGOS
 
 
@@ -250,7 +285,7 @@ def test_barra_final_no_resource_passa(cli):
 ])
 def test_mcp_sem_chave_valida_pede_login(cli, cab):
     h = {"Authorization": cab} if cab is not None else {}
-    r = cli.post("/mcp-teste", json=_init(), headers=h)
+    r = cli.post("/mcp", json=_init(), headers=h)
     assert r.status_code == 401
     assert f'resource_metadata="{URL_PRM}"' in r.headers["www-authenticate"]
     assert "result" not in r.json()
@@ -315,7 +350,7 @@ def test_token_so_aceita_formulario(cli):
 # ══════════════════════════════════════════════════════════════════════════
 def test_get_e_delete_no_mcp_sao_405(cli):
     for metodo in ("GET", "DELETE"):
-        r = cli.request(metodo, "/mcp-teste")
+        r = cli.request(metodo, "/mcp")
         assert r.status_code == 405 and r.headers["allow"] == "POST"
 
 
@@ -329,7 +364,7 @@ def test_metodo_e_ferramenta_desconhecidos(cli):
 
 def test_corpo_ilegivel_e_400(cli):
     t = _chave(cli)["access_token"]
-    r = cli.post("/mcp-teste", content=b"{nao e json", headers={
+    r = cli.post("/mcp", content=b"{nao e json", headers={
         "Authorization": "Bearer " + t, "Content-Type": "application/json"})
     assert r.status_code == 400 and r.json()["error"]["code"] == -32700
 
@@ -411,8 +446,8 @@ def direto(cli):
 
 
 def test_o_endereco_direto_anuncia_ele_mesmo(direto):
-    prm = direto.get("/.well-known/oauth-protected-resource/mcp-teste").json()
-    assert prm["resource"] == "https://ai-arq.onrender.com/mcp-teste"
+    prm = direto.get("/.well-known/oauth-protected-resource/mcp").json()
+    assert prm["resource"] == "https://ai-arq.onrender.com/mcp"
     assert prm["authorization_servers"] == ["https://ai-arq.onrender.com"]
     meta = direto.get("/.well-known/oauth-authorization-server").json()
     assert meta["issuer"] == "https://ai-arq.onrender.com"
@@ -420,7 +455,7 @@ def test_o_endereco_direto_anuncia_ele_mesmo(direto):
 
 
 def test_host_forjado_nao_muda_o_que_e_anunciado(cli):
-    r = cli.get("/.well-known/oauth-protected-resource/mcp-teste", headers={"Host": "atacante.example"})
+    r = cli.get("/.well-known/oauth-protected-resource/mcp", headers={"Host": "atacante.example"})
     assert r.json()["resource"] == RECURSO
     r = cli.get("/.well-known/oauth-authorization-server", headers={"Host": "atacante.example"})
     assert r.json()["issuer"] == EMISSOR
@@ -428,7 +463,7 @@ def test_host_forjado_nao_muda_o_que_e_anunciado(cli):
 
 def test_chave_de_um_endereco_nao_abre_o_outro(cli, direto):
     t = _chave(cli)["access_token"]
-    r = direto.post("/mcp-teste", json=_init(), headers={"Authorization": "Bearer " + t})
+    r = direto.post("/mcp", json=_init(), headers={"Authorization": "Bearer " + t})
     assert r.status_code == 401 and 'error="invalid_token"' in r.headers["www-authenticate"]
     assert "ai-arq.onrender.com/.well-known" in r.headers["www-authenticate"]
 
@@ -442,7 +477,7 @@ def test_codigo_de_um_endereco_nao_troca_no_outro(cli, direto):
 
 def test_prm_e_emissor_tambem_nos_caminhos_de_reserva(cli):
     """O Claude cai pra raiz do PRM e pro openid-configuration; o mesmo JSON."""
-    a = cli.get("/.well-known/oauth-protected-resource/mcp-teste").json()
+    a = cli.get("/.well-known/oauth-protected-resource/mcp").json()
     assert cli.get("/.well-known/oauth-protected-resource").json() == a
     b = cli.get("/.well-known/oauth-authorization-server").json()
     assert cli.get("/.well-known/openid-configuration").json() == b
@@ -456,8 +491,12 @@ def test_401_tem_a_forma_que_o_claude_espera(cli):
 
 
 def test_a_tela_mostra_quem_pede(cli):
-    tela = cli.get("/authorize", params=_pedido())
-    assert "Pedido feito por: <b>claude.ai</b>" in tela.text
+    """Quem diz à tela o que mostrar é o SERVIDOR, e pelos hosts: o nome que
+    está no documento quem escreve é o próprio cliente."""
+    assert cli.post("/conector/conferir", json=_pedido()).json() == {
+        "ok": True, "cliente": "claude.ai", "volta": "claude.ai"}
+    local = cli.post("/conector/conferir", json=_pedido(redirect_uri="http://localhost:51234/callback")).json()
+    assert local["volta"] == "este computador (localhost)"
 
 
 def test_o_ip_nunca_vai_pro_log(cli):
@@ -466,7 +505,7 @@ def test_o_ip_nunca_vai_pro_log(cli):
     cli.get("/authorize", params=_pedido(), headers={"CF-Connecting-IP": "200.10.20.30"})
     tudo = repr(cli.logs)
     assert "160.79.105.7" not in tudo and "200.10.20.30" not in tudo
-    ultimo = [d for e, d in cli.logs if e == "conector-teste:mcp"][-1]
+    ultimo = [d for e, d in cli.logs if e == "conector:mcp"][-1]
     assert ultimo["cf_ray"] == "abc123-GRU" and ultimo["zona_ai_arq"] is True
 
 
@@ -478,9 +517,9 @@ def test_o_log_responde_as_perguntas_e_nunca_leva_segredo(cli):
     _mcp(cli, _init(), t["access_token"], **{"CF-Connecting-IP": "160.79.105.7",
                                               "Origin": "https://claude.ai"})
     etapas = [e for e, _ in cli.logs]
-    for e in ("conector-teste:permitiu", "conector-teste:token", "conector-teste:mcp"):
+    for e in ("conector:permitiu", "conector:token", "conector:mcp"):
         assert e in etapas, etapas
-    ultimo = [d for e, d in cli.logs if e == "conector-teste:mcp"][-1]
+    ultimo = [d for e, d in cli.logs if e == "conector:mcp"][-1]
     assert ultimo["faixa_claude"] is True, "pergunta 4: veio da faixa do Claude?"
     assert ultimo["origin"] == "https://claude.ai", "pergunta 6"
     assert ultimo["versao_pedida"] == "2025-06-18", "pergunta 2"
@@ -496,7 +535,7 @@ def test_a_assinatura_da_1038_fica_marcada(cli):
     _chave(cli)
     _mcp(cli, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
          **{"CF-Connecting-IP": "160.79.104.1", "User-Agent": "Claude-User"})
-    d = [d for e, d in cli.logs if e == "conector-teste:mcp-sem-chave"][-1]
+    d = [d for e, d in cli.logs if e == "conector:mcp-sem-chave"][-1]
     assert d["seg_desde_ultima_chave_deste_host"] is not None and d["seg_desde_ultima_chave_deste_host"] < 5
     assert d["suspeita_1038"] is True
 
@@ -506,10 +545,10 @@ def test_a_sonda_de_cadastro_nao_e_a_assinatura(cli, direto):
     sem chave) é legítima; e a chave emitida no OUTRO host não conta."""
     _chave(cli)
     _mcp(cli, _init("2025-11-25"), **{"User-Agent": "python-httpx/0.28.1"})
-    d = [d for e, d in cli.logs if e == "conector-teste:mcp-sem-chave"][-1]
+    d = [d for e, d in cli.logs if e == "conector:mcp-sem-chave"][-1]
     assert d["suspeita_1038"] is False
-    direto.post("/mcp-teste", json=_init(), headers={"User-Agent": "Claude-User"})
-    d = [d for e, d in cli.logs if e == "conector-teste:mcp-sem-chave"][-1]
+    direto.post("/mcp", json=_init(), headers={"User-Agent": "Claude-User"})
+    d = [d for e, d in cli.logs if e == "conector:mcp-sem-chave"][-1]
     assert d["host"] == "ai-arq.onrender.com" and d["seg_desde_ultima_chave_deste_host"] is None
     assert d["suspeita_1038"] is False
 
@@ -523,14 +562,16 @@ def test_cimd_so_e_buscado_em_host_do_claude():
 
 
 def test_a_tela_busca_o_cimd_do_claude(cli):
-    cli.get("/authorize", params=_pedido())
+    cli.get("/authorize", params=_pedido(), follow_redirects=False)
     assert cli.buscas == [CID]
-    info = [d for e, d in cli.logs if e == "conector-teste:autorizar"][-1]
-    assert info["cimd"] == {"buscado": True, "fumaca": True}
+    info = [d for e, d in cli.logs if e == "conector:autorizar"][-1]
+    assert info["cimd"] == DOC and info["recusado"] == ""
 
 
 def test_a_tela_nao_pode_ser_emoldurada(cli):
-    tela = cli.get("/authorize", params=_pedido())
+    """A única página que o SERVIDOR ainda desenha é a de recusa."""
+    tela = cli.get("/authorize", params=_pedido(redirect_uri="https://atacante.example/c"), follow_redirects=False)
+    assert tela.status_code == 400
     assert tela.headers["x-frame-options"] == "DENY"
     assert "frame-ancestors 'none'" in tela.headers["content-security-policy"]
 
@@ -543,60 +584,68 @@ def test_campo_malicioso_na_tela_vai_escapado(cli):
 # ══════════════════════════════════════════════════════════════════════════
 #  6 · a prova se desliga
 # ══════════════════════════════════════════════════════════════════════════
-ROTAS = [("GET", "/.well-known/oauth-protected-resource/mcp-teste"),
+ROTAS = [("GET", "/.well-known/oauth-protected-resource/mcp"),
          ("GET", "/.well-known/oauth-authorization-server"),
-         ("GET", "/authorize"), ("POST", "/authorize"),
-         ("POST", "/token"), ("POST", "/mcp-teste"), ("GET", "/mcp-teste")]
+         ("GET", "/authorize"), ("POST", "/conector/conferir"), ("POST", "/conector/permitir"),
+         ("POST", "/conector/negar"), ("POST", "/token"), ("POST", "/mcp"), ("GET", "/mcp"),
+         ("GET", "/api/conector/conexoes"), ("POST", "/api/conector/desconectar")]
 
 
 def test_desligada_pelo_ambiente_tudo_some(cli, monkeypatch):
-    monkeypatch.setenv("CONECTOR_TESTE", "0")
+    monkeypatch.setenv("CONECTOR", "0")
     for m, p in ROTAS:
         assert cli.request(m, p).status_code == 404, p
 
 
-def test_depois_do_prazo_tudo_some(cli, monkeypatch):
-    monkeypatch.setattr(ct, "_agora", lambda: ct.PROVA_ATE.timestamp() + 1)
+def test_NASCE_desligado_sem_a_chave_tudo_some(cli, monkeypatch):
+    monkeypatch.delenv("CONECTOR", raising=False)
     for m, p in ROTAS:
         assert cli.request(m, p).status_code == 404, p
 
 
-def test_CONTROLE_antes_do_prazo_responde(cli, monkeypatch):
-    monkeypatch.setattr(ct, "_agora", lambda: ct.PROVA_ATE.timestamp() - 60)
-    assert cli.get("/.well-known/oauth-protected-resource/mcp-teste").status_code == 200
+def test_CONTROLE_ligado_responde(cli):
+    assert cli.get("/.well-known/oauth-protected-resource/mcp").status_code == 200
 
 
-def test_a_prova_TEM_prazo_pra_morrer_sozinha():
-    """A prova some sozinha se a gente esquecer dela.
-
-    🔑 23/09: o prazo era 05/10 porque a prova era de 1–2 dias. Ela PASSOU em
-    23/09 e o Pedro decidiu *"esquece 05/10, vamos fazer no nosso tempo"* —
-    então virou 31/12/2026. O que NÃO muda é existir um prazo: a tela de
-    permissão ainda não pede conta, e o Pedro aceitou o risco com a razão de
-    que *"ninguém vai ter o link"*. Prazo é a rede pra quando essa premissa
-    deixar de valer sem ninguém perceber.
-    🪤 Este guarda existe pra impedir que alguém empurre a data pra sempre.
-    Quando a Fase 1 entrar (login de verdade), a prova inteira sai.
-    """
-    from datetime import datetime, timezone
-    assert ct.PROVA_ATE <= datetime(2027, 1, 31, tzinfo=timezone.utc), (
-        "prazo longo demais: a prova tem que morrer sozinha")
-    assert ct.PROVA_ATE > datetime(2026, 9, 23, tzinfo=timezone.utc), (
-        "prazo no passado: a prova estaria morta")
+@pytest.mark.parametrize("gancho", ["_BANCO", "_QUEM_E"])
+def test_sem_banco_ou_sem_login_do_site_nao_liga(cli, monkeypatch, gancho):
+    """Sem a chave de serviço o main não entrega o banco: o conector não pode
+    responder pela metade."""
+    monkeypatch.setattr(ct, gancho, None)
+    for m, p in ROTAS:
+        assert cli.request(m, p).status_code == 404, p
 
 
-def test_as_rotas_da_prova_nao_bloqueiam_o_laco(cli):
-    """Rota async com rede dentro congela o site (27/08). Aqui a rede (CIMD e
-    log) vai por fila própria de threads."""
+def test_a_prova_saiu_junto():
+    """A prova de setembro morava na RAIZ do host (as mesmas rotas): não pode
+    sobrar nada dela respondendo."""
+    assert not os.path.exists(os.path.join(os.path.dirname(_AQUI), "conector_teste.py"))
+    caminhos = {getattr(r, "path", "") for r in main.app.routes}
+    assert "/mcp" in caminhos and "/mcp-teste" not in caminhos
+    assert not any(c == "/authorize" and "POST" in getattr(r, "methods", ())
+                   for r in main.app.routes for c in [getattr(r, "path", "")]), "o Permitir sem conta"
+
+
+def test_as_rotas_nao_bloqueiam_o_laco(cli):
+    """Rota async com rede dentro congela o site (27/08). Aqui a rede (o
+    documento do cliente, o banco, o login do site e o log) vai por fila
+    própria de threads, com teto de espera."""
     import inspect
-    for nome in ("metadados_do_recurso", "metadados_do_emissor", "autorizar_tela",
-                 "autorizar_permitir", "token", "mcp", "mcp_sem_post"):
+    for nome in ("metadados_do_recurso", "metadados_do_emissor", "autorizar", "tela_conferir",
+                 "tela_permitir", "tela_negar", "token", "_trocar_codigo", "_renovar",
+                 "_chave_valida", "mcp", "mcp_sem_post", "conexoes", "desconectar"):
         fonte = inspect.getsource(getattr(ct, nome))
-        for proibido in ("urlopen(", ".open(", "_supabase_insert", "requests.", "_REGISTRAR("):
+        for proibido in ("urlopen(", ".open(", "_supabase_insert", "requests.", "_REGISTRAR(",
+                         "_BANCO", "_QUEM_E", "guarda.validar(", "guarda.emitir(", "guarda.renovar(",
+                         "guarda.listar(", "guarda.desconectar(", "guarda.revogar("):
             assert proibido not in fonte, (nome, proibido)
-    assert "_cimd_sem_prender_a_tela" in inspect.getsource(ct.autorizar_tela)
+    assert "_cimd_sem_prender_a_tela" in inspect.getsource(ct._conferir)
     assert "_EXEC_REDE" in inspect.getsource(ct._cimd_sem_prender_a_tela)
+    for nome in ("_no_banco", "_usuario"):
+        fonte = inspect.getsource(getattr(ct, nome))
+        assert "_EXEC_BANCO" in fonte and "wait_for(" in fonte, nome
     assert inspect.getsource(ct).count("_SEM_REDIRECT.open(") == 1, "rede nova fora da fila própria"
+    assert "urlopen(" not in inspect.getsource(ct)
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -727,50 +776,67 @@ def test_cimd_nao_segue_redirecionamento():
 # ══════════════════════════════════════════════════════════════════════════
 def test_client_id_gigante_para_na_tela(cli):
     q = _pedido(client_id="https://claude.ai/oauth/" + "x" * 600)
-    assert cli.post("/authorize", data=q, follow_redirects=False).status_code == 400
-    assert not ct._CODIGOS
+    assert _permitir(cli, q).status_code == 400
+    assert cli.get("/authorize", params=q, follow_redirects=False).status_code == 400
+    assert not ct._CODIGOS and cli.buscas == [], "nem busca o documento de quem não passou"
 
 
 @pytest.mark.parametrize("desafio", ["a" * 42, "a" * 44, "a" * 200000, "=" * 43],
                          ids=["42", "44", "gigante", "sinal-de-igual"])
 def test_desafio_fora_do_formato_S256_nao_e_guardado(cli, desafio):
-    """🩸 revisão: client_id e desafio de ~1 MB cada ficavam 10 min na memória;
-    ~1000 pedidos derrubariam o processo único. O S256 sempre tem 43."""
-    q = _pedido(code_challenge=desafio)
-    r = cli.post("/authorize", data=q, follow_redirects=False)
-    if len(desafio) > 16384:
-        assert r.status_code == 400, "o teto do formulário devia barrar antes"
-    else:
-        assert r.status_code == 302 and "error=invalid_request" in r.headers["location"]
+    """🩸 revisão da prova: client_id e desafio de ~1 MB cada ficavam 10 min na
+    memória; ~1000 pedidos derrubariam o processo único. O S256 sempre tem 43."""
+    r = _permitir(cli, _pedido(code_challenge=desafio))
+    assert r.status_code == 400 and "ir_para" not in r.text
     assert not ct._CODIGOS
 
 
-def test_campo_do_formulario_grande_demais_e_recusado(cli):
-    q = _pedido(state="s" * 20000)
-    assert cli.post("/authorize", data=q, follow_redirects=False).status_code == 400
+def test_pedido_da_tela_grande_demais_e_recusado(cli):
+    assert _permitir(cli, _pedido(state="s" * 40000)).status_code == 400
     assert not ct._CODIGOS
+    assert _permitir(cli, _pedido(state="s" * 8000)).status_code == 200, "o state do Claude é longo"
 
 
-def test_POST_authorize_tem_freio_por_IP(cli):
-    h = {"CF-Connecting-IP": "200.1.2.3"}
+@pytest.mark.parametrize("corpo", [b"", b"nao e json", b"[1, 2]", b'"texto"', b"null"])
+def test_pedido_da_tela_ilegivel_e_400(cli, corpo):
+    h = {"Authorization": "Bearer sessao-da-ana", "Content-Type": "application/json"}
+    for rota in ("/conector/permitir", "/conector/negar", "/conector/conferir"):
+        r = cli.post(rota, content=corpo, headers=h)
+        assert r.status_code == 400 and r.json()["ok"] is False, rota
+
+
+def test_campo_que_nao_e_texto_conta_como_vazio(cli):
+    r = _permitir(cli, dict(_pedido(), redirect_uri=[CLAUDE], state={"a": 1}))
+    assert r.status_code == 400 and not ct._CODIGOS
+
+
+def test_o_permitir_tem_freio_por_IP(cli):
+    h = {"CF-Connecting-IP": "200.1.2.3", "Authorization": "Bearer sessao-da-ana"}
     for _ in range(ct.CODIGOS_POR_IP[0]):
-        assert cli.post("/authorize", data=_pedido(), headers=h, follow_redirects=False).status_code == 302
-    r = cli.post("/authorize", data=_pedido(), headers=h, follow_redirects=False)
-    assert r.status_code == 429
-    outro = cli.post("/authorize", data=_pedido(), headers={"CF-Connecting-IP": "200.9.9.9"},
-                     follow_redirects=False)
-    assert outro.status_code == 302, "o freio é por IP, não geral"
+        assert cli.post("/conector/permitir", json=_pedido(), headers=h).status_code == 200
+    assert cli.post("/conector/permitir", json=_pedido(), headers=h).status_code == 429
+    outro = cli.post("/conector/permitir", json=_pedido(),
+                     headers=dict(h, **{"CF-Connecting-IP": "200.9.9.9"}))
+    assert outro.status_code == 200, "o freio é por IP, não geral"
 
 
 def test_cheio_RECUSA_o_novo_e_nao_despeja_a_chave_que_vale(cli, monkeypatch):
-    """🩸 revisão: despejar o mais antigo deixava qualquer um derrubar a chave
-    do Pedro cunhando 2001 pares sem login."""
+    """🩸 revisão da prova: despejar o mais antigo deixava qualquer um derrubar a
+    conexão de outro cunhando pares. Aqui o teto é por CONTA, e cheio recusa."""
     t = _chave(cli)
     q, qs, _ = _codigo(cli, state="x")
-    monkeypatch.setattr(ct, "TETO_GUARDADOS", len(ct._CHAVES))
+    monkeypatch.setattr(cg, "TETO_POR_CONTA", 1)
     r = _troca(cli, qs)
-    assert r.status_code == 503 and r.json()["error"] == "temporarily_unavailable"
+    assert r.status_code == 400 and r.json()["error"] == "invalid_grant" and "Minha Conta" in r.text
+    assert len(cli.banco.linhas) == 1
     assert _mcp(cli, _init(), t["access_token"]).status_code == 200, "a chave que valia foi despejada"
+
+
+def test_teto_de_codigos_recusa_com_503(cli, monkeypatch):
+    _codigo(cli)
+    monkeypatch.setattr(ct, "TETO_GUARDADOS", 1)
+    r = _permitir(cli, _pedido(state="outro"))
+    assert r.status_code == 503 and len(ct._CODIGOS) == 1
 
 
 def test_corpo_grande_demais_e_413_sem_ler_tudo(cli):
@@ -778,7 +844,7 @@ def test_corpo_grande_demais_e_413_sem_ler_tudo(cli):
                  headers={"Content-Type": "application/x-www-form-urlencoded"})
     assert r.status_code == 413
     t = _chave(cli)["access_token"]
-    r = cli.post("/mcp-teste", content=b"{" + b" " * (ct.TETO_CORPO_MCP + 10) + b"}",
+    r = cli.post("/mcp", content=b"{" + b" " * (ct.TETO_CORPO_MCP + 10) + b"}",
                  headers={"Authorization": "Bearer " + t, "Content-Type": "application/json"})
     assert r.status_code == 413
 
@@ -786,24 +852,24 @@ def test_corpo_grande_demais_e_413_sem_ler_tudo(cli):
 def test_json_fundo_demais_nao_vira_500(cli):
     """RecursionError não é ValueError: virava 500 antes até da chave."""
     fundo = b"[" * 100000
-    r = cli.post("/mcp-teste", content=fundo, headers={"Content-Type": "application/json"})
+    r = cli.post("/mcp", content=fundo, headers={"Content-Type": "application/json"})
     assert r.status_code == 401
     t = _chave(cli)["access_token"]
-    r = cli.post("/mcp-teste", content=fundo, headers={"Authorization": "Bearer " + t,
+    r = cli.post("/mcp", content=fundo, headers={"Authorization": "Bearer " + t,
                                                         "Content-Type": "application/json"})
     assert r.status_code == 400 and r.json()["error"]["code"] == -32700
 
 
 def test_barra_final_no_mcp_nao_redireciona(cli):
     """307 pra outra URL e o Claude perde a chave (#1056)."""
-    r = cli.post("/mcp-teste/", json=_init(), follow_redirects=False)
+    r = cli.post("/mcp/", json=_init(), follow_redirects=False)
     assert r.status_code == 401
     t = _chave(cli)["access_token"]
-    r = cli.post("/mcp-teste/", json=_init(), headers={"Authorization": "Bearer " + t},
+    r = cli.post("/mcp/", json=_init(), headers={"Authorization": "Bearer " + t},
                  follow_redirects=False)
     assert r.status_code == 200
-    assert [d for e, d in cli.logs if e == "conector-teste:mcp"][-1]["barra"] is True
-    assert cli.get("/mcp-teste/", follow_redirects=False).status_code == 405
+    assert [d for e, d in cli.logs if e == "conector:mcp"][-1]["barra"] is True
+    assert cli.get("/mcp/", follow_redirects=False).status_code == 405
 
 
 @pytest.mark.parametrize("cab,forma", [
@@ -813,27 +879,27 @@ def test_barra_final_no_mcp_nao_redireciona(cli):
 def test_o_log_diz_a_CARA_da_chave_recusada(cli, cab, forma):
     """A #1038 pode chegar como "Bearer undefined" — tem que se distinguir de
     chave velha, sem gravar o segredo."""
-    cli.post("/mcp-teste", json=_init(), headers={"Authorization": cab})
-    d = [d for e, d in cli.logs if e == "conector-teste:mcp-chave-recusada"][-1]
+    cli.post("/mcp", json=_init(), headers={"Authorization": cab})
+    d = [d for e, d in cli.logs if e == "conector:mcp-chave-recusada"][-1]
     assert d["forma"] == forma and d["chave"] == "invalida"
     if forma in ("nossa", "jwt"):
         assert cab.split(" ", 1)[1] not in repr(d), "segredo no log"
 
 
-def test_renovacao_usada_como_chave_aparece_no_log(cli):
+def test_renovacao_usada_como_chave_nao_abre(cli):
     t = _chave(cli)
-    _mcp(cli, _init(), t["refresh_token"])
-    d = [d for e, d in cli.logs if e == "conector-teste:mcp-chave-recusada"][-1]
-    assert d["e_renovacao"] is True
+    assert _mcp(cli, _init(), t["refresh_token"]).status_code == 401
+    d = [d for e, d in cli.logs if e == "conector:mcp-chave-recusada"][-1]
+    assert d["chave"] == "invalida" and d["forma"] == "nossa"
 
 
 def test_chave_vencida_continua_dizendo_vencida_depois_de_outra_emissao(cli, monkeypatch):
     t = _chave(cli)
     agora = ct._agora()
     monkeypatch.setattr(ct, "_agora", lambda: agora + ct.VIDA_CHAVE + 5)
-    _chave(cli)                                   # a emissão poda o guardado
+    _chave(cli)
     _mcp(cli, _init(), t["access_token"])
-    d = [d for e, d in cli.logs if e == "conector-teste:mcp-chave-recusada"][-1]
+    d = [d for e, d in cli.logs if e == "conector:mcp-chave-recusada"][-1]
     assert d["chave"] == "vencida"
 
 
@@ -841,28 +907,29 @@ def test_log_separa_rotacao_de_repeticao_e_conta_geracao(cli):
     t = _chave(cli)
     n = _renovar(cli, t["refresh_token"]).json()
     _renovar(cli, t["refresh_token"])
-    toks = [d for e, d in cli.logs if e == "conector-teste:token" and d.get("ok")]
+    toks = [d for e, d in cli.logs if e == "conector:token" and d.get("ok")]
     assert [(d["geracao"], d["repetida"]) for d in toks] == [(1, False), (2, False), (2, True)]
     _mcp(cli, _init(), n["access_token"])
-    d = [d for e, d in cli.logs if e == "conector-teste:mcp"][-1]
-    assert d["geracao"] == 2 and 0 < d["resta_s"] <= ct.VIDA_CHAVE
+    d = [d for e, d in cli.logs if e == "conector:mcp"][-1]
+    assert d["geracao"] == 2 and d["chave"] == "ok"
 
 
 def test_o_par_em_claro_some_depois_da_janela(cli, monkeypatch):
     t = _chave(cli)
     _renovar(cli, t["refresh_token"])
-    assert len(ct._REPETICOES) == 1
+    assert len(cg._REPETICOES) == 1
     agora = ct._agora()
     monkeypatch.setattr(ct, "_agora", lambda: agora + ct.JANELA_REPETICAO + 5)
-    _chave(cli)
-    assert ct._REPETICOES == {}, "par válido em claro sobreviveu à janela"
+    _renovar(cli, "x" * 43)
+    assert cg._REPETICOES == {}, "par válido em claro sobreviveu à janela"
 
 
-def test_o_GET_anota_se_veio_chave(cli):
+def test_o_GET_anota_se_veio_chave_sem_ir_ao_banco(cli):
     t = _chave(cli)["access_token"]
-    cli.get("/mcp-teste", headers={"Authorization": "Bearer " + t})
-    d = [d for e, d in cli.logs if e == "conector-teste:mcp-get"][-1]
-    assert d["chave"] == "ok"
+    cli.banco.fora = True
+    assert cli.get("/mcp", headers={"Authorization": "Bearer " + t}).status_code == 405
+    d = [d for e, d in cli.logs if e == "conector:mcp-get"][-1]
+    assert d["tem_chave"] is True
 
 
 def test_cimd_so_e_buscado_depois_do_pedido_passar(cli):
@@ -917,8 +984,8 @@ def test_a_fila_de_log_tem_teto_e_o_descarte_e_CONTADO(monkeypatch):
         ct._registrar("descoberta-recurso", {"faixa_claude": True, "i": i}, "160.79.104.9")
     assert ct._FILA.qsize() == 5 and ct._DESCARTADOS["n"] == 3
     ct._gravar(ct._FILA.get())
-    assert g.linhas[0] == ("conector-teste:descartados", '{"n": 3}'), "descarte calado"
-    assert g.linhas[1][0] == "conector-teste:descoberta-recurso"
+    assert g.linhas[0] == ("conector:descartados", '{"n": 3}'), "descarte calado"
+    assert g.linhas[1][0] == "conector:descoberta-recurso"
     assert '"t":' in g.linhas[1][1]
 
 
@@ -942,3 +1009,236 @@ def test_o_consumidor_de_log_e_daemon(monkeypatch):
     monkeypatch.setattr(ct, "_REGISTRAR", _Grava())
     ct._garantir_consumidor()
     assert ct._CONSUMIDOR["thread"].daemon is True
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  FASE 1 · quem permite é uma conta do site
+# ══════════════════════════════════════════════════════════════════════════
+def test_o_authorize_manda_pra_tela_do_site_com_o_pedido_no_fragmento(cli):
+    ida = cli.get("/authorize", params=_pedido(), follow_redirects=False)
+    assert ida.status_code == 302 and ida.headers["cache-control"] == "no-store"
+    tela, _, frag = ida.headers["location"].partition("#")
+    assert tela == "https://ai.arq.br/conectar.html", "nada do pedido vai na parte que o servidor do site vê"
+    volta = dict(urllib.parse.parse_qsl(frag))
+    assert volta.pop("host") == "api.ai.arq.br" and volta == _pedido(), "a tela devolve o pedido inteiro"
+    assert not ct._CODIGOS, "abrir a tela não rende código"
+
+
+@pytest.mark.parametrize("sessao", [None, "sessao-inventada", ""])
+def test_sem_login_do_site_ninguem_permite(cli, sessao):
+    r = _permitir(cli, _pedido(), sessao)
+    assert r.status_code == 401 and r.json()["ok"] is False and "ir_para" not in r.text
+    assert not ct._CODIGOS
+
+
+def test_a_conexao_e_da_conta_que_permitiu(cli):
+    t = _chave(cli)
+    linha = cli.banco.linhas[0]
+    assert linha["user_id"] == ANA["id"] and linha["cliente_nome"] == "Claude"
+    assert linha["client_id"] == CID and linha["recurso"] == RECURSO
+    guardado = repr(cli.banco.linhas)
+    assert t["access_token"] not in guardado and t["refresh_token"] not in guardado
+    assert "_concessao" not in t and "_log" not in t, "campo interno vazou na resposta do /token"
+
+
+def test_conta_fora_da_lista_nao_conecta(cli, monkeypatch):
+    r = _permitir(cli, _pedido(), "sessao-da-bia")
+    assert r.status_code == 403 and "liberado" in r.json()["detail"] and not ct._CODIGOS
+    monkeypatch.setenv("CONECTOR_CONTAS", "")
+    assert _permitir(cli, _pedido()).status_code == 403, "lista vazia = ninguém"
+    monkeypatch.setenv("CONECTOR_CONTAS", " Bia@Exemplo.test , outra@exemplo.test")
+    assert _permitir(cli, _pedido(), "sessao-da-bia").status_code == 200
+    monkeypatch.setenv("CONECTOR_CONTAS", "*")
+    assert _permitir(cli, _pedido()).status_code == 200
+
+
+@pytest.mark.parametrize("doc,dito", [
+    ({"buscado": False, "motivo": "host fora da lista"}, "não se identificou"),
+    ({"buscado": True, "erro": "status 500"}, "não consegui ler"),
+    ({"buscado": True, "erro": "passou de 3 s — a tela não esperou"}, "não consegui ler"),
+    (dict(DOC, client_id_confere=False), "não confere"),
+    (dict(DOC, redirect_uris=["https://claude.ai/outro"]), "não está no documento"),
+    (dict(DOC, redirect_uris=[]), "não está no documento"),
+    ({"buscado": True, "http": 200}, "não confere"),
+])
+def test_o_documento_do_cliente_e_EXIGIDO(cli, monkeypatch, doc, dito):
+    """Na prova era só anotado. Sem ele não há como saber que quem pede é o
+    Claude nem pra onde ele aceita receber o código."""
+    monkeypatch.setattr(ct, "_buscar_cimd", lambda cid: dict(doc))
+    tela = cli.get("/authorize", params=_pedido(), follow_redirects=False)
+    assert tela.status_code == 400 and "location" not in tela.headers and dito in tela.text
+    r = _permitir(cli, _pedido())
+    assert r.status_code == 400 and dito in r.json()["detail"]
+    assert not ct._CODIGOS
+
+
+def test_cliente_sem_documento_nem_e_buscado(cli):
+    r = _permitir(cli, _pedido(client_id="um-cliente-qualquer"))
+    assert r.status_code == 400 and "não se identificou" in r.json()["detail"]
+    assert cli.buscas == [] and not ct._CODIGOS
+
+
+def test_no_loopback_a_porta_e_livre_mas_o_caminho_nao(cli, monkeypatch):
+    assert _permitir(cli, _pedido(redirect_uri="http://127.0.0.1:40001/callback")).status_code == 200
+    monkeypatch.setattr(ct, "_buscar_cimd", lambda cid: dict(DOC, redirect_uris=[CLAUDE]))
+    r = _permitir(cli, _pedido(redirect_uri="http://localhost:40001/callback"))
+    assert r.status_code == 400, "loopback que o documento não lista"
+
+
+def test_cancelar_volta_pro_claude_dizendo_que_nao(cli):
+    r = cli.post("/conector/negar", json=_pedido())
+    loc = urllib.parse.urlsplit(r.json()["ir_para"])
+    qs = urllib.parse.parse_qs(loc.query)
+    assert f"{loc.scheme}://{loc.netloc}{loc.path}" == CLAUDE
+    assert qs["error"] == ["access_denied"] and qs["state"] == ["estado-1"] and qs["iss"] == [EMISSOR]
+    assert "code" not in qs and not ct._CODIGOS
+
+
+def test_o_conferir_tem_freio_por_IP(cli):
+    h = {"CF-Connecting-IP": "200.1.2.3"}
+    for _ in range(60):
+        assert cli.post("/conector/conferir", json=_pedido(), headers=h).status_code == 200
+    assert cli.post("/conector/conferir", json=_pedido(), headers=h).status_code == 429
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  FASE 1 · banco fora do ar NÃO é chave ruim
+# ══════════════════════════════════════════════════════════════════════════
+def test_banco_fora_no_mcp_e_503_e_nunca_401(cli):
+    t = _chave(cli)
+    cli.banco.fora = True
+    r = _mcp(cli, _init(), t["access_token"])
+    assert r.status_code == 503 and "www-authenticate" not in r.headers and r.headers["retry-after"] == "5"
+    assert [e for e, d in cli.logs][-1] == "conector:mcp-banco-fora"
+    cli.banco.fora = False
+    assert _mcp(cli, _init(), t["access_token"]).status_code == 200, "a conexão boa sobrevive ao soluço"
+
+
+def test_banco_fora_na_renovacao_e_503_e_a_renovacao_segue_valendo(cli):
+    t = _chave(cli)
+    cli.banco.fora = True
+    r = _renovar(cli, t["refresh_token"])
+    assert r.status_code == 503 and r.json()["error"] == "temporarily_unavailable"
+    cli.banco.fora = False
+    assert _renovar(cli, t["refresh_token"]).status_code == 200
+
+
+def test_banco_fora_na_troca_do_codigo_deixa_tentar_de_novo(cli):
+    """Nada foi emitido: o MESMO código tem que poder trocar quando o banco
+    voltar — e sem ser tomado por código reusado."""
+    q, qs, _ = _codigo(cli)
+    cli.banco.fora = True
+    assert _troca(cli, qs).status_code == 503
+    cli.banco.fora = False
+    t = _troca(cli, qs)
+    assert t.status_code == 200 and len(cli.banco.linhas) == 1
+    assert _mcp(cli, _init(), t.json()["access_token"]).status_code == 200
+
+
+def test_banco_lento_demais_tambem_e_503(cli, monkeypatch):
+    import time as _time
+    t = _chave(cli)
+    monkeypatch.setattr(ct, "ESPERA_BANCO", 0.05)
+    de_verdade = cli.banco.por_chave
+
+    def _lento(h):
+        _time.sleep(0.4)
+        return de_verdade(h)
+    monkeypatch.setattr(cli.banco, "por_chave", _lento)
+    assert _mcp(cli, _init(), t["access_token"]).status_code == 503
+
+
+def test_login_do_site_fora_do_ar_e_503(cli, monkeypatch):
+    from fastapi import HTTPException
+
+    def _fora(_request):
+        raise HTTPException(status_code=503, detail="Não consegui confirmar seu login agora.")
+    monkeypatch.setattr(ct, "_QUEM_E", _fora)
+    assert _permitir(cli, _pedido()).status_code == 503
+    assert cli.get("/api/conector/conexoes", headers={"Authorization": "Bearer sessao-da-ana"}).status_code == 503
+    assert not ct._CODIGOS
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  FASE 1 · as duas chaves não se misturam
+# ══════════════════════════════════════════════════════════════════════════
+def test_a_sessao_do_site_nem_chega_ao_banco_no_mcp(cli):
+    jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4Iiwicm9sZSI6ImF1dGhlbnRpY2F0ZWQifQ.assinatura"
+    cli.banco.fora = True                     # se perguntasse ao banco, seria 503
+    for valor in (jwt, "sessao-da-ana", "undefined"):
+        assert _mcp(cli, _init(), valor).status_code == 401, valor
+
+
+def test_a_chave_do_conector_nao_e_sessao_do_site(cli):
+    """Nas rotas que pedem a sessão do site, a chave do conector não é ninguém;
+    e nenhuma rota fora deste módulo sabe conferir chave do conector."""
+    t = _chave(cli)
+    h = {"Authorization": "Bearer " + t["access_token"]}
+    assert cli.get("/api/conector/conexoes", headers=h).status_code == 401
+    assert cli.post("/conector/permitir", json=_pedido(), headers=h).status_code == 401
+    fonte_main = open(main.__file__, encoding="utf-8").read()
+    assert "guarda.validar" not in fonte_main and "conector_guarda" not in fonte_main
+    assert fonte_main.count("_conector.") == 3, "o main só inclui as rotas e entrega os ganchos"
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  FASE 1 · Minha Conta: ver e desligar
+# ══════════════════════════════════════════════════════════════════════════
+def _da(sessao):
+    return {"Authorization": "Bearer " + sessao}
+
+
+def test_a_lista_e_so_da_conta_logada_e_sem_hash(cli, monkeypatch):
+    monkeypatch.setenv("CONECTOR_CONTAS", "*")
+    _chave(cli)
+    assert cli.get("/api/conector/conexoes").status_code == 401
+    da_ana = cli.get("/api/conector/conexoes", headers=_da("sessao-da-ana")).json()
+    assert da_ana["ok"] is True and len(da_ana["conexoes"]) == 1
+    assert set(da_ana["conexoes"][0]) == {"id", "cliente", "criada_em", "ultimo_uso"}
+    assert cli.get("/api/conector/conexoes", headers=_da("sessao-da-bia")).json()["conexoes"] == []
+
+
+def test_desligar_na_minha_conta_derruba_a_chave_e_a_renovacao(cli):
+    t = _chave(cli)
+    id_ = cli.get("/api/conector/conexoes", headers=_da("sessao-da-ana")).json()["conexoes"][0]["id"]
+    r = cli.post("/api/conector/desconectar", json={"id": id_}, headers=_da("sessao-da-ana"))
+    assert r.json() == {"ok": True, "desligada": True}
+    assert _mcp(cli, _init(), t["access_token"]).status_code == 401
+    assert _renovar(cli, t["refresh_token"]).json()["error"] == "invalid_grant"
+    assert cli.get("/api/conector/conexoes", headers=_da("sessao-da-ana")).json()["conexoes"] == []
+
+
+def test_CONTROLE_ninguem_desliga_a_conexao_de_outra_conta(cli):
+    t = _chave(cli)
+    id_ = cli.banco.linhas[0]["id"]
+    r = cli.post("/api/conector/desconectar", json={"id": id_}, headers=_da("sessao-da-bia"))
+    assert r.json() == {"ok": True, "desligada": False}
+    assert cli.post("/api/conector/desconectar", json={"id": id_}).status_code == 401
+    assert _mcp(cli, _init(), t["access_token"]).status_code == 200
+
+
+@pytest.mark.parametrize("corpo", [{}, {"id": 7}, {"id": "c1"}, {"id": "x' or 1=1"}, [1], "texto"])
+def test_desligar_sem_id_valido_e_400_sem_tocar_no_banco(cli, corpo):
+    cli.banco.fora = True
+    r = cli.post("/api/conector/desconectar", json=corpo, headers=_da("sessao-da-ana"))
+    assert r.status_code == 400
+
+
+def test_minha_conta_com_banco_fora_e_503(cli):
+    _chave(cli)
+    cli.banco.fora = True
+    assert cli.get("/api/conector/conexoes", headers=_da("sessao-da-ana")).status_code == 503
+    r = cli.post("/api/conector/desconectar", json={"id": cli.banco.linhas[0]["id"]}, headers=_da("sessao-da-ana"))
+    assert r.status_code == 503
+
+
+def test_o_log_nao_leva_conta_sessao_nem_chave(cli):
+    t = _chave(cli)
+    _mcp(cli, _init(), t["access_token"])
+    _renovar(cli, t["refresh_token"])
+    cli.get("/api/conector/conexoes", headers=_da("sessao-da-ana"))
+    cli.post("/api/conector/desconectar", json={"id": cli.banco.linhas[0]["id"]}, headers=_da("sessao-da-ana"))
+    tudo = repr(cli.logs)
+    for segredo in (t["access_token"], t["refresh_token"], "sessao-da-ana", ANA["email"], ANA["id"], VERIF):
+        assert segredo not in tudo, segredo
+    assert {e for e, _d in cli.logs} >= {"conector:permitiu", "conector:token", "conector:mcp", "conector:desconectou"}

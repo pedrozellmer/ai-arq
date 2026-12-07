@@ -41,7 +41,7 @@ from models import ProcessingStatus
 from spreadsheet import generate_spreadsheet
 from instagram_webhook import router as instagram_router
 from whatsapp_notify import router as whatsapp_router, send_whatsapp_template
-import conector_teste as _conector_teste  # PROVA do conector no Claude (Fase 0, 21/09) — apagar no fim
+import conector as _conector  # o conector do AI.arq no Claude (Fase 1, 06/12/2026): nasce desligado (CONECTOR=1)
 import escritorio as _escritorio  # piloto DTZ (23/09/2026): convite do escritório; o resto a tela faz direto no banco (RLS)
 import escritorio_drive as _escritorio_drive  # 24/09: a pasta do projeto no Google Drive (tudo pelo servidor)
 from engine_rules import (
@@ -4492,10 +4492,15 @@ async def _contar_uploads_em_curso(request: Request, call_next):
 # ── Instagram Agent (desativado por padrão, ativar manualmente via /api/instagram/toggle) ──
 app.include_router(instagram_router)
 app.include_router(whatsapp_router)  # WhatsApp Cloud API (webhook); envio dormente até setar env
-# PROVA do conector no Claude (Fase 0, 21/09/2026): /mcp-teste + login de mentira,
-# sem dado nenhum. Desliga sozinha em conector_teste.PROVA_ATE. Apagar no fim.
-app.include_router(_conector_teste.router)
-_conector_teste.configurar(registrar=_log_error)
+# O CONECTOR do AI.arq no Claude (Fase 1, 06/12/2026): /mcp + emissor na raiz, com
+# o login do site. Nasce DESLIGADO (CONECTOR=1 liga; CONECTOR_CONTAS diz quem pode).
+# Sem a chave de serviço o banco não é entregue e ele não liga (RLS sem política).
+app.include_router(_conector.router)
+_conector.configurar(
+    registrar=_log_error,
+    banco=(_conector.guarda.BancoRest(SUPABASE_URL, SUPABASE_KEY, SUPABASE_SERVICE_ROLE_KEY)
+           if SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY and SUPABASE_SERVICE_ROLE_KEY != SUPABASE_KEY else None),
+    quem_e=_get_user_from_request)
 # ESCRITÓRIO (piloto DTZ, 23/09/2026): só o convite passa pelo servidor.
 # As peças (banco, e-mail) são entregues lá no fim do arquivo, depois de definidas.
 app.include_router(_escritorio.router)

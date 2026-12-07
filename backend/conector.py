@@ -1,54 +1,40 @@
 # -*- coding: utf-8 -*-
-"""PROVA do conector do AI.arq no Claude — Fase 0 (21/09/2026).
+"""O CONECTOR do AI.arq no Claude — Fase 1: login de verdade (06/12/2026).
 
-Um servidor MCP de TESTE em `/mcp-teste`, com um login de mentira (um botão
-"Permitir", sem conta) e UMA ferramenta, `teste_de_conexao`, que não lê banco
-nenhum. Existe pra responder, com o Claude de verdade do Pedro (web, desktop e
-celular), as 6 perguntas que decidem se o conector de verdade vale a pena:
+Um servidor MCP em `/mcp`, com o emissor OAuth na RAIZ do host. Nasceu da prova
+de setembro (`/mcp-teste`, apagada neste mesmo commit), que respondeu com o
+Claude de verdade: a chave chega em toda chamada, o protocolo é 2025-11-25, o
+cliente se apresenta por documento (CIMD) e a renovação rotativa funciona.
 
-  1. a chave chega em cada chamada?  (issue anthropics/claude-ai-mcp#1038,
-     aberta em 15/09/2026: o claude.ai troca o código pela chave e depois
-     chama o servidor SEM ela — se acontecer aqui, PARA TUDO);
-  2. que versão do protocolo o Claude fala?
-  3. que client_id (documento CIMD) o Claude web/desktop/celular apresenta?
-  4. a borda deixa passar a chamada do Claude (faixa 160.79.104.0/21)?
-  5. a renovação da chave funciona?
-  6. que cabeçalho Origin chega?
+O que muda da prova:
+  · QUEM permite é uma conta do site. `/authorize` confere o pedido e manda o
+    navegador pra `ai.arq.br/conectar.html` (os parâmetros vão no FRAGMENTO:
+    não chegam ao servidor do site). A página exige o login do site, mostra
+    quem pede e pra onde o acesso volta, e chama `/conector/permitir` com a
+    sessão do site no cabeçalho. O servidor REVALIDA tudo o que a página manda;
+  · o documento do cliente é EXIGIDO (200, `client_id` igual à URL, retorno
+    dentro de `redirect_uris`). Na prova era só anotado;
+  · a conexão mora no banco, só em hash (`conector_guarda`): sobrevive a
+    deploy, aparece na Minha Conta e o dono desliga quando quiser;
+  · banco fora do ar é 503 (tente de novo), nunca 401 (o Claude apagaria a
+    conexão boa).
 
-🔑 DOIS endereços, de propósito (21/09, medido): a zona ai.arq.br do
-Cloudflare devolve 403 pra ClaudeBot, GPTBot, anthropic-ai e PerplexityBot — e
-bloqueio de robô de IA na borda é a causa COMPROVADA de "o login completa e
-nenhuma chamada autenticada chega" (claude-ai-mcp #968, #1061). Então:
-  · https://api.ai.arq.br/mcp-teste      — o caminho real, pela zona ai.arq.br;
-  · https://ai-arq.onrender.com/mcp-teste — FORA da zona ai.arq.br (o Render
-    também fica atrás de um Cloudflare, mas o DELE, sem as nossas regras).
-Se o 2º funciona e o 1º não, a culpa é das regras da nossa zona, não do Claude
-nem nossa. Os dois têm emissor, chaves e descoberta próprios (a chave de um não
-vale no outro), porque o Claude guarda a descoberta por URL e a "era" do
-protocolo por ORIGEM.
+🔒 O que a chave do conector abre: só `/mcp`. Ela é um sorteio nosso, não é a
+sessão do site — não vale em nenhuma rota `/api`, e a sessão do site não vale
+em `/mcp`. Nesta fase a única ferramenta só confere a conexão; ler projeto é a
+Fase 2.
 
-🔑 Emissor SEM caminho (a raiz do host), com /authorize e /token na raiz: há
-issues abertas (#962, #846, #984, #341) do Claude ignorando os endpoints
-anunciados e indo direto em `<origem>/authorize` e `<origem>/token`. Na raiz,
-os dois comportamentos caem no mesmo lugar.
+🚦 Nasce DESLIGADO: sem `CONECTOR=1` tudo aqui responde 404. E, até o piloto,
+só permite conta que esteja em `CONECTOR_CONTAS` (e-mails separados por
+vírgula; `*` = todas).
 
-Tudo o que acontece vai pro error_log com stage `conector-teste:*`
-(severity "info"), por uma fila COM TETO e com freio por IP pra quem não vem
-da faixa do Claude (descarte contado, nunca calado). Nunca vai chave, código,
-verificador nem IP pro log.
+Tudo o que acontece vai pro error_log com stage `conector:*` (severity
+"info"), por uma fila com teto. Nunca vai chave, código, verificador nem IP.
 
-🔒 Por que pode ficar aberto: não há dado atrás. A chave é um sorteio guardado
-na MEMÓRIA deste processo (não é JWT do Supabase), só abre a ferramenta que
-responde "conectado" e não vale em nenhuma rota /api. Um redeploy apaga todas
-as chaves: o Claude pede login de novo — aceitável numa prova. Tudo o que é
-guardado tem tamanho e quantidade limitados, e cheio RECUSA o novo em vez de
-despejar o que ainda vale.
-⏳ Desliga sozinha em `PROVA_ATE`; `CONECTOR_TESTE=0` no ambiente desliga
-antes. No fim da Fase 0 este arquivo é APAGADO (e as linhas dele no main.py).
-
-⏭️ A Fase 1 (login de verdade) NÃO herda sem mexer (revisão de 21/09):
-exigir o documento CIMD (200, JSON, client_id igual à URL, retorno dentro de
-`redirect_uris`); token de formulário na tela; pares em tabela só com hash.
+🔑 Dois endereços, como na prova: `api.ai.arq.br` e `ai-arq.onrender.com`. Cada
+um tem emissor, chaves e descoberta próprios (a chave de um não vale no outro).
+Emissor SEM caminho, com /authorize e /token na raiz: há issues do Claude
+ignorando os endpoints anunciados e indo direto em `<origem>/authorize`.
 """
 import asyncio
 import base64
@@ -66,23 +52,31 @@ import time
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
-router = APIRouter(tags=["Conector (prova)"])
+import conector_guarda as guarda
+
+router = APIRouter(tags=["Conector"])
 
 #: os ÚNICOS hosts servidos. O endereço anunciado sai desta lista, nunca do
 #: cabeçalho Host cru: um Host forjado não pode mudar pra onde a chave é
 #: anunciada nem o que o PRM declara (tem que bater BYTE A BYTE com a URL que
-#: o Pedro cola no Claude).
+#: a pessoa cola no Claude).
 HOSTS = ("api.ai.arq.br", "ai-arq.onrender.com")
 HOST_PADRAO = HOSTS[0]
-CAMINHO_MCP = "/mcp-teste"
-NOME = "AI.arq (teste)"
+CAMINHO_MCP = "/mcp"
+NOME = "AI.arq"
+ESCOPO = guarda.ESCOPO
+VIDA_CHAVE = guarda.VIDA_CHAVE
+JANELA_REPETICAO = guarda.JANELA_REPETICAO
 
-SOBRE = ("Quantitativo de obra a partir de PDF, DWG e DXF. Ambiente de TESTE: nao le projeto nem dado de ninguem.")
+SOBRE = ("Quantitativo de obra a partir de PDF, DWG e DXF. Nesta fase o conector so "
+         "confere a conexao com a sua conta: ainda nao le projetos.")
+
+#: a tela de permissão mora no SITE (é lá que a pessoa está logada)
+TELA = "https://ai.arq.br/conectar.html"
 
 # 23/09: o Claude mostrava o conector com um icone generico. O nosso mora
 # em ai.arq.br (GitHub Pages) e o host do backend nao serve favicon; pior,
@@ -182,15 +176,6 @@ _ICONES = [{"src": "data:image/png;base64," + _ICONE_B64,
            {"src": "data:image/png;base64," + _ICONE_128_B64,
             "mimeType": "image/png", "sizes": ["128x128"]}]
 
-#: a prova se desliga sozinha: depois disto, tudo aqui responde 404
-# 23/09: era 05/10 (prova de 1–2 dias). A prova PASSOU em 23/09 — chave chega,
-# protocolo 2025-11-25, CIMD, renovação rotativa e chamada real do celular —
-# e o Pedro decidiu: *"esquece 05/10, vamos fazer no nosso tempo"*.
-# 🪤 A trava FICA, só com folga: a tela de permissão ainda NÃO pede conta
-# (quem tem o link recebe um token), então uma validade é o que garante que
-# isto morre sozinho se a gente esquecer. Some junto quando a Fase 1 entrar.
-PROVA_ATE = datetime(2026, 12, 31, 3, 0, tzinfo=timezone.utc)  # 31/12 00:00 Brasília
-
 #: versões da era 2025 (com initialize). 2025-03-26 fica de fora: aceitá-la
 #: traz junto a obrigação de aceitar lote JSON-RPC (removido na 2025-06-18).
 VERSOES = ("2025-11-25", "2025-06-18")
@@ -208,35 +193,38 @@ HOSTS_CIMD = ("claude.ai", "claude.com")
 FAIXA_CLAUDE = ipaddress.ip_network("160.79.104.0/21")
 
 VIDA_CODIGO = 600            # 10 min
-VIDA_CHAVE = 600             # 10 min — curta de propósito: o Claude renova até 5 min
-                             # antes de vencer, então a renovação acontece na prova (pergunta 5)
-VIDA_RENOVACAO = 7 * 86400
-JANELA_REPETICAO = 60        # a mesma renovação repetida em 60 s devolve o mesmo par
-MARGEM_VENCIDA = 86400       # chave vencida fica 24 h, pra o log dizer "vencida" e não "invalida"
 #: teto de QUANTIDADE (o de TAMANHO é o formato: client_id ≤ 512, desafio = 43)
 TETO_GUARDADOS = 20000
 TAM_CLIENT_ID = 512
 _RE_DESAFIO = re.compile(r"[A-Za-z0-9_-]{43}")               # S256 sempre dá 43
 _RE_VERIFICADOR = re.compile(r"[A-Za-z0-9._~-]{43,128}")      # RFC 7636 §4.1
+_RE_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 TETO_CORPO_TOKEN = 16384
 TETO_CORPO_MCP = 262144
+TETO_CORPO_TELA = 32768      # o state do Claude volta no corpo: não pode ser apertado demais
 #: freios por IP (o IP só vive na memória, nunca no log). NUNCA no /token nem
-#: no /mcp-teste: todo o Claude sai da mesma faixa 160.79.104.0/21.
-CODIGOS_POR_IP = (20, 600)   # POST /authorize: 20 a cada 10 min (é o navegador do usuário)
+#: no /mcp: todo o Claude sai da mesma faixa 160.79.104.0/21.
+CODIGOS_POR_IP = (20, 600)   # /conector/permitir: 20 a cada 10 min (é o navegador da pessoa)
 LOG_POR_IP = (60, 600)       # linhas de log de quem NÃO vem da faixa do Claude
 FILA_LOG = 500
+#: quanto uma rota espera o banco (ou o login do site). Passou, é 503.
+ESPERA_BANCO = 8.0
+ESPERA_LOGIN = 12.0
 
 _PROCESSO_DESDE = time.time()
 
-# ── ganchos (o main.py liga) ───────────────────────────────────────────────
+# ── ganchos (o main.py liga) ─────────────────────────────────────────────────
 _REGISTRAR = None            # `_log_error` do main — best-effort, nunca levanta
+_BANCO = None                # `conector_guarda.BancoRest`
+_QUEM_E = None               # request -> {"id", "email", ...} | None (sessão do SITE)
 _EXEC_REDE = ThreadPoolExecutor(max_workers=2, thread_name_prefix="conector-rede")
 _SEMAFORO_REDE = threading.BoundedSemaphore(2)   # cheio = não espera, anota "fila cheia"
+_EXEC_BANCO = ThreadPoolExecutor(max_workers=4, thread_name_prefix="conector-banco")
 
 
-def configurar(registrar=None):
-    global _REGISTRAR
-    _REGISTRAR = registrar
+def configurar(registrar=None, banco=None, quem_e=None):
+    global _REGISTRAR, _BANCO, _QUEM_E
+    _REGISTRAR, _BANCO, _QUEM_E = registrar, banco, quem_e
 
 
 def _agora() -> float:
@@ -244,9 +232,43 @@ def _agora() -> float:
 
 
 def ligado() -> bool:
-    if os.environ.get("CONECTOR_TESTE", "1") == "0":
-        return False
-    return datetime.fromtimestamp(_agora(), timezone.utc) < PROVA_ATE
+    """Nasce DESLIGADO: só existe com CONECTOR=1 e com o banco e o login ligados."""
+    return os.environ.get("CONECTOR", "0") == "1" and _BANCO is not None and _QUEM_E is not None
+
+
+def _conta_liberada(user: dict) -> bool:
+    """Até o piloto, só as contas de CONECTOR_CONTAS (e-mails separados por
+    vírgula). Vazia = ninguém; `*` = todas."""
+    lista = [x.strip().lower() for x in os.environ.get("CONECTOR_CONTAS", "").split(",") if x.strip()]
+    return "*" in lista or (bool(user.get("email")) and str(user["email"]).lower() in lista)
+
+
+async def _no_banco(fn, *args):
+    """A pergunta ao banco FORA do laço de eventos (rede no laço = o site inteiro
+    parado, 27/08), com teto. Lento ou fora do ar = `Indisponivel`."""
+    try:
+        return await asyncio.wait_for(
+            asyncio.get_running_loop().run_in_executor(_EXEC_BANCO, fn, _BANCO, *args), ESPERA_BANCO)
+    except asyncio.TimeoutError:
+        raise guarda.Indisponivel("passou do teto") from None
+
+
+async def _usuario(request: Request):
+    """A conta do SITE que fez a chamada (ou None). Mesma regra do resto do
+    site: "não consegui confirmar" sobe como 503 de quem confirma, não vira
+    "você não está logado"."""
+    try:
+        return await asyncio.wait_for(
+            asyncio.get_running_loop().run_in_executor(_EXEC_BANCO, _QUEM_E, request), ESPERA_LOGIN)
+    except asyncio.TimeoutError:
+        raise guarda.Indisponivel("login passou do teto") from None
+
+
+def _fora_do_ar() -> Response:
+    r = JSONResponse({"detail": "Não consegui confirmar agora. Tente de novo em instantes."},
+                     status_code=503)
+    r.headers["Retry-After"] = "5"
+    return _sem_cache(r)
 
 
 # ── freio por chave (memória limitada) ─────────────────────────────────────
@@ -287,7 +309,7 @@ def _gravar(item) -> None:
         n, _DESCARTADOS["n"] = _DESCARTADOS["n"], 0
     try:
         if n:
-            fn("conector-teste:descartados", json.dumps({"n": n}), None, "info")
+            fn("conector:descartados", json.dumps({"n": n}), None, "info")
         fn(item[0], item[1], None, "info")
     except Exception:
         pass
@@ -299,7 +321,7 @@ def _consumir() -> None:
 
 
 def _garantir_consumidor() -> None:
-    # daemon: um deploy não espera a fila (é log de prova, não dado)
+    # daemon: um deploy não espera a fila (é log, não dado)
     with _TRAVA_LOG:
         t = _CONSUMIDOR["thread"]
         if t is None or not t.is_alive():
@@ -319,7 +341,7 @@ def _registrar(etapa: str, dados: dict, ip: str = "") -> None:
             _DESCARTADOS["n"] += 1
         return
     dados = dict(dados, t=int(_agora()))
-    item = ("conector-teste:" + etapa, json.dumps(dados, ensure_ascii=False, sort_keys=True)[:1900])
+    item = ("conector:" + etapa, json.dumps(dados, ensure_ascii=False, sort_keys=True)[:1900])
     try:
         _FILA.put_nowait(item)
     except queue.Full:
@@ -329,7 +351,7 @@ def _registrar(etapa: str, dados: dict, ip: str = "") -> None:
     _garantir_consumidor()
 
 
-# ── endereços, por host ────────────────────────────────────────────────────
+# ── endereços, por host ──────────────────────────────────────────────────────
 def _host(request: Request) -> str:
     h = (request.headers.get("host") or "").split(":")[0].strip().lower()
     return h if h in HOSTS else HOST_PADRAO
@@ -347,14 +369,9 @@ def _url_prm(host: str) -> str:
     return _base(host) + "/.well-known/oauth-protected-resource" + CAMINHO_MCP
 
 
-# ── guardados (memória do processo) ────────────────────────────────────────
+# ── guardados na memória do processo (curtos; a conexão mora no banco) ───────
 _TRAVA = threading.Lock()
-_CODIGOS: dict = {}          # código -> pedido aprovado
-_CHAVES: dict = {}           # sha256(chave) -> {exp, client_id, escopo, host, concessao, geracao}
-_RENOVACOES: dict = {}       # sha256(renovação) -> {exp, ..., trocada_em}
-_REPETICOES: dict = {}       # sha256(renovação trocada) -> {exp: +60 s, par} — o par em claro
-                             # vive só a janela de repetição (revisão de 21/09)
-_REVOGADAS: dict = {}        # concessão -> {exp}: chaves e renovações dela não valem mais
+_CODIGOS: dict = {}          # código -> pedido permitido (10 min, um uso)
 _CIMD_CACHE: dict = {}       # client_id -> (quando, resultado) — só sucesso
 _ULTIMA_CHAVE_EMITIDA: dict = {}   # host -> quando (a assinatura da #1038 é POR host)
 
@@ -437,11 +454,11 @@ async def _corpo_limitado(request: Request, teto: int):
     return b"".join(partes)
 
 
-# ═══════════════════════════ descoberta ════════════════════════════════════
+# ═══════════════════════════════ descoberta ═════════════════════════════════
 def _prm(host: str) -> dict:
     return {"resource": _recurso(host),
             "authorization_servers": [_base(host)],
-            "scopes_supported": ["teste"],
+            "scopes_supported": [ESCOPO],
             "bearer_methods_supported": ["header"],
             "resource_name": NOME}
 
@@ -469,7 +486,7 @@ def _metadados_emissor(host: str) -> dict:
         # anunciamos (o erro fica à vista em vez de um 2º caminho calado)
         "token_endpoint_auth_methods_supported": ["none"],
         "client_id_metadata_document_supported": True,
-        "scopes_supported": ["teste", "offline_access"],
+        "scopes_supported": [ESCOPO, "offline_access"],
         "authorization_response_iss_parameter_supported": True,
     }
 
@@ -483,7 +500,7 @@ async def metadados_do_emissor(request: Request):
     return JSONResponse(_metadados_emissor(_host(request)))
 
 
-# ═══════════════════════════ CIMD ══════════════════════════════════════════
+# ═══════════════════════════ o documento do cliente (CIMD) ═══════════════════
 class _NaoSegue(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a, **k):
         return None           # o 3xx volta como HTTPError e vira "erro" no log
@@ -508,8 +525,7 @@ def _cimd_buscavel(client_id: str) -> str:
 def _buscar_cimd(client_id: str) -> dict:
     """Busca o documento CIMD — SÓ em claude.ai/claude.com sob /oauth/, sem
     seguir redirect, com teto de tempo e de tamanho. Devolve o que achou, sem
-    levantar (pergunta 3). Na prova só ANOTA; quem barra é a lista de
-    retornos. A Fase 1 passa a exigir."""
+    levantar. Quem decide se o documento vale é `_cimd_recusa`."""
     motivo = _cimd_buscavel(client_id)
     if motivo:
         return {"buscado": False, "motivo": motivo}
@@ -520,7 +536,7 @@ def _buscar_cimd(client_id: str) -> dict:
     r = {"buscado": True}
     try:
         req = urllib.request.Request(client_id, headers={"Accept": "application/json",
-                                                         "User-Agent": "AI.arq-conector-teste"})
+                                                         "User-Agent": "AI.arq-conector"})
         with _SEM_REDIRECT.open(req, timeout=5) as resp:
             r["http"] = resp.status
             bruto = resp.read(8193)
@@ -562,7 +578,7 @@ async def _cimd_sem_prender_a_tela(client_id: str) -> dict:
         return {"buscado": True, "erro": "passou de 3 s — a tela não esperou"}
 
 
-# ═══════════════════════════ autorizar ═════════════════════════════════════
+# ═════════════════════════════════ autorizar ═════════════════════════════════
 _CAMPOS_AUTORIZAR = ("response_type", "client_id", "redirect_uri", "state", "scope",
                      "code_challenge", "code_challenge_method", "resource")
 
@@ -629,67 +645,141 @@ def _host_de(url: str) -> str:
         return "(desconhecido)"
 
 
+def _sem_porta(uri: str) -> str:
+    return re.sub(r"(?<=[a-z0-9])(:\d{1,5})(?=/)", "", uri, count=1)
+
+
+def _cimd_recusa(c: dict, redirect_uri: str) -> str:
+    """"" se o documento do cliente vale pra este pedido; senão o motivo. Na
+    prova isto era só anotado; aqui é EXIGIDO: é o documento que diz que quem
+    pede é mesmo o Claude e pra onde ele aceita receber o código."""
+    if not c.get("buscado"):
+        return "o cliente não se identificou por documento"
+    if c.get("erro"):
+        return "não consegui ler o documento do cliente — tente de novo em instantes"
+    if c.get("client_id_confere") is not True:
+        return "o documento do cliente não confere com quem pediu"
+    uris = [u for u in (c.get("redirect_uris") or []) if isinstance(u, str)]
+    if redirect_uri in uris:
+        return ""
+    # no loopback a porta é livre (RFC 8252 §7.3): compara sem ela
+    if _RE_LOOPBACK.fullmatch(redirect_uri) and any(
+            _RE_LOOPBACK.fullmatch(u) and _sem_porta(u) == _sem_porta(redirect_uri) for u in uris):
+        return ""
+    return "o endereço de retorno não está no documento do cliente"
+
+
+async def _conferir(p: dict, host: str):
+    """Os três portões do pedido. Devolve (motivo, resto, cimd): `motivo` fica
+    na TELA e nunca redireciona; `resto` volta pro cliente por redirect."""
+    motivo = _validar_cliente(p)
+    if not motivo and not p["client_id"].startswith("https://"):
+        motivo = "o cliente não se identificou por documento"
+    resto = None if motivo else _validar_resto(p, host)
+    cimd = None
+    # só busca o documento de pedido que PASSOU nos outros dois portões
+    if not motivo and not resto:
+        cimd = await _cimd_sem_prender_a_tela(p["client_id"])
+        motivo = _cimd_recusa(cimd, p["redirect_uri"])
+    return motivo, resto, cimd
+
+
+def _volta_de(p: dict) -> str:
+    return ("este computador (localhost)" if _RE_LOOPBACK.fullmatch(p["redirect_uri"])
+            else _host_de(p["redirect_uri"]))
+
+
 @router.get("/authorize")
-async def autorizar_tela(request: Request):
+async def autorizar(request: Request):
+    """Confere o pedido e manda o navegador pra tela do SITE. Os parâmetros vão
+    no FRAGMENTO: não chegam ao servidor do site nem ao log dele. A tela devolve
+    tudo em `/conector/permitir`, que confere de novo — nada do que passa pelo
+    navegador é confiado."""
     if not ligado():
         return _nao_existe()
     host = _host(request)
     p = {k: request.query_params.get(k, "") for k in _CAMPOS_AUTORIZAR}
-    motivo = _validar_cliente(p)
-    resto = None if motivo else _validar_resto(p, host)
+    motivo, resto, cimd = await _conferir(p, host)
     info = dict(_quem(request), client_id=p["client_id"][:200],
-                retorno=urllib.parse.urlsplit(p["redirect_uri"]).netloc[:80],
+                retorno=_host_de(p["redirect_uri"])[:80],
                 tem_resource=bool(p["resource"]),
                 resource=_mesmo_recurso(p["resource"], host) if p["resource"] else "",
                 escopo=p["scope"][:80], tem_state=bool(p["state"]),
                 recusado=motivo or (resto[1] if resto else ""))
-    # só busca o CIMD de pedido que PASSOU (revisão de 21/09: pedido inválido
-    # de qualquer um fazia o servidor buscar e segurava a tela do Pedro)
-    if not motivo and not resto and p["client_id"].startswith("https://"):
-        info["cimd"] = await _cimd_sem_prender_a_tela(p["client_id"])
+    if cimd is not None:
+        info["cimd"] = cimd
     _registrar("autorizar", info, _ip(request))
     if motivo:
         return _pagina("Pedido recusado", f"<h1>Pedido recusado</h1><p>{html.escape(motivo)}.</p>", 400)
     if resto:
         return _volta_com_erro(p, host, resto)
-    ocultos = "".join(f"<input type='hidden' name='{k}' value='{html.escape(p[k], quote=True)}'>"
-                      for k in _CAMPOS_AUTORIZAR)
-    volta = ("este computador (localhost)" if _RE_LOOPBACK.fullmatch(p["redirect_uri"])
-             else _host_de(p["redirect_uri"]))
-    return _pagina(
-        "Conectar o Claude ao AI.arq (teste)",
-        "<h1>Conectar o Claude ao AI.arq — TESTE</h1>"
-        f"<p class='t'>Pedido feito por: <b>{html.escape(_host_de(p['client_id']))}</b><br>"
-        f"O acesso volta para: <b>{html.escape(volta)}</b></p>"
-        "<p>Isto é só um teste de conexão. <b>Nenhum projeto nem dado seu é lido</b>: "
-        "o Claude só vai conseguir perguntar se a conexão funciona.</p>"
-        "<p class='t'>Só continue se você acabou de clicar em Conectar no seu Claude.</p>"
-        f"<form method='post' action='{html.escape(_base(host) + '/authorize', quote=True)}'>{ocultos}"
-        "<button type='submit'>Permitir</button></form>")
+    frag = urllib.parse.urlencode(dict({k: p[k] for k in _CAMPOS_AUTORIZAR if p[k]}, host=host))
+    # 302 (nunca 307): é a navegação do navegador indo pra tela
+    return _sem_cache(RedirectResponse(TELA + "#" + frag, status_code=302))
 
 
-@router.post("/authorize")
-async def autorizar_permitir(request: Request):
+# ═══════════════════════ a tela do site fala com o servidor ══════════════════
+async def _pedido_da_tela(request: Request):
+    """O pedido que a tela devolve, em JSON. Só texto, só os campos conhecidos."""
+    bruto = await _corpo_limitado(request, TETO_CORPO_TELA)
+    try:
+        corpo = json.loads(bruto) if bruto else None
+    except (ValueError, RecursionError):
+        corpo = None
+    if not isinstance(corpo, dict):
+        return None
+    return {k: (corpo.get(k) if isinstance(corpo.get(k), str) else "") for k in _CAMPOS_AUTORIZAR}
+
+
+def _recusa_tela(texto: str, status: int = 400) -> Response:
+    return _sem_cache(JSONResponse({"ok": False, "detail": texto}, status_code=status))
+
+
+@router.post("/conector/conferir")
+async def tela_conferir(request: Request):
+    """O que a tela mostra, dito pelo SERVIDOR: quem pede e pra onde o acesso
+    volta, pelos HOSTS (o nome no documento quem escreve é o próprio cliente)."""
     if not ligado():
         return _nao_existe()
-    host = _host(request)
     ip = _ip(request)
-    # teto por CAMPO antes de ler: o state do Claude volta nos campos ocultos,
-    # então não pode ser apertado demais (16 KB); o que é GUARDADO tem formato
-    form = await request.form(max_files=0, max_fields=16, max_part_size=16384)
-    p = {k: str(form.get(k) or "") for k in _CAMPOS_AUTORIZAR}
-    motivo = _validar_cliente(p)
-    if motivo:
-        _registrar("permitir-recusado", dict(_quem(request), motivo=motivo), ip)
-        return _pagina("Pedido recusado", f"<h1>Pedido recusado</h1><p>{html.escape(motivo)}.</p>", 400)
-    resto = _validar_resto(p, host)
-    if resto:
-        _registrar("permitir-recusado", dict(_quem(request), motivo=resto[1]), ip)
-        return _volta_com_erro(p, host, resto)
+    if ip and not _passa("conferir:" + ip, (60, 600)):
+        return _recusa_tela("Muitas tentativas. Espere alguns minutos.", 429)
+    p = await _pedido_da_tela(request)
+    if p is None:
+        return _recusa_tela("pedido ilegível")
+    motivo, resto, _cimd = await _conferir(p, _host(request))
+    if motivo or resto:
+        return _recusa_tela(motivo or resto[1])
+    return _sem_cache(JSONResponse({"ok": True, "cliente": _host_de(p["client_id"]), "volta": _volta_de(p)}))
+
+
+@router.post("/conector/permitir")
+async def tela_permitir(request: Request):
+    """O "Permitir" da tela. Quem permite é a conta do SITE que vem no
+    cabeçalho (não cookie: outra página não consegue forjar a chamada). Devolve
+    pra onde o navegador vai — a volta pro Claude com o código."""
+    if not ligado():
+        return _nao_existe()
+    host, ip = _host(request), _ip(request)
+    try:
+        user = await _usuario(request)
+    except guarda.Indisponivel:
+        return _fora_do_ar()
+    if not user or not user.get("id"):
+        return _recusa_tela("Entre na sua conta do AI.arq para continuar.", 401)
+    p = await _pedido_da_tela(request)
+    if p is None:
+        return _recusa_tela("pedido ilegível")
+    motivo, resto, cimd = await _conferir(p, host)
+    if motivo or resto:
+        _registrar("permitir-recusado", dict(_quem(request), motivo=motivo or resto[1]), ip)
+        return _recusa_tela(motivo or resto[1])
+    if not _conta_liberada(user):
+        _registrar("permitir-recusado", dict(_quem(request), motivo="conta fora da lista"), ip)
+        return _recusa_tela("O conector ainda não está liberado para a sua conta.", 403)
     if ip and not _passa("codigo:" + ip, CODIGOS_POR_IP):
         _registrar("permitir-recusado", dict(_quem(request), motivo="muitos pedidos deste IP"), ip)
-        return _pagina("Muitas tentativas", "<h1>Muitas tentativas</h1>"
-                       "<p>Espere alguns minutos e tente de novo.</p>", 429)
+        return _recusa_tela("Muitas tentativas. Espere alguns minutos e tente de novo.", 429)
     codigo = secrets.token_urlsafe(32)
     agora = _agora()
     with _TRAVA:
@@ -698,52 +788,46 @@ async def autorizar_permitir(request: Request):
         if not cheio:
             _CODIGOS[codigo] = {"exp": agora + VIDA_CODIGO, "client_id": p["client_id"],
                                 "redirect_uri": p["redirect_uri"], "desafio": p["code_challenge"],
-                                "host": host, "usado": False, "concessao": secrets.token_hex(8)}
+                                "host": host, "usado": False, "concessao": None,
+                                "user_id": str(user["id"]),
+                                "cliente_nome": str((cimd or {}).get("client_name") or "Claude")[:80]}
     if cheio:
         _registrar("permitir-recusado", dict(_quem(request), motivo="teto de códigos"), ip)
-        return _volta_com_erro(p, host, ("temporarily_unavailable", "tente de novo em alguns minutos"))
+        return _fora_do_ar()
     _registrar("permitiu", dict(_quem(request), client_id=p["client_id"][:200]), ip)
     q = {"code": codigo, "iss": _base(host)}
     if p["state"]:
         q["state"] = p["state"]
     sep = "&" if "?" in p["redirect_uri"] else "?"
-    # 302 (nunca 307): é a navegação do navegador voltando pro Claude
-    return _sem_cache(RedirectResponse(p["redirect_uri"] + sep + urllib.parse.urlencode(q),
-                                       status_code=302))
+    return _sem_cache(JSONResponse({"ok": True, "ir_para": p["redirect_uri"] + sep + urllib.parse.urlencode(q)}))
 
 
-# ═══════════════════════════ token ═════════════════════════════════════════
+@router.post("/conector/negar")
+async def tela_negar(request: Request):
+    """O "Cancelar" da tela: a volta pro Claude dizendo que a pessoa não quis.
+    Só com o retorno conferido — erro mandado pra endereço qualquer é
+    redirecionamento aberto."""
+    if not ligado():
+        return _nao_existe()
+    p = await _pedido_da_tela(request)
+    if p is None:
+        return _recusa_tela("pedido ilegível")
+    motivo = _validar_cliente(p)
+    if motivo:
+        return _recusa_tela(motivo)
+    host = _host(request)
+    _registrar("negou", dict(_quem(request), client_id=p["client_id"][:200]), _ip(request))
+    q = {"error": "access_denied", "error_description": "a pessoa não permitiu", "iss": _base(host)}
+    if p["state"]:
+        q["state"] = p["state"]
+    sep = "&" if "?" in p["redirect_uri"] else "?"
+    return _sem_cache(JSONResponse({"ok": True, "ir_para": p["redirect_uri"] + sep + urllib.parse.urlencode(q)}))
+
+
+# ═══════════════════════════════════ token ═══════════════════════════════════
 def _erro_oauth(erro: str, descricao: str, status: int = 400) -> Response:
     return _sem_cache(JSONResponse({"error": erro, "error_description": descricao},
                                    status_code=status))
-
-
-def _emitir_com_trava_na_mao(client_id: str, escopo: str, host: str, agora: float,
-                             concessao: str, geracao: int):
-    """Quem chama SEGURA `_TRAVA` (a renovação precisa trocar e emitir num
-    passo só). Toda chave e renovação carrega a CONCESSÃO (o "Permitir" que a
-    originou): revogar a concessão derruba a família inteira. Cheio → None
-    (recusa o novo; nunca despeja o que vale)."""
-    _podar(_CHAVES, agora - MARGEM_VENCIDA)
-    _podar(_RENOVACOES, agora)
-    _podar(_REPETICOES, agora)
-    _podar(_REVOGADAS, agora)
-    if len(_CHAVES) >= TETO_GUARDADOS or len(_RENOVACOES) >= TETO_GUARDADOS:
-        return None
-    chave, renov = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
-    _CHAVES[_h(chave)] = {"exp": agora + VIDA_CHAVE, "client_id": client_id, "escopo": escopo,
-                          "host": host, "concessao": concessao, "geracao": geracao}
-    _RENOVACOES[_h(renov)] = {"exp": agora + VIDA_RENOVACAO, "client_id": client_id,
-                              "escopo": escopo, "host": host, "concessao": concessao,
-                              "geracao": geracao, "trocada_em": None}
-    _ULTIMA_CHAVE_EMITIDA[host] = agora
-    return {"access_token": chave, "token_type": "Bearer", "expires_in": VIDA_CHAVE,
-            "refresh_token": renov, "scope": escopo}
-
-
-def _revogar_com_trava_na_mao(concessao: str, agora: float) -> None:
-    # a revogação vive tanto quanto a renovação mais longa que ela derruba
-    _REVOGADAS[concessao] = {"exp": agora + VIDA_RENOVACAO}
 
 
 @router.post("/token")
@@ -769,18 +853,26 @@ async def token(request: Request):
     # parâmetro vazio conta como ausente
     f = {k: v[0] for k, v in listas.items() if v[0] != ""}
     tipo = f.get("grant_type", "")
-    if tipo == "authorization_code":
-        r = _trocar_codigo(f, host)
-    elif tipo == "refresh_token":
-        r = _renovar(f, host)
-    else:
-        r = ("unsupported_grant_type", "grant_type não suportado")
+    try:
+        if tipo == "authorization_code":
+            r = await _trocar_codigo(f, host)
+        elif tipo == "refresh_token":
+            r = await _renovar(f, host)
+        else:
+            r = ("unsupported_grant_type", "grant_type não suportado")
+    except guarda.Indisponivel:
+        # 🚨 banco fora do ar NÃO é "papel ruim": 503, e o Claude tenta de novo
+        r = ("temporarily_unavailable", "tente de novo em instantes")
     if isinstance(r, tuple):
         _registrar("token", dict(quem, grant=tipo[:30], ok=False, motivo=r[1]), ip)
         if r[0] == "temporarily_unavailable":
-            return _erro_oauth(r[0], r[1], 503)
+            resp = _erro_oauth(r[0], r[1], 503)
+            resp.headers["Retry-After"] = "5"
+            return resp
         return _erro_oauth(r[0], r[1])
     info = r.pop("_log")
+    r.pop("_concessao", None)
+    _ULTIMA_CHAVE_EMITIDA[host] = _agora()
     _registrar("token", dict(quem, grant=tipo, ok=True, expires_in=r["expires_in"],
                              client_id=f.get("client_id", "")[:200],
                              tem_resource=bool(f.get("resource")),
@@ -788,7 +880,7 @@ async def token(request: Request):
     return _sem_cache(JSONResponse(r))
 
 
-def _trocar_codigo(f: dict, host: str):
+async def _trocar_codigo(f: dict, host: str):
     codigo = f.get("code", "")
     agora = _agora()
     with _TRAVA:
@@ -808,58 +900,38 @@ def _trocar_codigo(f: dict, host: str):
             return ("invalid_grant", "verificador PKCE não confere")
         if f.get("resource") and not _mesmo_recurso(f["resource"], host):
             return ("invalid_target", "resource aponta pra outro servidor")
-        if c["usado"]:
-            # o MESMO código, válido, pela 2ª vez: alguém tem uma cópia dele.
-            # As chaves que ele já rendeu morrem junto (OAuth 2.1 §4.1.3).
-            _revogar_com_trava_na_mao(c["concessao"], agora)
-            return ("invalid_grant", "código já usado — conexão revogada")
-        novo = _emitir_com_trava_na_mao(c["client_id"], "teste", host, agora, c["concessao"], 1)
-        if novo is None:
-            return ("temporarily_unavailable", "tente de novo em alguns minutos")
+        ja_usado, concessao = c["usado"], c["concessao"]
+        # marcado ANTES de ir ao banco: duas trocas ao mesmo tempo não rendem dois pares
         c["usado"] = True
+    if ja_usado:
+        # o MESMO código, válido, pela 2ª vez: alguém tem uma cópia dele. A
+        # conexão que ele já rendeu morre junto (OAuth 2.1 §4.1.3).
+        if concessao:
+            await _no_banco(guarda.revogar, concessao, "codigo-reusado", int(agora))
+        return ("invalid_grant", "código já usado — conexão revogada")
+    try:
+        novo = await _no_banco(guarda.emitir, c["user_id"], c["client_id"], c["cliente_nome"],
+                               _recurso(host), int(agora))
+    except guarda.Cheio:
+        return ("invalid_grant", "esta conta já tem conexões demais — desligue uma na Minha Conta do AI.arq")
+    except guarda.Indisponivel:
+        with _TRAVA:
+            c["usado"] = False          # nada foi emitido: o mesmo código pode tentar de novo
+        raise
+    with _TRAVA:
+        c["concessao"] = novo["_concessao"]
     novo["_log"] = {"geracao": 1, "repetida": False}
     return novo
 
 
-def _renovar(f: dict, host: str):
+async def _renovar(f: dict, host: str):
     # o pedido de renovação pode vir sem scope ou com escopos OIDC (#840):
     # não se exige nem se confere scope aqui
-    renov = f.get("refresh_token", "")
-    agora = _agora()
-    with _TRAVA:
-        r = _RENOVACOES.get(_h(renov))
-        if not r or r["exp"] < agora:
-            return ("invalid_grant", "renovação inválida ou vencida")
-        if r["concessao"] in _REVOGADAS:
-            return ("invalid_grant", "conexão revogada")
-        if r["host"] != host:
-            return ("invalid_grant", "renovação de outro endereço")
-        if f.get("client_id") and f["client_id"] != r["client_id"]:
-            return ("invalid_grant", "client_id diferente")
-        if r["trocada_em"] is not None:
-            # a MESMA renovação de novo: dentro da janela devolve o mesmo par
-            # (retry de rede não derruba ninguém); fora, é reuso de papel já
-            # trocado — alguém tem uma cópia: a conexão inteira morre
-            # (OAuth 2.1 §4.3.1)
-            rep = _REPETICOES.get(_h(renov))
-            if rep and rep["exp"] >= agora:
-                par = dict(rep["par"])
-                par["_log"] = {"geracao": r["geracao"] + 1, "repetida": True}
-                return par
-            _revogar_com_trava_na_mao(r["concessao"], agora)
-            return ("invalid_grant", "renovação reaproveitada — conexão revogada")
-        novo = _emitir_com_trava_na_mao(r["client_id"], r["escopo"], host, agora,
-                                        r["concessao"], r["geracao"] + 1)
-        if novo is None:
-            return ("temporarily_unavailable", "tente de novo em alguns minutos")
-        r["trocada_em"] = agora
-        # o par em claro só vive a janela; depois some sozinho no _podar
-        _REPETICOES[_h(renov)] = {"exp": agora + JANELA_REPETICAO, "par": dict(novo)}
-    novo["_log"] = {"geracao": r["geracao"] + 1, "repetida": False}
-    return novo
+    return await _no_banco(guarda.renovar, f.get("refresh_token", ""), f.get("client_id", ""),
+                           _recurso(host), int(_agora()))
 
 
-# ═══════════════════════════ o servidor MCP ════════════════════════════════
+# ═══════════════════════════════ o servidor MCP ══════════════════════════════
 def _forma(valor: str) -> str:
     """Que CARA tem a credencial que não valeu — sem o segredo (a #1038 pode
     chegar como "Bearer undefined", e isso tem que se distinguir de chave velha)."""
@@ -873,9 +945,11 @@ def _forma(valor: str) -> str:
     return "outra"
 
 
-def _chave_valida(request: Request, host: str):
+async def _chave_valida(request: Request, host: str):
     """(estado, dados, detalhe): estado ∈ sem-cabecalho | outro-esquema | invalida |
-    revogada | vencida | outro-host | ok."""
+    revogada | vencida | outro-recurso | indisponivel | ok.
+    🔒 Só o que tem a CARA da nossa chave chega ao banco: a sessão do site (um
+    JWT) mandada aqui é recusada sem pergunta nenhuma."""
     a = request.headers.get("authorization") or ""
     if not a:
         return "sem-cabecalho", None, {}
@@ -883,26 +957,26 @@ def _chave_valida(request: Request, host: str):
     detalhe = {"forma": _forma(valor), "tam": len(valor.strip())}
     if esquema.lower() != "bearer" or not valor.strip():
         return "outro-esquema", None, detalhe
-    hv = _h(valor.strip())
-    with _TRAVA:
-        d = _CHAVES.get(hv)
-        revogada = bool(d) and d["concessao"] in _REVOGADAS
-        detalhe["e_renovacao"] = hv in _RENOVACOES
-    if not d:
+    if detalhe["forma"] != "nossa":
         return "invalida", None, detalhe
-    if revogada:
-        return "revogada", None, detalhe
-    if d["exp"] < _agora():
-        return "vencida", None, detalhe
-    if d["host"] != host:
-        return "outro-host", None, detalhe     # a chave é presa ao recurso que a pediu
-    return "ok", d, detalhe
+    try:
+        estado, d = await _no_banco(guarda.validar, valor.strip(), _recurso(host), int(_agora()))
+    except guarda.Indisponivel:
+        return "indisponivel", None, detalhe
+    return estado, d, detalhe
 
 
 def _pede_chave(estado: str, host: str) -> Response:
     """401 SEMPRE (403 comum é erro terminal pro Claude — #430), com o
-    WWW-Authenticate que aponta a descoberta. O corpo é só informativo."""
-    www = f'Bearer resource_metadata="{_url_prm(host)}", scope="teste"'
+    WWW-Authenticate que aponta a descoberta. O corpo é só informativo.
+    🚨 Menos quando foi o BANCO que não respondeu: aí é 503, sem
+    WWW-Authenticate — 401 faria o Claude jogar fora uma conexão boa."""
+    if estado == "indisponivel":
+        r = JSONResponse({"error": "temporarily_unavailable",
+                          "error_description": "Tente de novo em instantes"}, status_code=503)
+        r.headers["Retry-After"] = "5"
+        return r
+    www = f'Bearer resource_metadata="{_url_prm(host)}", scope="{ESCOPO}"'
     if estado not in ("sem-cabecalho",):
         www += ', error="invalid_token"'
     r = JSONResponse({"error": "invalid_token",
@@ -915,18 +989,14 @@ def _ferramenta():
     return {
         "name": "teste_de_conexao",
         "title": "Teste de conexão do AI.arq",
-        "description": ("Confere se a conexão com o AI.arq funciona. Ambiente de teste: "
-                        "não lê projetos nem dados de ninguém."),
+        "description": ("Confere se a conexão com a sua conta do AI.arq funciona. "
+                        "Nesta fase não lê projetos."),
         "inputSchema": {"type": "object", "additionalProperties": False},
         # destructiveHint e openWorldHint valem TRUE se omitidos: explícitos
         "annotations": {"title": "Teste de conexão do AI.arq", "readOnlyHint": True,
                         "destructiveHint": False, "idempotentHint": True,
                         "openWorldHint": False},
     }
-
-
-def _hora_br(ts: float) -> str:
-    return (datetime.fromtimestamp(ts, timezone.utc) - timedelta(hours=3)).strftime("%H:%M")
 
 
 def _responder(msg: dict, chave: dict, versao: str):
@@ -949,8 +1019,8 @@ def _responder(msg: dict, chave: dict, versao: str):
         pedida = str(params.get("protocolVersion") or "")
         return ok({"protocolVersion": pedida if pedida in VERSOES else VERSAO_PADRAO,
                    "capabilities": {"tools": {"listChanged": False}},
-                   "serverInfo": {"name": "aiarq-teste", "title": NOME,
-                                  "version": "0.1.0",
+                   "serverInfo": {"name": "aiarq", "title": NOME,
+                                  "version": "1.0.0",
                                   "description": SOBRE,
                                   "websiteUrl": "https://ai.arq.br",
                                   "icons": _ICONES}})
@@ -962,10 +1032,9 @@ def _responder(msg: dict, chave: dict, versao: str):
         nome = str(params.get("name") or "")
         if nome != "teste_de_conexao":
             return erro(-32602, "Unknown tool: " + nome[:64])
-        texto = ("✅ Conectado ao AI.arq (ambiente de TESTE).\n"
+        texto = ("✅ Conectado à sua conta do AI.arq.\n"
                  f"Protocolo em uso: {versao or 'não informado'}.\n"
-                 f"A chave chegou nesta chamada e vale até {_hora_br(chave['exp'])} (Brasília).\n"
-                 "Este teste não lê nenhum projeto nem dado de ninguém.")
+                 "Nesta fase o conector só confere a conexão: ele ainda não lê projetos.")
         return ok({"content": [{"type": "text", "text": texto}], "isError": False})
     # na era 2025, método desconhecido = HTTP 200 com -32601 (404 seria "sessão encerrada")
     return erro(-32601, "Method not found")
@@ -995,7 +1064,7 @@ async def mcp(request: Request):
     quem = _quem(request)
     ip = _ip(request)
     versao_cab = (request.headers.get("mcp-protocol-version") or "")[:40]
-    estado, chave, detalhe = _chave_valida(request, host)
+    estado, chave, detalhe = await _chave_valida(request, host)
     bruto = await _corpo_limitado(request, TETO_CORPO_MCP)
     try:
         corpo = json.loads(bruto or b"null") if bruto is not None else None
@@ -1020,12 +1089,12 @@ async def mcp(request: Request):
         seg = int(_agora() - t) if t else None
         base_log["seg_desde_ultima_chave_deste_host"] = seg
         base_log["processo_desde_seg"] = int(_agora() - _PROCESSO_DESDE)
-        base_log["suspeita_1038"] = bool(seg is not None and seg < 1800
+        base_log["suspeita_1038"] = bool(estado != "indisponivel" and seg is not None and seg < 1800
                                          and not quem["ua"].lower().startswith("python-httpx"))
-        _registrar("mcp-sem-chave" if estado == "sem-cabecalho" else "mcp-chave-recusada", base_log, ip)
+        _registrar({"sem-cabecalho": "mcp-sem-chave", "indisponivel": "mcp-banco-fora"}.get(
+            estado, "mcp-chave-recusada"), base_log, ip)
         return _pede_chave(estado, host)
     base_log["geracao"] = chave.get("geracao")
-    base_log["resta_s"] = int(chave["exp"] - _agora())
     if bruto is None:
         _registrar("mcp", dict(base_log, http=413, motivo="corpo grande demais"), ip)
         return JSONResponse({"jsonrpc": "2.0", "id": None,
@@ -1061,10 +1130,51 @@ async def mcp(request: Request):
 async def mcp_sem_post(request: Request):
     if not ligado():
         return _nao_existe()
-    # o Claude abre um GET de SSE depois do initialized e segue com 405 (#1013)
-    estado, _, detalhe = _chave_valida(request, _host(request))
-    _registrar("mcp-get", dict(_quem(request), metodo_http=request.method, chave=estado, **detalhe),
-               _ip(request))
+    # o Claude abre um GET de SSE depois do initialized e segue com 405 (#1013).
+    # Sem ir ao banco: a resposta é a mesma com ou sem chave.
+    _registrar("mcp-get", dict(_quem(request), metodo_http=request.method,
+                               tem_chave=bool(request.headers.get("authorization"))), _ip(request))
     r = Response(status_code=405)
     r.headers["Allow"] = "POST"
     return r
+
+
+# ═══════════════════════════ Minha Conta (sessão do SITE) ════════════════════
+@router.get("/api/conector/conexoes")
+async def conexoes(request: Request):
+    """As conexões vivas da conta logada no site. Nenhum hash sai daqui."""
+    if not ligado():
+        return _nao_existe()
+    try:
+        user = await _usuario(request)
+        if not user or not user.get("id"):
+            return _recusa_tela("Entre na sua conta do AI.arq.", 401)
+        lista = await _no_banco(guarda.listar, str(user["id"]), int(_agora()))
+    except guarda.Indisponivel:
+        return _fora_do_ar()
+    return _sem_cache(JSONResponse({"ok": True, "conexoes": lista}))
+
+
+@router.post("/api/conector/desconectar")
+async def desconectar(request: Request):
+    """O dono desliga uma conexão dele. A conta é conferida NA gravação: o id
+    de outra conta não desliga nada, e a resposta é a mesma de "não existe"."""
+    if not ligado():
+        return _nao_existe()
+    bruto = await _corpo_limitado(request, 1024)
+    try:
+        corpo = json.loads(bruto) if bruto else None
+    except (ValueError, RecursionError):
+        corpo = None
+    id_ = corpo.get("id") if isinstance(corpo, dict) else None
+    if not isinstance(id_, str) or not _RE_UUID.fullmatch(id_):
+        return _recusa_tela("conexão não informada")
+    try:
+        user = await _usuario(request)
+        if not user or not user.get("id"):
+            return _recusa_tela("Entre na sua conta do AI.arq.", 401)
+        feito = await _no_banco(guarda.desconectar, str(user["id"]), id_, int(_agora()))
+    except guarda.Indisponivel:
+        return _fora_do_ar()
+    _registrar("desconectou", dict(_quem(request), feito=bool(feito)), _ip(request))
+    return _sem_cache(JSONResponse({"ok": True, "desligada": bool(feito)}))
