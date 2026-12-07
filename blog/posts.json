@@ -467,7 +467,7 @@
       "keywords": "planilha de quantitativos, como fazer planilha de quantitativos, quantitativo de obra, levantamento de quantitativos, SINAPI 2026, ORSE, memória de cálculo",
       "category": "Tutorial",
       "publish_date": "2026-05-03",
-      "update_date": "2026-10-11",
+      "update_date": "2026-12-07",
       "downloads": [
         {
           "file": "quantitativo-sinapi-planilha-modelo.xlsx",
@@ -513,7 +513,7 @@
         },
         {
           "h2": "Como o AI.arq automatiza tudo isso em poucos minutos",
-          "body": "O AI.arq foi desenhado pra resolver as 7 etapas acima de forma automática. Você sobe o CAD (PDF, DWG ou DXF), a IA lê todas as pranchas e devolve a planilha de quantitativos. Cada item já vem:\n\n- Com a quantidade e a origem dela: medida da geometria (DWG/DXF) ou estimativa a revisar (o que inclui tudo que vem de PDF)\n- Com o código SINAPI de referência e a unidade da composição oficial, nos itens em que há correspondência confiável (os sem par vêm sinalizados)\n- Com REF. PRANCHA preenchida (de onde veio cada número)\n- Marcado como medido (check) ou estimado (alerta, revisar antes)\n- Com memória técnica (composição + insumos + coeficientes SINAPI) nos itens com correspondência\n- Com a seção de Custos Indiretos pré-pronta pro orçamentista preencher\n\nO quantitativo sai pronto; o preço continua sendo trabalho do orçamentista habilitado. No beta, é grátis — quantos projetos quiser — em ai.arq.br pra você testar."
+          "body": "O AI.arq foi desenhado pra resolver as 7 etapas acima de forma automática. Você sobe o CAD (PDF, DWG ou DXF), a IA lê todas as pranchas e devolve a planilha de quantitativos. Cada item já vem:\n\n- Com a quantidade e a origem dela: medida da geometria (DWG/DXF) ou estimativa a revisar (o que inclui o que a gente mede num PDF)\n- Com o código SINAPI de referência e a unidade da composição oficial, nos itens em que há correspondência confiável (os sem par vêm sinalizados)\n- Com REF. PRANCHA preenchida (de onde veio cada número)\n- Marcado como medido (check) ou estimado (alerta, revisar antes)\n- Com memória técnica (composição + insumos + coeficientes SINAPI) nos itens com correspondência\n- Com a seção de Custos Indiretos pré-pronta pro orçamentista preencher\n\nO quantitativo sai pronto; o preço continua sendo trabalho do orçamentista habilitado. No beta, é grátis — quantos projetos quiser — em ai.arq.br pra você testar."
         }
       ],
       "cta": "Cansou de fazer levantamento de obra manualmente? Sobe seu CAD no AI.arq e ganhe horas em cada projeto. Grátis no beta, sem cartão.",
@@ -1544,15 +1544,15 @@
       "slug": "dwg-ou-pdf-quantitativo-o-que-os-dados-mostram",
       "title": "DWG, DXF ou PDF: o que os nossos dados mostram sobre qual formato medir",
       "description": "Qual arquivo enviar pro quantitativo — DWG, DXF ou PDF — e o que os nossos dados mostram: por que só o CAD sai medido e o que mudou na leitura de DWG.",
-      "resposta_curta": "Mande o arquivo de CAD, DWG ou DXF. Na nossa base, 21,0% das linhas de projetos em CAD saem medidas da geometria; em PDF, tudo sai como estimativa, porque a escala vem do carimbo da prancha. Se o DWG voltar com erro, salve em DXF e envie de novo.",
+      "resposta_curta": "Mande o arquivo de CAD, DWG ou DXF. Na nossa base, 21,0% das linhas de projetos em CAD saem medidas da geometria; em PDF, o que é medido sai como estimativa, porque a escala vem do carimbo da prancha. Se o DWG voltar com erro, salve em DXF e envie de novo.",
       "keywords": "dwg ou pdf quantitativo, planilha de quantitativos dwg, exportar prancha cad, levantamento de quantitativos automatico, dxf quantitativo",
       "category": "IA e Confiança",
       "publish_date": "2026-07-22",
-      "intro": "Toda planilha que sai do AI.arq marca cada item de um jeito honesto: ✓ medido — quando a quantidade foi calculada direto da geometria do desenho — ou ⚠ estimativa a revisar, quando não saiu medida da geometria do desenho — o que inclui tudo que vem de PDF. Essa marcação nos deixou com um experimento involuntário nas mãos: dá pra comparar, com números, o que acontece quando o mesmo tipo de projeto chega em DWG/DXF e quando chega em PDF. Spoiler: o formato do arquivo muda mais o resultado do que qualquer outra coisa.",
+      "intro": "Toda planilha que sai do AI.arq marca cada item de um jeito honesto: ✓ medido — quando a quantidade foi calculada direto da geometria do desenho — ou ⚠ estimativa a revisar, quando não saiu medida da geometria do desenho — o que inclui o que a gente mede num PDF. Essa marcação nos deixou com um experimento involuntário nas mãos: dá pra comparar, com números, o que acontece quando o mesmo tipo de projeto chega em DWG/DXF e quando chega em PDF. Spoiler: o formato do arquivo muda mais o resultado do que qualquer outra coisa.",
       "sections": [
         {
           "h2": "O que os dados mostram: 240 projetos, dois formatos",
-          "body": "Medição de 10 de outubro de 2026, sobre todos os projetos de clientes concluídos na plataforma: 240 projetos e 21.876 linhas de planilha. Separamos por formato de origem: 165 vieram com pelo menos um arquivo de CAD (DWG ou DXF) e 75 vieram só em PDF.\n\nSão duas perguntas diferentes, e a gente responde as duas: quanto da planilha volta **com quantidade** e quanto volta **carimbado como medido**, com a quantidade calculada da geometria do desenho.\n\n| Origem do projeto | Projetos | Linhas | Com quantidade | Medidas da geometria |\n| CAD (DWG ou DXF) | 165 | 12.910 | 69,4% | 21,0% (2.709 de 12.910) |\n| Só PDF | 75 | 8.966 | 51,6% | 3 linhas em 8.966 |\n\nAs 3 linhas medidas de PDF são de maio, anteriores à regra atual: hoje nada que vem de PDF sai carimbado como medido. O selo diz de onde veio o número, não que ele foi conferido — a conferência final continua sendo sua. O método e a amostra estão em <a href=\"/dados.html\">Dados do AI.arq</a>, a página que é a fonte de todo número citado no site."
+          "body": "Medição de 10 de outubro de 2026, sobre todos os projetos de clientes concluídos na plataforma: 240 projetos e 21.876 linhas de planilha. Separamos por formato de origem: 165 vieram com pelo menos um arquivo de CAD (DWG ou DXF) e 75 vieram só em PDF.\n\nSão duas perguntas diferentes, e a gente responde as duas: quanto da planilha volta **com quantidade** e quanto volta **carimbado como medido**, com a quantidade calculada da geometria do desenho.\n\n| Origem do projeto | Projetos | Linhas | Com quantidade | Medidas da geometria |\n| CAD (DWG ou DXF) | 165 | 12.910 | 69,4% | 21,0% (2.709 de 12.910) |\n| Só PDF | 75 | 8.966 | 51,6% | 3 linhas em 8.966 |\n\nAs 3 linhas medidas de PDF são de maio, anteriores à regra atual: hoje o que é medido num PDF sai como estimativa, e só leva o selo de medido o número lido de um quadro impresso na própria prancha, com a origem escrita na linha. O selo diz de onde veio o número, não que ele foi conferido — a conferência final continua sendo sua. O método e a amostra estão em <a href=\"/dados.html\">Dados do AI.arq</a>, a página que é a fonte de todo número citado no site."
         },
         {
           "h2": "DWG ou DXF? A resposta mudou",
@@ -1560,7 +1560,7 @@
         },
         {
           "h2": "Por que o formato muda tanto: a escala do PDF é declarada, não medida",
-          "body": "Um PDF exportado da prancha também é lido: quando ele é vetorial, a gente mede a geometria quando dá e a IA lê textos e legendas. Mas tudo que vem de PDF sai como estimativa, com a procedência escrita na linha — é regra nossa: a escala de um PDF vem de uma declaração (o carimbo), e mesmo quando as cotas conferem a gente não sela número de PDF como medido. Planta escaneada, fotografada ou plotada como imagem não mede: vira pixel.\n\nJá o DWG/DXF carrega o desenho de verdade: polilinhas com coordenadas, blocos, layers, hachuras. Nesses arquivos a plataforma calcula área, comprimento e contagem geometricamente — por isso o item pode ser marcado como medido, e não estimado.\n\nQuando só existe o PDF, a leitura continua funcionando e entrega uma planilha completa — mas os itens nascem como estimativa a revisar, porque é isso que eles são. A gente prefere te entregar uma linha laranja honesta do que um número bonito sem lastro."
+          "body": "Um PDF exportado da prancha também é lido: quando ele é vetorial, a gente mede a geometria quando dá e a IA lê textos e legendas. Mas o que é medido num PDF sai como estimativa, com a procedência escrita na linha — é regra nossa: a escala de um PDF vem de uma declaração (o carimbo), e mesmo quando as cotas conferem a gente não sela medição de PDF como medida. Planta escaneada, fotografada ou plotada como imagem não mede: vira pixel.\n\nJá o DWG/DXF carrega o desenho de verdade: polilinhas com coordenadas, blocos, layers, hachuras. Nesses arquivos a plataforma calcula área, comprimento e contagem geometricamente — por isso o item pode ser marcado como medido, e não estimado.\n\nQuando só existe o PDF, a leitura continua funcionando e entrega uma planilha completa — mas os itens nascem como estimativa a revisar, porque é isso que eles são. A gente prefere te entregar uma linha laranja honesta do que um número bonito sem lastro."
         },
         {
           "h2": "O que isso significa na sua planilha",
@@ -1593,7 +1593,7 @@
         }
       ],
       "update_note": "<strong>Atualizado em 11/10/2026:</strong> refizemos a medição sobre todos os projetos de clientes concluídos até 10/10/2026 e reescrevemos o post em cima dela. A recomendação mudou: em agosto, 6 em cada 10 DWG não chegavam ao fim e a gente pedia DXF; nos últimos 30 dias, 9 em cada 10 chegaram. O que este post dizia antes está resumido no fim, em “Histórico”.",
-      "update_date": "2026-10-18"
+      "update_date": "2026-12-07"
     },
     {
       "slug": "bdi-arquiteto-br-2026-tabela",
@@ -2856,7 +2856,7 @@
         },
         {
           "h2": "E se só tiver o PDF?",
-          "body": "PDF vetorial também é lido — a gente mede a geometria quando dá e a IA lê textos e legendas —, mas tudo que vem de PDF sai como estimativa: é regra nossa não selar número de PDF como medido, porque a escala dele vem de uma declaração (o carimbo). Planta escaneada não mede. Se der, peça o DWG ou o DXF a quem fez o projeto; pra ler o PDF enquanto isso, veja <a href=\"/blog/posts/como-ler-pdf-planta-arquitetonica.html\">como ler um PDF de planta arquitetônica</a>."
+          "body": "PDF vetorial também é lido — a gente mede a geometria quando dá e a IA lê textos e legendas —, mas o que é medido num PDF sai como estimativa: é regra nossa não selar medição de PDF como medida, porque a escala dele vem de uma declaração (o carimbo). Só leva o selo de medido o número lido de um quadro impresso na própria prancha, com a origem escrita na linha. Planta escaneada não mede. Se der, peça o DWG ou o DXF a quem fez o projeto; pra ler o PDF enquanto isso, veja <a href=\"/blog/posts/como-ler-pdf-planta-arquitetonica.html\">como ler um PDF de planta arquitetônica</a>."
         }
       ],
       "cta": "Exportou? Sobe o arquivo no AI.arq e receba a planilha de quantitativos por disciplina, com o que veio MEDIDO da geometria separado do que é estimativa. Grátis durante o beta, quantos projetos quiser, sem cartão.",
@@ -2882,7 +2882,8 @@
           "publisher": "Autodesk",
           "description": "Salvar como → formato DXF em \"Arquivos do tipo\"."
         }
-      ]
+      ],
+      "update_date": "2026-12-07"
     },
     {
       "slug": "conferir-dwg-dxf-antes-de-levantar-quantitativo",
@@ -3131,6 +3132,93 @@
           "url": "https://ai.arq.br/blog/posts/dwg-ou-pdf-quantitativo-o-que-os-dados-mostram.html",
           "publisher": "AI.arq",
           "description": "O arquivo de CAD carrega o desenho; no PDF, a escala vem do carimbo."
+        }
+      ]
+    },
+    {
+      "slug": "como-pedir-arquivo-dwg-a-quem-projetou",
+      "title": "Como pedir o arquivo de CAD a quem projetou (e o que fazer quando só vem o PDF)",
+      "description": "O que se perde quando o desenho vira PDF, o que pedir a quem projetou, um modelo de mensagem pra copiar e três conferências pra quando só vier o PDF.",
+      "resposta_curta": "Peça o arquivo de CAD de cada prancha, na revisão que vale, com as referências junto, e diga pra que é: medir, não alterar. Se só vier o PDF, veja se ele é desenho ou imagem, confirme a escala por uma cota antes de medir e reserve mais tempo pra revisão.",
+      "keywords": "pedir arquivo dwg, dwg ou pdf quantitativo, levantar quantitativo em pdf, escala do pdf, etransmit autocad, pdf vetorial ou escaneado, arquivo de cad projeto",
+      "category": "Como Ler Projetos",
+      "publish_date": "2026-12-20",
+      "intro": "O PDF chega primeiro porque é o que todo mundo abre. Só que quem levanta quantitativo precisa do desenho, e o desenho está no arquivo de CAD. Este guia mostra o que se perde no PDF, o que pedir, um modelo de mensagem e o que fazer quando a resposta é só o PDF. Serve com ou sem o AI.arq.",
+      "sections": [
+        {
+          "h2": "O que se perde quando o desenho vira PDF",
+          "body": "A ajuda do AutoCAD é direta: quando um DWG é exportado pra PDF, informação e precisão se perdem, e isso não tem como evitar. Na prática:\n\n- **A cota deixa de ser cota.** Cotas, hachuras com padrão e tabelas voltam do PDF como muitos objetos separados, como se tivessem sido explodidos.\n- **O texto pode deixar de ser texto.** O que foi escrito com fonte SHX volta como geometria: traços com forma de letra.\n- **As coordenadas ficam mais grossas.** O DWG guarda os números em precisão dupla; o PDF, em precisão simples. O arredondamento aparece mais em desenho com coordenadas grandes, como mapa, e em PDF gerado com poucos pontos por polegada.\n- **Imagem não volta a ser linha.** Se o PDF é uma planta escaneada, o AutoCAD traz a imagem, mas não transforma imagem em linha.\n\nO PDF continua ótimo pra ler, aprovar e levar pra obra. Pra medir, o que serve é o desenho."
+        },
+        {
+          "h2": "Por que às vezes só vem o PDF",
+          "body": "Não é má vontade. A mesma página da Autodesk reconhece o motivo: quem projetou pode ter receio de que o arquivo seja usado ou copiado sem autorização, e de responder por um uso que não controla. Por isso há quem mande o PDF de propósito, às vezes em baixa resolução ou como imagem.\n\nE existe a lei: projeto de arquitetura e de engenharia é obra protegida (Lei 9.610/98, art. 7º, X), e o uso depende de autorização do autor (art. 29). Este texto não é orientação jurídica. O ponto prático é outro: pedido bom é o que deixa claro pra que o arquivo vai servir."
+        },
+        {
+          "h2": "O que pedir, item por item",
+          "body": "- **O arquivo de CAD de cada prancha**, DWG ou DXF, na revisão que vale. Peça junto a lista de pranchas com o número da revisão, pra saber se chegou tudo.\n- **Com as referências junto.** No AutoCAD, o comando ETRANSMIT monta um pacote com o desenho e os arquivos de que ele depende, como as referências externas e as fontes. Sem isso é comum abrir o arquivo e faltar a planta de arquitetura por baixo.\n- **Numa versão que você abre.** O mesmo pacote pode regravar todos os desenhos num formato específico. Diga qual programa e qual versão você usa.\n- **Com os objetos em geometria comum**, se o projeto foi feito no AutoCAD Architecture. O comando EXPORTTOAUTOCAD cria uma cópia do arquivo com esses objetos transformados em objetos básicos, sem mexer no original."
+        },
+        {
+          "h2": "Um modelo de mensagem",
+          "body": "Copie e ajuste:\n\n*“Olá, [nome]. Estou levantando os quantitativos do projeto [nome do projeto] e queria pedir os arquivos de CAD das pranchas, na revisão atual. É só pra medir: não vou alterar o desenho nem repassar o arquivo. Se puder, envie pelo eTransmit, com as referências junto. Se preferir não enviar o DWG, o PDF gerado direto do programa (não escaneado) já ajuda. Obrigado!”*\n\nTrês coisas fazem esse pedido funcionar: diz pra que é, diz o que você não vai fazer e já oferece a segunda opção."
+        },
+        {
+          "h2": "Se só vier o PDF",
+          "body": "Dá pra levantar. Antes de medir, três conferências:\n\n- **Desenho ou imagem?** Dê zoom bem fundo numa cota. Se o traço continua fino e nítido, o PDF guarda o desenho. Se vira quadradinho borrado, é imagem, e imagem não tem linha pra medir.\n- **A escala do carimbo vale?** Na hora de gerar o PDF existe a opção de ajustar o desenho ao papel, e no AutoCAD ela já vem marcada pra quem plota direto do modelo. Nesse caso o programa escolhe a escala que faz o desenho caber na folha, e o carimbo continua dizendo a escala de antes. Meça uma cota longa no PDF: bateu com o número escrito, a escala vale; não bateu, acerte a escala por essa cota.\n- **Quanto tempo reservar?** Mais do que com o arquivo de CAD. Os números que comparam os dois formatos estão em <a href=\"/blog/posts/dwg-ou-pdf-quantitativo-o-que-os-dados-mostram.html\">DWG, DXF ou PDF: o que os nossos dados mostram</a>."
+        },
+        {
+          "h2": "Onde o AI.arq entra",
+          "body": "Tem o DWG ou o DXF? Mande esse. Só tem o PDF? Mande também: ele é lido, e o que é medido num PDF sai marcado como estimativa a revisar, porque a escala ali vem do que está escrito no carimbo. A revisão final continua sendo de arquiteto ou engenheiro habilitado.\n\nCom o arquivo de CAD em mãos, o roteiro do que olhar antes de medir está em <a href=\"/blog/posts/conferir-dwg-dxf-antes-de-levantar-quantitativo.html\">Antes de levantar o quantitativo: 10 conferências no DWG e no DXF</a>."
+        }
+      ],
+      "cta": "Quer ver na sua prancha? Sobe o DWG ou DXF no AI.arq e receba a planilha de quantitativos por disciplina, com o que veio MEDIDO da geometria separado do que é estimativa. Grátis e ilimitado durante o beta, sem cartão.",
+      "sources": [
+        {
+          "type": "official",
+          "title": "About Importing PDF Files — AutoCAD 2026",
+          "url": "https://help.autodesk.com/cloudhelp/2026/ENU/AutoCAD-Core/files/GUID-1202CC8A-364F-4E93-8E86-6F476CD83C72.htm",
+          "publisher": "Autodesk",
+          "description": "Na exportação de DWG pra PDF, informação e precisão se perdem; cotas, hachuras e tabelas voltam como objetos separados; texto em fonte SHX volta como geometria; imagem não vira linha; e por que há quem envie só o PDF."
+        },
+        {
+          "type": "official",
+          "title": "ETRANSMIT (comando) — AutoCAD 2026",
+          "url": "https://help.autodesk.com/cloudhelp/2026/ENU/AutoCAD-Core/files/GUID-413A58AD-C86F-432F-A4AC-A2737237001A.htm",
+          "publisher": "Autodesk",
+          "description": "Monta um pacote com o desenho e os arquivos de que ele depende, como referências externas e fontes."
+        },
+        {
+          "type": "official",
+          "title": "Package Drawings for Transmittal — AutoCAD 2026",
+          "url": "https://help.autodesk.com/cloudhelp/2026/ENU/AutoCAD-DidYouKnow/files/GUID-DD451786-5D5A-42A5-92D5-943CE9D66016.htm",
+          "publisher": "Autodesk",
+          "description": "O pacote pode regravar todos os desenhos num formato específico e incorporar as referências."
+        },
+        {
+          "type": "official",
+          "title": "EXPORTTOAUTOCAD (comando) — AutoCAD Architecture 2026",
+          "url": "https://help.autodesk.com/cloudhelp/2026/ENU/AutoCAD-Architecture/files/GUID-A174C49B-2FB3-47F4-9ECA-35C700650263.htm",
+          "publisher": "Autodesk",
+          "description": "Cria uma cópia do arquivo com os objetos do Architecture transformados em objetos básicos, sem alterar o original."
+        },
+        {
+          "type": "official",
+          "title": "Plot Dialog Box — AutoCAD 2026",
+          "url": "https://help.autodesk.com/cloudhelp/2026/ENU/AutoCAD-Core/files/GUID-264D3513-0D22-4461-82D6-14F391BC5CDE.htm",
+          "publisher": "Autodesk",
+          "description": "A opção de ajustar ao papel escolhe a escala que faz o desenho caber na folha e já vem marcada na plotagem a partir do modelo."
+        },
+        {
+          "type": "norm",
+          "title": "Lei nº 9.610/1998 (Lei de Direitos Autorais)",
+          "url": "https://www.planalto.gov.br/ccivil_03/leis/l9610.htm",
+          "description": "Dispositivos citados: art. 7º, X (projetos de engenharia e arquitetura entre as obras protegidas) e art. 29 (o uso depende de autorização do autor)."
+        },
+        {
+          "type": "internal",
+          "title": "DWG, DXF ou PDF: o que os nossos dados mostram sobre qual formato medir",
+          "url": "https://ai.arq.br/blog/posts/dwg-ou-pdf-quantitativo-o-que-os-dados-mostram.html",
+          "publisher": "AI.arq",
+          "description": "Os números que comparam o que volta de um projeto em CAD e de um projeto só em PDF."
         }
       ]
     }
