@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<!-- 🔒 Esta página decide quem entra na conta: não pode ser mostrada dentro de
+     outra (clique sequestrado). Página estática não manda cabeçalho, então a
+     trava é esta, antes de qualquer outra coisa carregar. -->
+<script>
+  if (window.top !== window.self) {
+    window.AIARQ_EMOLDURADA = true;
+    document.documentElement.style.display = 'none';
+  }
+</script>
+<!-- 🔒 no-referrer: o pedido chega no fragmento (#), que o navegador já não manda
+     a ninguém; esta política garante que nem o endereço da página vaze. -->
+<meta name="referrer" content="no-referrer">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="icon" type="image/x-icon" href="favicon-v2.ico">
+<link rel="apple-touch-icon" href="apple-touch-icon-v2.png">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Conectar o Claude — AI.arq</title>
+<meta name="description" content="Permitir que o Claude se conecte à sua conta do AI.arq.">
+<meta name="robots" content="noindex,nofollow">
+<link rel="stylesheet" href="/tailwind.min.css">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.3/dist/umd/supabase.js" integrity="sha384-qafw21c/iciq0VXsi9FzkfoQv5I/V0iqE4lSNcKXPnW9/UTJLnv5CcN4FHxVLnKg" crossorigin="anonymous"></script>
+<script src="aiarq-utils.js"></script>
+<style>
+  body { font-family: 'Inter', sans-serif; }
+  .gradient-main { background: linear-gradient(135deg, #4f46e5 0%, #0e7490 100%); }
+  .gradient-text { background: linear-gradient(135deg, #4f46e5 0%, #0e7490 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+  .shadow-gradient { box-shadow: 0 20px 60px -15px rgba(79,70,229,0.15); }
+  .shadow-btn { box-shadow: 0 8px 30px -8px rgba(79,70,229,0.4); }
+  @keyframes card-rise { from { opacity:0; transform:translateY(14px) } to { opacity:1; transform:none } }
+  .card-enter { animation: card-rise .4s cubic-bezier(.22,.61,.36,1) both; }
+  @media (prefers-reduced-motion: reduce) { .card-enter { animation: none !important; } }
+  .gira { border:2px solid #c7d2fe; border-top-color:#4f46e5; border-radius:9999px; width:2rem; height:2rem; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg) } }
+  [hidden] { display:none !important; }
+  button[disabled] { opacity:.6; cursor:wait; }
+</style>
+</head>
+<body class="bg-gray-50 text-gray-900 antialiased min-h-screen flex flex-col">
+<a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:bg-white focus:px-4 focus:py-2 focus:rounded focus:shadow z-50">Pular pro conteúdo</a>
+
+<nav class="sticky top-0 z-50 border-b bg-white/80 backdrop-blur-md">
+  <div class="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
+    <a href="/" class="flex items-center gap-2">
+      <div class="flex h-9 w-9 items-center justify-center rounded-lg gradient-main text-white font-bold text-sm">AI</div>
+      <span class="text-xl font-bold text-gray-900">AI<span class="gradient-text">.arq</span></span>
+    </a>
+  </div>
+</nav>
+
+<main id="main" class="flex-1 flex items-center justify-center px-4 py-10">
+  <div class="w-full max-w-lg">
+    <div class="card-enter rounded-2xl border bg-white p-8 md:p-10 shadow-gradient">
+      <div class="flex items-center justify-center gap-3 mb-2">
+        <div class="flex h-14 w-14 items-center justify-center rounded-xl gradient-main text-white font-bold text-xl shadow-lg shadow-indigo-500/25">AI</div>
+        <span class="text-3xl font-extrabold text-gray-900">AI<span class="gradient-text">.arq</span></span>
+      </div>
+
+      <!-- carregando -->
+      <div id="st-carregando" class="py-10 text-center" role="status" aria-live="polite">
+        <div class="gira mx-auto" aria-hidden="true"></div>
+        <p class="text-sm text-gray-500 mt-4">Conferindo o pedido&#8230;</p>
+      </div>
+
+      <!-- quem ainda não entrou no site -->
+      <div id="st-entrar" hidden>
+        <h1 class="text-2xl font-bold text-gray-900 text-center mt-6 mb-2">Conectar o Claude ao AI.arq</h1>
+        <p class="text-base text-gray-700 text-center mb-6">Entre na sua conta do AI.arq para continuar.</p>
+        <div class="space-y-3">
+          <a href="login.html?redirect=conectar.html"
+             class="w-full inline-flex items-center justify-center gap-2 rounded-xl gradient-main text-white font-semibold py-3.5 shadow-btn hover:scale-[1.01] transition">
+            Entrar na minha conta
+          </a>
+          <button type="button" onclick="cancelar()"
+                  class="w-full inline-flex items-center justify-center rounded-xl border border-gray-300 bg-white text-gray-800 font-semibold py-3 hover:bg-gray-50 transition">Cancelar</button>
+        </div>
+        <p class="text-xs text-gray-500 text-center mt-5 leading-relaxed">Depois de entrar você volta para esta tela.</p>
+      </div>
+
+      <!-- permitir é um CLIQUE, mostrando quem pede e com qual conta -->
+      <div id="st-confirmar" hidden>
+        <h1 class="text-2xl font-bold text-gray-900 text-center mt-6 mb-4">Conectar o Claude ao AI.arq</h1>
+        <dl class="text-sm text-gray-700 mb-5 space-y-1">
+          <div class="flex justify-between gap-4"><dt class="text-gray-500">Pedido feito por</dt><dd class="min-w-0 text-right break-all"><b id="cf-cliente">—</b></dd></div>
+          <div class="flex justify-between gap-4"><dt class="text-gray-500">O acesso volta para</dt><dd class="min-w-0 text-right break-all"><b id="cf-volta">—</b></dd></div>
+          <div class="flex justify-between gap-4"><dt class="text-gray-500">Sua conta no AI.arq</dt><dd class="min-w-0 text-right break-all"><b id="cf-conta">—</b></dd></div>
+        </dl>
+        <div class="rounded-xl bg-indigo-50 border border-indigo-100 px-4 py-3 mb-5 text-sm text-indigo-900">
+          Por enquanto a conexão só confere que o Claude chega à sua conta.
+          Ele <b>ainda não lê</b> seus projetos nem muda nada.
+          <span class="block text-xs text-indigo-800 mt-1">Você desliga quando quiser nesta mesma página: ai.arq.br/conectar.html</span>
+        </div>
+        <p class="text-sm text-gray-600 mb-5 text-center">Só continue se você acabou de clicar em <b>Conectar</b> no seu Claude.</p>
+        <button id="btn-permitir" type="button" onclick="permitir()"
+                class="w-full inline-flex items-center justify-center rounded-xl gradient-main text-white font-semibold py-3.5 shadow-btn hover:scale-[1.01] transition">Permitir</button>
+        <button id="btn-cancelar" type="button" onclick="cancelar()"
+                class="mt-3 w-full inline-flex items-center justify-center rounded-xl border border-gray-300 bg-white text-gray-800 font-semibold py-3 hover:bg-gray-50 transition">Cancelar</button>
+        <div class="text-center">
+          <button type="button" onclick="usarOutraConta()" class="mt-4 text-sm text-gray-500 hover:text-gray-900 underline">Não sou eu · usar outra conta</button>
+        </div>
+      </div>
+
+      <!-- sem pedido nenhum: as conexões da conta, pra ver e desligar -->
+      <div id="st-conexoes" hidden>
+        <h1 class="text-2xl font-bold text-gray-900 text-center mt-6 mb-2">Suas conexões com o Claude</h1>
+        <p class="text-sm text-gray-600 text-center mb-5 break-all">Conta <b id="cx-conta">—</b></p>
+        <p id="cx-vazio" hidden class="rounded-xl bg-gray-50 border px-4 py-3 text-sm text-gray-700 text-center">Nenhuma conexão ativa.</p>
+        <ul id="cx-lista" class="space-y-3"></ul>
+        <p id="cx-aviso" hidden class="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 mt-4" role="alert"></p>
+        <a href="dashboard.html" class="mt-6 w-full inline-flex items-center justify-center rounded-xl border border-gray-300 bg-white text-gray-800 font-semibold py-3 hover:bg-gray-50 transition">Voltar ao painel</a>
+      </div>
+
+      <!-- não deu -->
+      <div id="st-erro" hidden class="text-center" role="alert">
+        <h1 class="text-2xl font-bold text-gray-900 mt-6 mb-2" id="e-titulo">Não deu pra conectar</h1>
+        <p class="text-sm text-gray-600 mb-6" id="e-texto">—</p>
+        <button id="btn-tentar" type="button" hidden onclick="location.reload()"
+                class="w-full inline-flex items-center justify-center rounded-xl gradient-main text-white font-semibold py-3.5 shadow-btn hover:scale-[1.01] transition">Tentar de novo</button>
+        <a href="dashboard.html" class="mt-3 w-full inline-flex items-center justify-center rounded-xl border border-gray-300 bg-white text-gray-800 font-semibold py-3 hover:bg-gray-50 transition">Ir para o AI.arq</a>
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer class="border-t bg-gray-50 py-8">
+  <div class="mx-auto max-w-6xl px-4 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-gray-500">
+    <a href="termos.html" class="hover:text-gray-900 transition">Termos de Uso</a>
+    <a href="privacidade.html" class="hover:text-gray-900 transition">Privacidade</a>
+    <a href="faq.html" class="hover:text-gray-900 transition">FAQ</a>
+    <a href="mailto:contato@ai.arq.br" class="hover:text-gray-900 transition">contato@ai.arq.br</a>
+  </div>
+</footer>
+
+<script>
+  // ══════════════════════════════════════════════════════════════════
+  //  CONECTAR O CLAUDE (conector, Fase 1 — 06/12/2026)
+  //  O Claude manda a pessoa pro servidor (/authorize), que confere o pedido
+  //  e manda pra cá com ele no fragmento (#). Aqui: exige o login do site,
+  //  mostra quem pede e com qual conta, e o "Permitir" chama o servidor com
+  //  a sessão do site. O servidor confere TUDO de novo — nada do que passa
+  //  por esta página é confiado lá.
+  // ══════════════════════════════════════════════════════════════════
+  const CAMPOS = ['response_type', 'client_id', 'redirect_uri', 'state', 'scope',
+                  'code_challenge', 'code_challenge_method', 'resource'];
+  // os únicos servidores com quem esta tela fala (o do pedido tem que ser um deles)
+  const SERVIDORES = ['api.ai.arq.br', 'ai-arq.onrender.com'];
+  // os únicos lugares pra onde esta tela navega no fim (o servidor já conferiu;
+  // aqui é a segunda trava)
+  const VOLTAS = [/^https:\/\/claude\.ai\/api\/mcp\/auth_callback\?/,
+                  /^https:\/\/claude\.com\/api\/mcp\/auth_callback\?/,
+                  /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?\/callback\?/];
+  const GUARDA = 'aiarq_conector_pedido';
+  const VALE_MS = 15 * 60 * 1000;
+  const sb = window.sbClient;
+  const $ = (id) => document.getElementById(id);
+  let PEDIDO = null, API = '';
+
+  function mostrar(id) {
+    ['st-carregando', 'st-entrar', 'st-confirmar', 'st-conexoes', 'st-erro'].forEach((s) => { $(s).hidden = (s !== id); });
+  }
+
+  function erro(titulo, texto, tentar) {
+    $('e-titulo').textContent = titulo;
+    $('e-texto').textContent = texto;
+    $('btn-tentar').hidden = !tentar;
+    mostrar('st-erro');
+  }
+
+  function esquecer() { try { sessionStorage.removeItem(GUARDA); } catch (_) {} }
+
+  // O pedido chega no fragmento. Fica guardado SÓ NESTA ABA (sessionStorage)
+  // pra sobreviver à ida ao login — nunca no localStorage, que passaria pra
+  // próxima pessoa que usar o navegador.
+  function lerPedido() {
+    let p = null;
+    const q = new URLSearchParams(location.hash.replace(/^#/, ''));
+    if (q.get('client_id')) {
+      p = { host: q.get('host') || '' };
+      CAMPOS.forEach((k) => { p[k] = q.get(k) || ''; });
+      try { sessionStorage.setItem(GUARDA, JSON.stringify({ p: p, em: Date.now() })); } catch (_) {}
+      try { history.replaceState(null, '', location.pathname); } catch (_) {}
+    } else {
+      try {
+        const g = JSON.parse(sessionStorage.getItem(GUARDA) || 'null');
+        if (g && g.p && Date.now() - g.em < VALE_MS) p = g.p;
+      } catch (_) {}
+    }
+    return p;
+  }
+
+  function corpo() {
+    const c = {};
+    CAMPOS.forEach((k) => { c[k] = PEDIDO[k] || ''; });
+    return JSON.stringify(c);
+  }
+
+  async function chamar(rota, sessao) {
+    const h = { 'Content-Type': 'application/json' };
+    if (sessao) h['Authorization'] = 'Bearer ' + sessao.access_token;
+    const r = await fetch(API + rota, { method: 'POST', headers: h, body: corpo(), cache: 'no-store' });
+    let d = null;
+    try { d = await r.json(); } catch (_) {}
+    return { status: r.status, d: d || {} };
+  }
+
+  function ir(destino) {
+    if (typeof destino !== 'string' || !VOLTAS.some((re) => re.test(destino))) {
+      erro('Não deu pra conectar', 'O endereço de volta não é do Claude. Nada foi permitido.');
+      return;
+    }
+    esquecer();
+    location.replace(destino);
+  }
+
+  async function sessaoAtual() {
+    try { return (await sb.auth.getSession()).data.session; } catch (_) { return null; }
+  }
+
+  async function iniciar() {
+    if (window.AIARQ_EMOLDURADA) return;
+    PEDIDO = lerPedido();
+    if (!PEDIDO) { conexoes(); return; }
+    if (SERVIDORES.indexOf(PEDIDO.host) < 0) {
+      erro('Não achei o pedido de conexão',
+           'Abra o Claude, vá em Conectores, e clique em Conectar no AI.arq de novo.');
+      return;
+    }
+    API = 'https://' + PEDIDO.host;
+    let r;
+    try { r = await chamar('/conector/conferir', null); }
+    catch (_) { erro('Não deu pra conferir o pedido', 'Confira sua internet e tente de novo.', true); return; }
+    if (r.status === 404) { erro('Conector indisponível', 'A conexão com o Claude não está disponível no momento.'); return; }
+    if (r.status >= 500 || r.status === 429) { erro('Não deu pra conferir o pedido', r.d.detail || 'Tente de novo em instantes.', true); return; }
+    if (!r.d.ok) {
+      esquecer();
+      erro('Pedido recusado', (r.d.detail || 'O pedido não confere') + '. Abra o Claude e clique em Conectar de novo.');
+      return;
+    }
+    $('cf-cliente').textContent = r.d.cliente;
+    $('cf-volta').textContent = r.d.volta;
+    const s = await sessaoAtual();
+    if (!s) { mostrar('st-entrar'); return; }
+    $('cf-conta').textContent = (s.user && s.user.email) || 'sua conta';
+    mostrar('st-confirmar');
+  }
+
+  async function permitir() {
+    const s = await sessaoAtual();
+    if (!s) { mostrar('st-entrar'); return; }
+    $('btn-permitir').disabled = true;
+    $('btn-cancelar').disabled = true;
+    let r;
+    try { r = await chamar('/conector/permitir', s); }
+    catch (_) { r = { status: 0, d: {} }; }
+    $('btn-permitir').disabled = false;
+    $('btn-cancelar').disabled = false;
+    if (r.status === 401) { mostrar('st-entrar'); return; }
+    if (r.status === 200 && r.d.ok) { ir(r.d.ir_para); return; }
+    if (r.status === 403) { erro('Ainda não liberado', r.d.detail || 'O conector ainda não está liberado para a sua conta.'); return; }
+    if (r.status === 0 || r.status >= 500 || r.status === 429) {
+      erro('Não deu pra conectar agora', r.d.detail || 'Tente de novo em instantes.', true);
+      return;
+    }
+    esquecer();
+    erro('Pedido recusado', (r.d.detail || 'O pedido não confere') + '. Abra o Claude e clique em Conectar de novo.');
+  }
+
+  async function cancelar() {
+    if (!PEDIDO) { location.href = 'dashboard.html'; return; }
+    let r;
+    try { r = await chamar('/conector/negar', null); } catch (_) { r = { status: 0, d: {} }; }
+    esquecer();
+    if (r.status === 200 && r.d.ok) { ir(r.d.ir_para); return; }
+    location.href = 'dashboard.html';
+  }
+
+  // ── sem pedido: ver e desligar as conexões da conta ──────────────────
+  function dia(v) {
+    // `criada_em` vem como data do banco; `ultimo_uso` como segundos
+    const d = (typeof v === 'number') ? new Date(v * 1000) : new Date(v);
+    return isNaN(d) ? '' : d.toLocaleDateString('pt-BR');
+  }
+
+  async function daConta(metodo, rota, dados) {
+    const s = await sessaoAtual();
+    if (!s) return { status: 401, d: {} };
+    const o = { method: metodo, headers: { 'Authorization': 'Bearer ' + s.access_token }, cache: 'no-store' };
+    if (dados) { o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(dados); }
+    try {
+      const r = await fetch(window.API_BASE + rota, o);
+      let d = null;
+      try { d = await r.json(); } catch (_) {}
+      return { status: r.status, d: d || {} };
+    } catch (_) { return { status: 0, d: {} }; }
+  }
+
+  async function conexoes() {
+    const s = await sessaoAtual();
+    if (!s) { mostrar('st-entrar'); return; }
+    const r = await daConta('GET', '/api/conector/conexoes');
+    if (r.status === 404) { erro('Conector indisponível', 'A conexão com o Claude não está disponível no momento.'); return; }
+    if (r.status !== 200 || !r.d.ok) { erro('Não deu pra ver as conexões', r.d.detail || 'Tente de novo em instantes.', true); return; }
+    $('cx-conta').textContent = (s.user && s.user.email) || '';
+    const lista = $('cx-lista');
+    lista.textContent = '';
+    (r.d.conexoes || []).forEach((c) => {
+      const li = document.createElement('li');
+      li.className = 'rounded-xl border px-4 py-3 flex items-center justify-between gap-3';
+      const txt = document.createElement('div');
+      const nome = document.createElement('p');
+      nome.className = 'font-semibold text-gray-900';
+      nome.textContent = c.cliente || 'Claude';
+      const quando = document.createElement('p');
+      quando.className = 'text-xs text-gray-500';
+      quando.textContent = 'Conectado em ' + dia(c.criada_em) +
+        (c.ultimo_uso ? ' · último uso em ' + dia(c.ultimo_uso) : ' · ainda não usada');
+      txt.appendChild(nome);
+      txt.appendChild(quando);
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'shrink-0 rounded-lg border border-red-200 text-red-700 text-sm font-semibold px-3 py-2 hover:bg-red-50 transition';
+      b.textContent = 'Desligar';
+      b.addEventListener('click', () => desligar(c.id, b));
+      li.appendChild(txt);
+      li.appendChild(b);
+      lista.appendChild(li);
+    });
+    $('cx-vazio').hidden = (r.d.conexoes || []).length > 0;
+    mostrar('st-conexoes');
+  }
+
+  async function desligar(id, botao) {
+    botao.disabled = true;
+    $('cx-aviso').hidden = true;
+    const r = await daConta('POST', '/api/conector/desconectar', { id: id });
+    if (r.status === 200 && r.d.ok) { conexoes(); return; }
+    botao.disabled = false;
+    $('cx-aviso').textContent = r.d.detail || 'Não deu pra desligar agora. Tente de novo em instantes.';
+    $('cx-aviso').hidden = false;
+  }
+
+  // O pedido fica guardado nesta aba: a outra conta volta do login direto pra cá.
+  async function usarOutraConta() {
+    try { sessionStorage.removeItem('aiarq_fila_pre_sim'); } catch (_) {}   // como todo Sair: a fila de antes do "sim" não passa pra próxima conta
+    try { await sb.auth.signOut(); } catch (_) {}
+    location.href = 'login.html?redirect=conectar.html';
+  }
+
+  iniciar();
+</script>
+<script src="cookie-consent.js" defer></script>
+</body>
+</html>

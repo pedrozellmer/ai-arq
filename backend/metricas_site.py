@@ -302,6 +302,8 @@ PAGINAS_DA_AREA_LOGADA = frozenset({
     "/memorial.html", "/financeiro.html", "/visualizar-prancha.html",
     # chega pelo link do e-mail de avaliação e depois do cadastro — produto, não vitrine
     "/feedback.html", "/obrigado.html",
+    # 06/12: a tela do conector — quem chega nela veio do Claude e já tem conta
+    "/conectar.html",
 })
 PAGINAS_DE_ENTRADA = frozenset({
     "/login.html", "/cadastro.html", "/redefinir-senha.html", "/convite.html",

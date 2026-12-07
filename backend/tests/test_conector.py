@@ -827,7 +827,7 @@ def test_cheio_RECUSA_o_novo_e_nao_despeja_a_chave_que_vale(cli, monkeypatch):
     q, qs, _ = _codigo(cli, state="x")
     monkeypatch.setattr(cg, "TETO_POR_CONTA", 1)
     r = _troca(cli, qs)
-    assert r.status_code == 400 and r.json()["error"] == "invalid_grant" and "Minha Conta" in r.text
+    assert r.status_code == 400 and r.json()["error"] == "invalid_grant" and "conectar.html" in r.text
     assert len(cli.banco.linhas) == 1
     assert _mcp(cli, _init(), t["access_token"]).status_code == 200, "a chave que valia foi despejada"
 

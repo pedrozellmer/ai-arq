@@ -913,7 +913,7 @@ async def _trocar_codigo(f: dict, host: str):
         novo = await _no_banco(guarda.emitir, c["user_id"], c["client_id"], c["cliente_nome"],
                                _recurso(host), int(agora))
     except guarda.Cheio:
-        return ("invalid_grant", "esta conta já tem conexões demais — desligue uma na Minha Conta do AI.arq")
+        return ("invalid_grant", "esta conta já tem conexões demais — desligue uma em ai.arq.br/conectar.html")
     except guarda.Indisponivel:
         with _TRAVA:
             c["usado"] = False          # nada foi emitido: o mesmo código pode tentar de novo
