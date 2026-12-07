@@ -5142,7 +5142,7 @@
             });
             const data = await res.json();
             if (!res.ok) throw new Error(data.detail || 'Erro');
-            try { if (window.trackEvent) trackEvent('unidade_confirmada', { job_id: jobId, unidade: un, onde: 'painel' }); } catch (_) {}
+            try { if (window.trackEvent) trackEvent('unidade_confirmada', { job_id: jobId, unidade: un, origem: 'painel' }); } catch (_) {}
             msg.textContent = 'Pronto: a planilha nova está sendo feita. Vou abrir em 5s.';
             setTimeout(() => {
               if (data.new_job_id) window.location.href = `projeto.html?job_id=${encodeURIComponent(data.new_job_id)}`;
@@ -5155,7 +5155,7 @@
         };
       });
       card.classList.remove('hidden');
-      try { if (window.trackEvent) trackEvent('unidade_pergunta_vista', { job_id: jobId, onde: 'painel' }); } catch (_) {}
+      try { if (window.trackEvent) trackEvent('unidade_pergunta_vista', { job_id: jobId, origem: 'painel' }); } catch (_) {}
     } catch (_) { /* a pergunta nunca quebra a tela */ }
   }
 

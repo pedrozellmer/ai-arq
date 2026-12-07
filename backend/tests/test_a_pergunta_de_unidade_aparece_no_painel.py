@@ -108,8 +108,8 @@ def test_a_tela_reaproveitada_esconde_o_cartao_e_rearma_os_botoes(painel):
 
 def test_o_painel_diz_onde_a_pergunta_foi_vista(painel):
     f = _funcao(painel, "perguntarUnidadeNoPainel")
-    assert "trackEvent('unidade_pergunta_vista', { job_id: jobId, onde: 'painel' })" in f
-    assert "trackEvent('unidade_confirmada', { job_id: jobId, unidade: un, onde: 'painel' })" in f
+    assert "trackEvent('unidade_pergunta_vista', { job_id: jobId, origem: 'painel' })" in f
+    assert "trackEvent('unidade_confirmada', { job_id: jobId, unidade: un, origem: 'painel' })" in f
     # só conta como vista depois de aparecer
     assert f.index("card.classList.remove('hidden')") < f.index("'unidade_pergunta_vista'")
 
