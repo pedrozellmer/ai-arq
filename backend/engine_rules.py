@@ -10097,7 +10097,122 @@ def afirma_tabela_impressa(texto) -> bool:
     return False
 
 
-def selo_da_tabela_impressa(linhas, numeros_por_prancha=None):
+# ── 07/12/2026: CITAR a tabela não é LER a quantidade nela ──────────────────
+#: 🩸 O caso: PDF de uma casa térrea, 16 linhas de porta e janela com o selo
+#: "MEDIDO da tabela impressa" e a própria observação dizendo "Contagem
+#: visual … Confirmar com quadro de esquadrias". A prancha nem tinha quadro.
+#: O conector de `_RE_AFIRMA_TABELA` é OPCIONAL: a palavra solta basta, e
+#: número pequeno (1, 2, 3) sempre está no texto de um PDF.
+#: 📊 Medido nas linhas gravadas em 90 dias: 205 com este selo, em 17
+#: projetos. Refeitas com a régua de hoje e com esta, de graça (204 das 205
+#: voltam com a de hoje — é o controle): 129 dizem "contagem visual", 52 só
+#: citam a tabela como pendência, 9 dizem "quantidade estimada", 3 só têm
+#: "quadro" no nome da peça. As 11 que sobram são leitura, mas a prancha
+#: fica sem as três provas. NENHUMA das 204 mantém o selo.
+#: 🔑 Quatro jeitos de citar sem ler, cada um com o seu motivo no log:
+#:   contagem_visual     — a nota diz que os símbolos foram contados a olho
+#:   quantidade_estimada — a nota diz que a quantidade é estimada
+#:   tabela_a_conferir   — a tabela só aparece como pendência ("confirmar
+#:                         com", "ver legenda do projeto")
+#:   so_o_nome           — "quadro" é a peça (quadro de distribuição) ou a
+#:                         palavra só está no nome do item, sem conector
+#: 🪤 Só TIRA candidatas: quem não passa em `afirma_tabela_impressa` nunca
+#: chega aqui. A trava das três provas é refeita com o que sobrou.
+_RE_CONTADO_A_OLHO = _re.compile(
+    r"\bcontagem\s+visual\b|\bcontad[ao]s?\s+visualmente\b", _re.IGNORECASE)
+
+#: O substantivo vem ANTES: "quantidade estimada", "contagem visual estimada".
+#: 🪤 O aviso do motor "⚠ ESTIMADO — este número foi LIDO…" tem o adjetivo na
+#: frente e não casa — de propósito: aquela linha é justamente a que esta
+#: porta existe pra promover.
+_RE_QUANTIDADE_ESTIMADA = _re.compile(
+    r"\b(?:quantidade|contagem|total)\b[^.;|]{0,40}\bestimad[ao]s?\b",
+    _re.IGNORECASE)
+
+#: Verbo de pendência na MESMA frase, antes da tabela: a tabela é onde o
+#: cliente deve conferir, não de onde o número veio.
+_RE_TABELA_A_CONFERIR = _re.compile(
+    r"\b(?:confirmar|conferir|verificar|checar|validar|consultar|ver|vide|"
+    r"depende[mr]?)\b", _re.IGNORECASE)
+
+#: Onde a frase acaba. 🪤 Ponto só com espaço depois: "1.20x2.10" não parte.
+_RE_FIM_DE_FRASE = _re.compile(r"[.;|](?:\s|$)|\s[—–-]\s")
+
+#: "Quadro" que é PEÇA de elétrica, não tabela. Lista do que apareceu.
+#: 🪤 "quadro geral" sozinho é a peça; "quadro geral de esquadrias" é tabela.
+_RE_QUADRO_QUE_E_PECA = _re.compile(
+    r"\s+(?:de\s+|d[ae]\s+)?(?:distribui|el[ée]tric|luz|for[çc]a|medi[çc]|"
+    r"medidor|comando|disjuntor|energia|automa|prote[çc]|q[dglf]\w*\b|"
+    r"(?:geral|parcial|terminal)(?:\s+de\s+(?:luz|for[çc]a|distribui|energia|"
+    r"baixa|entrada)|(?!\s+d[eao]s?\s)))", _re.IGNORECASE)
+
+#: O conector de procedência colado na palavra. No NOME do item é ele que
+#: separa "conforme legenda de pontos elétricos" de "Quadro de distribuição".
+_RE_CONECTOR_DE_LEITURA = _re.compile(
+    r"\b(?:conforme|segundo|de\s+acordo\s+com|indicad[ao]s?\s+n[ao]s?|"
+    r"lid[ao]s?\s+n[ao]s?|constam?\s+n[ao]s?|extra[íi]d[ao]s?\s+d[ao]s?)"
+    r"(?:\s+[ao]s?)?\s*$", _re.IGNORECASE)
+
+#: A frase que a consolidação do motor escreve: "mesma família (quadro)".
+_RE_NOME_DA_FAMILIA = _re.compile(r"mesma\s+fam[íi]lia\s*\(\s*$", _re.IGNORECASE)
+
+
+def _como_cita_a_tabela(texto, exige_conector=False) -> str:
+    """"leitura", "pendencia", "nome" ou "" (não cita) — a melhor das citações.
+
+    Mesmas negações de `afirma_tabela_impressa`: o que lá não conta, aqui
+    também não. `exige_conector` é o modo do NOME do item.
+    """
+    t = str(texto or "")
+    achou = ""
+    for m in _RE_AFIRMA_TABELA.finditer(t):
+        if _RE_NEGA_TABELA.search(t[max(0, m.start() - 32):m.start()]):
+            continue
+        if _RE_NEGA_DEPOIS.search(t[m.end():m.end() + 32]):
+            continue
+        antes = t[:m.start(1)]
+        if (m.group(1).lower() == "quadro"
+                and _RE_QUADRO_QUE_E_PECA.match(t[m.end():m.end() + 40])):
+            achou = achou or "nome"
+            continue
+        if _RE_NOME_DA_FAMILIA.search(antes):
+            achou = achou or "nome"
+            continue
+        cortes = list(_RE_FIM_DE_FRASE.finditer(antes))
+        frase = antes[cortes[-1].end():] if cortes else antes
+        if _RE_TABELA_A_CONFERIR.search(frase):
+            achou = "pendencia"
+            continue
+        if exige_conector and not _RE_CONECTOR_DE_LEITURA.search(antes):
+            achou = achou or "nome"
+            continue
+        return "leitura"
+    return achou
+
+
+def motivo_de_nao_ser_leitura_de_tabela(texto, descricao="") -> str:
+    """"" quando a linha diz ter LIDO a quantidade numa tabela; senão o motivo.
+
+    Motivos: `contagem_visual`, `quantidade_estimada`, `tabela_a_conferir`,
+    `so_o_nome`. Só olha o texto — a prova do número é de quem chama.
+    """
+    obs = str(texto or "")
+    if _RE_CONTADO_A_OLHO.search(obs):
+        return "contagem_visual"
+    if _RE_QUANTIDADE_ESTIMADA.search(obs):
+        return "quantidade_estimada"
+    na_obs = _como_cita_a_tabela(obs)
+    if na_obs == "leitura":
+        return ""
+    no_nome = _como_cita_a_tabela(descricao, exige_conector=True)
+    if no_nome == "leitura":
+        return ""
+    if "pendencia" in (na_obs, no_nome):
+        return "tabela_a_conferir"
+    return "so_o_nome"
+
+
+def selo_da_tabela_impressa(linhas, numeros_por_prancha=None, so_leitura=False):
     """Promove CONTAGENS lidas de tabela cujo número está no texto do PDF.
 
     `linhas`: dicts com `arquivo`, `pagina`, `unidade`, `quantidade`,
@@ -10106,6 +10221,10 @@ def selo_da_tabela_impressa(linhas, numeros_por_prancha=None):
     `numeros_por_prancha`: {(arquivo, pagina): frozenset de centésimos}.
 
     Devolve [{indice, motivo}] — só as promovidas. Nunca rebaixa.
+
+    `so_leitura` (07/12/2026): deixa de fora a linha que CITA a tabela sem
+    ter lido a quantidade nela (`motivo_de_nao_ser_leitura_de_tabela`), e a
+    trava das três provas conta só as que ficaram.
     """
     nums = {(str(a or "").strip().lower(), p): v
             for (a, p), v in dict(numeros_por_prancha or {}).items()}
@@ -10135,6 +10254,9 @@ def selo_da_tabela_impressa(linhas, numeros_por_prancha=None):
             continue
         if _RE_ADOCAO.search(str(obs)):
             continue          # a IA disse que adotou: não é leitura
+        if so_leitura and motivo_de_nao_ser_leitura_de_tabela(
+                obs, l.get("descricao")):
+            continue          # cita a tabela, mas a quantidade não veio dela
         try:
             q = float(l.get("quantidade") or 0)
         except (TypeError, ValueError):

@@ -868,6 +868,9 @@ _STAGES_DIAGNOSTICO = frozenset({
     # 06/12: selo em linha que diz que o próprio valor é pequeno demais (o
     # alcance da chave)
     "motor:selo-valor-pequeno",
+    # 07/12: selo da tabela impressa em linha que só cita a tabela (o alcance
+    # da chave)
+    "motor:selo-da-tabela-sem-leitura",
     # 06/12: linha que a regra da soma rebaixa sem ter somado (o alcance da chave)
     "motor:soma-poupada",
     # 06/12: pranchas com a escala provada por cota que discordam entre si (o
@@ -9316,6 +9319,46 @@ def _tira_promocao_com_ressalva(job_id, promovidos):
     return [p for p in promovidos if not p.get("ressalva_da_peca")] if liga else promovidos
 
 
+def _so_selo_de_tabela_com_leitura(job_id, linhas, numeros, promovidos):
+    """Selo da tabela impressa em linha que só CITA a tabela ("contagem
+    visual", "confirmar com quadro de esquadrias", "Quadro de distribuição").
+    🔑 Com SELO_DA_TABELA_SO_COM_LEITURA=1 só leva o selo quem leu a
+    quantidade na tabela, e a trava das três provas conta só essas; com 0 a
+    promoção sai como sempre saiu e o log conta quantas sairiam.
+
+    🩸 07/12/2026: PDF de casa térrea, 16 portas e janelas com "MEDIDO da
+    tabela impressa" numa prancha sem quadro de esquadrias, e a nota de cada
+    linha dizendo "Contagem visual"."""
+    try:
+        from engine_rules import (
+            motivo_de_nao_ser_leitura_de_tabela as _motivo_sem_leitura,
+            selo_da_tabela_impressa as _chave_tabela_estrita)
+        estritos = _chave_tabela_estrita(linhas, numeros, so_leitura=True)
+        ficam = {p["indice"] for p in estritos}
+        saem = [p for p in promovidos if p["indice"] not in ficam]
+        if not saem:
+            return promovidos
+        liga = _chave_do_job(job_id, "SELO_DA_TABELA_SO_COM_LEITURA") == "1"
+        motivos = {}
+        for p in saem:
+            _l = linhas[p["indice"]]
+            _m = (_motivo_sem_leitura(_l.get("texto"), _l.get("descricao"))
+                  or "menos_de_3_na_prancha")
+            motivos[_m] = motivos.get(_m, 0) + 1
+        _log_error("motor:selo-da-tabela-sem-leitura",
+                   f"promovidas={len(promovidos)} sem_leitura={len(saem)} "
+                   f"tirou={int(liga)} | "
+                   + " ".join(f"{k}={v}" for k, v in sorted(motivos.items()))
+                   + " | " + " · ".join(
+                       str(linhas[p["indice"]].get("descricao") or "")[:40]
+                       for p in saem[:6]),
+                   job_id, severity="info")
+        return estritos if liga else promovidos
+    except Exception as _e:
+        _log_error("motor:selo-da-tabela-sem-leitura", f"FALHOU: {_e}", job_id)
+        return promovidos
+
+
 #: O começo do aviso que a trava do valor pequeno escreve na linha rebaixada.
 _AVISO_VALOR_PEQUENO = "⚠ O próprio levantamento achou este número pequeno demais"
 
@@ -11374,6 +11417,9 @@ _CHAVES_AVALIAVEIS = frozenset({
     "SELO_BLOCO_DESCARTADO_REBAIXA",
     # 06/12: linha que diz que o próprio valor é pequeno demais não leva selo
     "VALOR_PEQUENO_NAO_LEVA_SELO",
+    # 07/12: selo da tabela impressa só em quem leu a quantidade na tabela
+    # (não em "contagem visual … confirmar com quadro de esquadrias")
+    "SELO_DA_TABELA_SO_COM_LEITURA",
     # 06/12: "+" do nome do bloco, conferência rotulada e nomes do conversor
     # juntados pelo extrator não rebaixam a linha como soma
     "SOMA_POUPA_NOME_E_CONVERSOR",
@@ -23560,6 +23606,10 @@ bloco — só cite os que estão no inventário deste arquivo."""
                         "selo": getattr(_itt, "confidence", ""),
                         "origem": getattr(_itt, "origem", "")})
                 _prom_tab = _chave_tabela(_linhas_tab, _nums_tab)
+                # 🔑 07/12/2026 — SELO_DA_TABELA_SO_COM_LEITURA: em 0 só conta
+                # quantas linhas citam a tabela sem ter lido a quantidade nela.
+                _prom_tab = _so_selo_de_tabela_com_leitura(
+                    job_id, _linhas_tab, _nums_tab, _prom_tab)
                 for _pt in _prom_tab:
                     _alvo_t = all_items[_pt["indice"]]
                     _alvo_t.confidence = _selo_medido_com_prova(_pt["motivo"])
