@@ -68,6 +68,25 @@ def _quebra(draw, texto, fonte, max_larg):
     return linhas
 
 
+#: Onde o título começa e onde o selo do rodapé fica (o título não passa dele).
+Y_TITULO = 230
+Y_SELO = A - 130
+TAMANHOS_DO_TITULO = (72, 64, 58, 52, 46, 40)
+
+
+def titulo_que_cabe(draw, titulo):
+    """(tamanho, linhas, altura da linha) do maior título que cabe em até 4
+    linhas SEM descer até o selo do rodapé."""
+    max_larg = L - 220
+    teto = Y_SELO - 8
+    for tam in TAMANHOS_DO_TITULO:
+        linhas = _quebra(draw, titulo, _fonte("Montserrat-Bold.ttf", tam), max_larg)
+        alt_linha = int(tam * 1.22)
+        if len(linhas) <= 4 and Y_TITULO + (len(linhas) - 1) * alt_linha + tam <= teto:
+            break
+    return tam, linhas, alt_linha
+
+
 def gerar_card(titulo, destino, selo="ai.arq.br/blog"):
     img = _gradiente()
     d = ImageDraw.Draw(img)
@@ -87,22 +106,19 @@ def gerar_card(titulo, destino, selo="ai.arq.br/blog"):
     d.rounded_rectangle((110 + lg + 18, 118, 110 + lg + 30, 152),
                         radius=6, fill=CYAN)
 
-    # título — reduz a fonte até caber em no máximo 4 linhas
-    max_larg = L - 220
-    for tam in (72, 64, 58, 52, 46):
-        f_tit = _fonte("Montserrat-Bold.ttf", tam)
-        linhas = _quebra(d, titulo, f_tit, max_larg)
-        if len(linhas) <= 4:
-            break
-    alt_linha = int(tam * 1.22)
-    y = 230
+    # título — reduz a fonte até caber em no máximo 4 linhas E acima do selo
+    # do rodapé. 🩸 07/12/2026: a régua só contava linhas; título de 4 linhas
+    # a 72 px descia até 580 e passava por cima do selo, que fica em 500.
+    y = Y_TITULO
+    tam, linhas, alt_linha = titulo_que_cabe(d, titulo)
+    f_tit = _fonte("Montserrat-Bold.ttf", tam)
     for ln in linhas[:4]:
         d.text((110, y), ln, font=f_tit, fill=BRANCO)
         y += alt_linha
 
     # selo do rodapé
     f_selo = _fonte("Montserrat-Medium.ttf", 30)
-    d.text((110, A - 130), selo, font=f_selo, fill=(165, 180, 252))
+    d.text((110, Y_SELO), selo, font=f_selo, fill=(165, 180, 252))
 
     os.makedirs(SAIDA, exist_ok=True)
     img.convert("RGB").save(destino, "PNG", optimize=True)
