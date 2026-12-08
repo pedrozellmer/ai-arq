@@ -294,8 +294,9 @@ def test_CONTROLE_com_desenho_de_tipo_no_mapa_a_regua_nem_e_consultada(tmp_path,
     chamadas = []
     orig_mapa, orig_regua = dx.mapa_de_folhas, dx.vista_pelo_prefixo_dos_layers
 
-    def mapa(doc):
-        m = orig_mapa(doc)
+    def mapa(doc, *a, **k):
+        # repassa o que o extrator mandar: a assinatura cresceu em 08/12
+        m = orig_mapa(doc, *a, **k)
         m["folhas"] = [{"folha": "F1", "titulo": "DESENHO 1", "tipo": tipo, "andares": 1,
                         "caixa": (-10.0, -10.0, 300.0, 100.0), "como": ""}]
         return m
