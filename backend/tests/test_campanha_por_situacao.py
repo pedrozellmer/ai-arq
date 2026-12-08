@@ -267,8 +267,7 @@ def test_leitura_que_falha_nao_manda_pra_ninguem(monkeypatch, quebra):
 def test_o_envio_etiqueta_registra_e_solta_a_trava(monkeypatch):
     saidas, registros, logs = [], [], []
 
-    def _envia(to_email, subject, html_body, text_body="", log_kind="email", job_id="",
-               nome_remetente=""):
+    def _envia(to_email, subject, html_body, text_body="", log_kind="email", job_id="", **k):
         saidas.append((to_email, log_kind, job_id, subject))
         return to_email != "falha@exemplo.com"
     monkeypatch.setattr(main, "_send_email_smtp", _envia)
