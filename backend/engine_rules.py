@@ -10880,6 +10880,31 @@ def vista_e_corte(titulo):
         _minusculo_sem_acento(_RE_SUBLINHADO_AUTOCAD.sub("", titulo or ""))))
 
 
+# 🩸 08/12/2026 — uma folha de PDF só com cortes e fachadas de uma casa teve os
+# retângulos dos cortes lidos como 15 cômodos (83 m²), e a medida foi pro piso,
+# pro contrapiso e pra laje. A medição vetorial do PDF não sabe o que a folha
+# desenha, e nenhum registro dizia: o arquivo é apagado depois do job e não dava
+# pra contar no banco quantas folhas medidas são assim.
+# 🔑 SÓ CONTA os títulos que o texto da página traz (log
+# `pdfvec:desenhos-da-pagina`). Não decide nada.
+def desenhos_ditos_no_texto(texto) -> dict:
+    """{'planta', 'vista', 'corte', 'fora'}: quantas LINHAS do texto de uma
+    página são título de desenho, por tipo (`tipo_do_desenho`); `corte` é a
+    parte das vistas que é corte. Linha longa (frase de nota) não é título, e
+    a linha tem de COMEÇAR pelo que o desenho é (`parece_titulo_de_desenho`)."""
+    out = {"planta": 0, "vista": 0, "corte": 0, "fora": 0}
+    for linha in str(texto or "").splitlines():
+        linha = linha.strip()
+        if not linha or len(linha) > 60 or not parece_titulo_de_desenho(linha):
+            continue
+        t = tipo_do_desenho(linha)
+        if t in out:
+            out[t] += 1
+            if t == "vista" and vista_e_corte(linha):
+                out["corte"] += 1
+    return out
+
+
 #: 04/12: perspectiva é vista, mas NÃO em verdadeira grandeza — a área desenhada
 #: nela não é a área da peça. Ver `vista_e_perspectiva`.
 _RE_DESENHO_PERSPECTIVA = _re.compile(r"\bperspectiv")

@@ -47,6 +47,7 @@ import escritorio as _escritorio  # piloto DTZ (23/09/2026): convite do escritó
 import escritorio_drive as _escritorio_drive  # 24/09: a pasta do projeto no Google Drive (tudo pelo servidor)
 from engine_rules import (
     salvage_truncated_json as _salvage_truncated_json,
+    desenhos_ditos_no_texto as _desenhos_ditos_no_texto,
     resgata_pulando_o_item_quebrado as _resgata_pulando_o_item_quebrado,
     normalize_items_payload as _normalize_items_payload,
     should_force_steel_kg as _should_force_steel_kg,
@@ -807,6 +808,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:leitura-por-folha",
     # 06/12: a planta desenhada em duas vistas do Revit (o alcance da chave)
     "motor:copia-entre-vistas",
+    # 08/12: as vistas do export do Revit e as peças que cada uma deixou na conta
+    "motor:vistas-do-revit",
     # 06/12: o código de 2 caracteres ("J1", "P1") que a seção de textos corta
     "motor:codigo-curto",
     # 06/12: código de peça × linha de quadro/legenda, casado pela posição (o alcance)
@@ -918,6 +921,9 @@ _STAGES_DIAGNOSTICO = frozenset({
     # 12/10: SOMBRA — a escala em uso da página de PDF ao lado do grupo mais
     # forte das cotas dela (ver `_linha_das_cotas_x_escala`). Não decide nada.
     "pdfvec:cotas-x-escala",
+    # 08/12: SOMBRA — os desenhos que o texto da página MEDIDA diz ter (planta,
+    # corte, fachada, detalhe). Não decide nada.
+    "pdfvec:desenhos-da-pagina",
     "dwg:aec-detectado-no-upload",
     "admin:filhote", "admin:filhote-inicio", "admin:filhote-email",
     "admin:desarquivar-fixture", "admin:reparo-aviso-falso",
@@ -1438,6 +1444,13 @@ def _leitura_por_folha_resumo(extraction) -> str:
     _nd = "|".join(str(x.get("nao_e_detalhe"))[:60] for x in ds if x.get("nao_e_detalhe"))[:200]
     if _nd:
         peso += f" nao_e_detalhe=[{_nd}]"
+    # 08/12: o título de cada desenho que ficou SEM tipo ("—" = a folha não dá
+    # título a ele). Corte, fachada e vista 3D que ficam na conta moram aqui, e
+    # o log só dizia quantos eram.
+    _tit_neutro = "|".join(((x.get("titulo") or "").strip() or "—")[:30]
+                           for x in ds if not x.get("tipo"))[:240]
+    if _tit_neutro:
+        peso += f" neutro_titulos=[{_tit_neutro}]"
     if not f.get("aplicada"):
         return (f"aplicada=nao motivo='{f.get('motivo', '')}' desenhos={len(ds)} "
                 f"gerais={f.get('janelas_gerais', 0)} sem_janela={f.get('sem_janela', 0)}"
@@ -15558,6 +15571,27 @@ def _dedupe_revisoes(file_paths: list) -> tuple:
 _PREVIEW_MOVE_MAX_MB = float(os.getenv("PREVIEW_MOVE_MAX_MB", "50"))
 
 
+def _linha_dos_desenhos_da_pagina(prancha, desenhos, medida) -> str:
+    """A linha do log `pdfvec:desenhos-da-pagina`, ou "" quando a página não
+    teve medição vetorial injetada ou o texto dela não foi lido (retomada).
+
+    🔬 08/12/2026 — SOMBRA. Uma folha só de cortes e fachadas teve os cortes
+    lidos como cômodos e a medida foi pro piso. Aqui ficam, lado a lado, o que
+    a medição achou e os títulos que o texto da página traz
+    (`engine_rules.desenhos_ditos_no_texto`). `planta=0` com `vista>0` e
+    ambientes medidos é a folha do caso. Não decide nada."""
+    if not isinstance(desenhos, dict) or not desenhos or not isinstance(medida, dict):
+        return ""
+    if not (medida.get("n_rooms") or medida.get("walls_m")):
+        return ""
+    return ("%s: planta=%d vista=%d corte=%d fora=%d | provada=%d ambientes=%s m2=%s "
+            "paredes_m=%s" % (
+                prancha, int(desenhos.get("planta") or 0), int(desenhos.get("vista") or 0),
+                int(desenhos.get("corte") or 0), int(desenhos.get("fora") or 0),
+                int(bool(medida.get("escala_validada"))), medida.get("n_rooms") or 0,
+                medida.get("rooms_m2") or 0, medida.get("walls_m") or 0))
+
+
 def _linha_das_cotas_x_escala(prancha, vm) -> str:
     """A linha do log `pdfvec:cotas-x-escala` de uma página de PDF medida, ou
     "" quando não há o que registrar.
@@ -18116,6 +18150,26 @@ def process_job(job_id: str, file_paths: list[str], work_dir: str,
                                     job_id, severity="info")
                         except Exception as _eev:
                             print(f"[copia-entre-vistas] log falhou (nao-fatal): {_eev}")
+                        # 08/12: as vistas do export do Revit e o que cada uma
+                        # deixou na conta (a vista 3D sem título). Try próprio.
+                        try:
+                            _vr = dict((extraction.metadata or {}).get("vistas_do_revit") or {})
+                            if _vr:
+                                _log_error(
+                                    "motor:vistas-do-revit",
+                                    "arq=%s vistas=%s pecas=%s plantas=%s cortes=%s "
+                                    "irmas=[%s] fora=[%s] sem_tipo=[%s]" % (
+                                        os.path.basename(dxf_path), _vr.get("vistas"),
+                                        _vr.get("pecas"), _vr.get("plantas"), _vr.get("cortes"),
+                                        "; ".join("%s:%s/%s" % (str(k)[:30], v[0], v[1])
+                                                  for k, v in list((_vr.get("irmas") or {}).items())[:6]),
+                                        "; ".join("%s:%s/%s" % (str(k)[:30], v[0], v[1])
+                                                  for k, v in list((_vr.get("fora") or {}).items())[:6]),
+                                        "; ".join("%s:%s" % (str(k)[:30], v)
+                                                  for k, v in list((_vr.get("sem_tipo") or {}).items())[:6])),
+                                    job_id, severity="info")
+                        except Exception as _evr:
+                            print(f"[vistas-do-revit] log falhou (nao-fatal): {_evr}")
                         # 06/12: o código de 2 caracteres ("J1", "P1") que a seção
                         # TEXTOS do prompt corta — o alcance da chave
                         # CODIGO_CURTO_NOS_TEXTOS. Try próprio.
@@ -19994,6 +20048,8 @@ bloco — só cite os que estão no inventário deste arquivo."""
                     jobs.update_field(job_id, current_step=f"Prancha {i+1} de {total} {_u_total}{_sufixo_total}: {filename} (tipo não identificado — extração genérica)")
 
             _stem = f"{os.path.splitext(os.path.basename(pdf_path))[0]}_p{page_index}"
+            # 08/12: os títulos de desenho do texto desta página (vazio = não lido)
+            _desenhos_da_pagina = {}
             _ck_key = _sanitize_filename_for_storage(_stem)
             if _ck_key in _ckpt_cache:
                 # CHECKPOINT: prancha já analisada antes do restart — reusa o
@@ -20109,6 +20165,12 @@ bloco — só cite os que estão no inventário deste arquivo."""
                     _log_error("motor:area-regra-vazia",
                                f"arq={filename} p{page_index + 1} FALHOU: {_eqp}",
                                job_id, severity="warning")
+                # 08/12: os desenhos que o texto diz ter — pro registro
+                # `pdfvec:desenhos-da-pagina`, mais abaixo. Só conta títulos.
+                try:
+                    _desenhos_da_pagina = _desenhos_ditos_no_texto(_texto_inteiro)
+                except Exception:
+                    _desenhos_da_pagina = {}
                 del _texto_inteiro
 
                 # 2. Renderizar crops (1 página de cada vez; stem único por página)
@@ -20533,6 +20595,18 @@ bloco — só cite os que estão no inventário deste arquivo."""
                                f"{_stem}: FALHOU {type(_ve).__name__}{_foto_txt}: {_ve}"[:400],
                                job_id,
                                severity="warning" if _eh_tempo else "error")
+
+                # 🔬 08/12/2026 — SOMBRA: o que a página MEDIDA diz desenhar (ver
+                # `_linha_dos_desenhos_da_pagina`). Try PRÓPRIO, fora do bloco da
+                # medição: uma falha aqui não pode custar a medição da prancha.
+                try:
+                    _ln_dp = _linha_dos_desenhos_da_pagina(
+                        _stem, _desenhos_da_pagina, _pdfvec_por_prancha.get(_stem))
+                    if _ln_dp:
+                        _log_error("pdfvec:desenhos-da-pagina", _ln_dp, job_id,
+                                   severity="info")
+                except Exception:
+                    pass
 
                 # 3. Analisar com IA
                 jobs.update_field(job_id, current_step=f"Prancha {i+1} de {total} {_u_total}{_sufixo_total}: Nossa IA está analisando {_disp}...")

@@ -301,6 +301,8 @@ class DXFExtraction:
     _METADADOS_FORA_DO_PROMPT = frozenset({"copias_sombra", "planta_repetida", "dinamicos_contados",
                                            # 06/12: registro do log `motor:copia-entre-vistas`
                                            "copias_entre_vistas",
+                                           # 08/12: registro do log `motor:vistas-do-revit`
+                                           "vistas_do_revit",
                                            # 06/12: a chave CODIGO_CURTO_NOS_TEXTOS, lida no
                                            # extract_dxf (o prompt é refeito no servidor)
                                            "codigos_curtos_no_prompt",
@@ -9823,6 +9825,62 @@ def copias_com_as_vistas_do_revit(blocks, unit_factor, liga: bool) -> tuple:
     return cop_v, reg
 
 
+# 🩸 08/12/2026 — hidráulica de uma casa exportada do Revit: a folha traz as duas
+# plantas do térreo e, ao lado, a cozinha e um banheiro desenhados de novo, cada
+# um em detalhe em planta ("DET. COZINHA") e em detalhe 3D (a vista "COZINHA").
+# A leitura por folha tirou os dois "DET." pelo título; as duas vistas 3D não
+# têm título na folha, ficaram sem tipo e as peças delas entraram na contagem,
+# com selo (joelho de esgoto 48 contra 38 na planta; registro 6 contra 4).
+# O nome da vista está no nome do bloco ("FAMÍLIA - TIPO-<número>-<VISTA>").
+# 🔑 SÓ MEDE (log `motor:vistas-do-revit`): por vista, as peças que FICARAM na
+# conta e quantas delas são de família que também está numa vista do resto.
+# `irmas` = vista sem tipo cujo nome é o de uma vista de detalhe sem o "DET".
+# Chamar DEPOIS da leitura por folha: o que ela tirou já não está em `count`.
+_RE_PREFIXO_DE_DETALHE = re.compile(r"^(?:det|detalhe|detalhamento|ampliacao)\b[\s.\-:]*")
+
+
+def vistas_do_revit(blocks) -> dict:
+    """{} quando os nomes de bloco dizem menos de 2 vistas; senão
+    {vistas, pecas, plantas, cortes, irmas, fora, sem_tipo}, com
+    irmas/fora = {vista: [peças na conta, peças de família que o resto tem]} e
+    sem_tipo = {vista: peças}. `fora` = vista que o nome diz ser detalhe,
+    esquema ou 3D e que ainda tem peça na conta."""
+    from engine_rules import tipo_do_desenho
+    por_vista = {}
+    for b in blocks or []:
+        n = int(getattr(b, "count", 0) or 0)
+        base, vista, de_corte = _peca_do_revit(familia_do_bloco(getattr(b, "name", "")))
+        if not base:
+            continue
+        vista = re.sub(r"[\s_]+", " ", vista).strip()
+        reg = por_vista.setdefault(vista, {"corte": de_corte, "bases": {}})
+        if n > 0:
+            reg["bases"][base] = reg["bases"].get(base, 0) + n
+    if len(por_vista) < 2:
+        return {}
+    tipo = {v: ("vista" if r["corte"] else tipo_do_desenho(v)) for v, r in por_vista.items()}
+    sem_det = {_RE_PREFIXO_DE_DETALHE.sub("", v).strip() for v, t in tipo.items() if t == "fora"}
+    irmas = {v for v, t in tipo.items() if not t and v in sem_det}
+    resto = set()
+    for v, r in por_vista.items():
+        if tipo[v] not in ("fora", "vista") and v not in irmas:
+            resto.update(r["bases"])
+
+    def _par(v):
+        bs = por_vista[v]["bases"]
+        return [sum(bs.values()), sum(n for b, n in bs.items() if b in resto)]
+
+    out = {"vistas": len(por_vista),
+           "pecas": sum(sum(r["bases"].values()) for r in por_vista.values()),
+           "plantas": sum(1 for t in tipo.values() if t == "planta"),
+           "cortes": sum(1 for t in tipo.values() if t == "vista"),
+           "irmas": {v: _par(v) for v in sorted(irmas)},
+           "fora": {v: _par(v) for v in sorted(tipo) if tipo[v] == "fora" and por_vista[v]["bases"]},
+           "sem_tipo": {v: sum(por_vista[v]["bases"].values())
+                        for v in sorted(tipo) if not tipo[v] and v not in irmas}}
+    return out
+
+
 def copias_em_sombra(blocks, unit_factor, familia=None) -> dict:
     """A mesma planta desenhada 2 ou 3 vezes no modelo — SÓ MEDE, nada muda.
 
@@ -13286,6 +13344,15 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
                 metadata["vistas_da_mesma_base"] = _vis
         except Exception as _evb:
             logger.warning("[vistas-da-mesma-base] falhou (não-fatal): %s", _evb)
+
+    # 08/12: as vistas que os nomes de bloco do Revit dizem, e o que cada uma
+    # deixou na conta — SÓ registro (ver `vistas_do_revit`), fora do prompt
+    try:
+        _vdr = vistas_do_revit(blocks)
+        if _vdr:
+            metadata["vistas_do_revit"] = _vdr
+    except Exception as _evr:
+        logger.warning("[vistas-do-revit] falhou (não-fatal): %s", _evr)
 
     # 📏 28/09 (estudo, D1): a planta repetida no modelo — SÓ registro, sobre
     # o que a leitura por folha deixou (é o que vai pro cliente)
