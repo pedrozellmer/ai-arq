@@ -1451,6 +1451,14 @@ def _leitura_por_folha_resumo(extraction) -> str:
                            for x in ds if not x.get("tipo"))[:240]
     if _tit_neutro:
         peso += f" neutro_titulos=[{_tit_neutro}]"
+    # 08/12: a janela cujos "títulos" são chamadas de detalhe repetidas sobre a
+    # planta. Na frente vai o tipo que a janela TEVE: "fora:liga=0 …" é a planta
+    # que saiu da conta (o alcance da chave); "planta:liga=0 …" é a que o título
+    # do papel já salvou; "-" é sem tipo.
+    _cham = "|".join("%s:%s" % (x.get("tipo") or "-", str(x.get("chamada"))[:100])
+                     for x in ds if x.get("chamada"))[:240]
+    if _cham:
+        peso += f" chamada_de_detalhe=[{_cham}]"
     if not f.get("aplicada"):
         return (f"aplicada=nao motivo='{f.get('motivo', '')}' desenhos={len(ds)} "
                 f"gerais={f.get('janelas_gerais', 0)} sem_janela={f.get('sem_janela', 0)}"
@@ -11370,6 +11378,9 @@ _CHAVES_AVALIAVEIS = frozenset({
     # 06/12: a sombra das cópias casa a mesma peça entre duas vistas do Revit
     # (o nome do bloco traz o número e a vista)
     "COPIA_ENTRE_VISTAS_DO_REVIT",
+    # 08/12: a chamada de detalhe repetida sobre a planta ("DET. 01") não é o
+    # título da janela — a planta não sai da conta como detalhe
+    "CHAMADA_DE_DETALHE_NAO_E_TITULO",
     # 06/12: o código de 2 caracteres (letra + dígito) entra nos TEXTOS do prompt
     "CODIGO_CURTO_NOS_TEXTOS",
     # 06/12: o censo de códigos × quadro/legenda vira seção do prompt

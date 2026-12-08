@@ -7593,6 +7593,41 @@ _RE_NOME_DE_AMBIENTE = re.compile(
     r"corredor|hall|dep[oó]sito|lavanderia|garagem|estar|jantar|despensa|gourmet)"
     r"(?![a-zà-ú])|[aá]rea\s+(?:de\s+)?serv|a\.\s*serv|i\.\s*s\.)", re.IGNORECASE)
 _AMBIENTES_QUE_FAZEM_PLANTA = 3
+# 🩸 08/12/2026 — a CHAMADA de detalhe escrita sobre a planta ("DET. 01", a
+# etiqueta que aponta pra folha de detalhes) virou o TÍTULO da janela. Num
+# projeto de elétrica de um prédio, a planta de cada pavimento traz as chamadas
+# repetidas dezenas de vezes (uma por cômodo-tipo) e todo texto do arquivo tem a
+# MESMA altura: as chamadas eram os únicos "títulos com tipo", a janela virou
+# 'fora' e a planta inteira saiu da conta (de 3.051 blocos sobraram 73 — os
+# pontos elétricos, os interruptores e as luminárias foram junto).
+# 🪤 As duas travas vizinhas não seguram: a de cima só conhece marca de CORTE
+# ou vista, e a do fim de `aplicar_leitura_por_folha` exige a medição do
+# arquivo indo a ZERO (aqui sobrava o que está fora das pranchas).
+# 🔑 Título se escreve UMA vez; chamada se repete. Só vale quando TODOS os
+# candidatos a título da janela são marca curta de detalhe ("DET. 01",
+# "DETALHE 4", "DET. A") e a MESMA marca aparece `_CHAMADAS_QUE_FAZEM_PLANTA`
+# vezes ou mais. A folha de detalhes de verdade ("DET. 01", "DET. 02",
+# "DET. 03", uma vez cada) não muda, nem a janela de título descritivo
+# ("DETALHE DA BANCADA"), nem a que mistura os dois.
+# 🛑 NASCE DESLIGADA: CHAMADA_DE_DETALHE_NAO_E_TITULO=1 liga. Com 0 só anota
+# (`chamada_de_detalhe` no desenho → log `motor:leitura-por-folha`).
+_RE_CHAMADA_DE_DETALHE = re.compile(
+    r"^\s*det(?:alhe)?\s*[.:\-]?\s*(?:n[ºo°]\.?\s*)?(?:\d{1,3}[a-z]?|(?<=[\s.:\-])[a-z])\s*$",
+    re.IGNORECASE)
+_CHAMADAS_QUE_FAZEM_PLANTA = 3
+
+
+def chamadas_de_detalhe(titulos) -> str:
+    """"" quando os candidatos a título de uma janela NÃO são chamadas de
+    detalhe repetidas; senão o resumo delas, da mais repetida pra menos:
+    "DET. 01×146 | DET. 04×86" (até 6). Recebe a lista COM as repetições."""
+    tits = [" ".join(str(t or "").split()).upper() for t in titulos or []]
+    if not tits or not all(_RE_CHAMADA_DE_DETALHE.match(t) for t in tits):
+        return ""
+    cont = Counter(tits)
+    if max(cont.values()) < _CHAMADAS_QUE_FAZEM_PLANTA:
+        return ""
+    return " | ".join("%s×%d" % (t, n) for t, n in cont.most_common(6))
 #: 12/10: tantos nomes de ambiente dentro das janelas 'fora' de um arquivo que
 #: sairia ZERADO = é a obra, não o detalhe — ver o fim de `aplicar_leitura_por_folha`
 _AMBIENTES_QUE_NAO_SAO_DETALHE = 10
@@ -7884,11 +7919,15 @@ def rotulo_em_vista_fora(texts, polygon_areas, hatches) -> dict:
         return {"pares": 0, "m2": 0.0}
 
 
-def mapa_de_folhas(doc) -> dict:
+def mapa_de_folhas(doc, chamada_nao_e_titulo: bool = False) -> dict:
     """Os desenhos do modelspace, pelas folhas: [{folha, titulo, tipo, andares, caixa}].
 
     tipo 'fora' = não entra na soma (esquema, detalhe, corte…); 'planta' = entra,
     multiplicada por `andares`; '' = não sei, fica como está. Nunca levanta.
+    `chamada_nao_e_titulo` (08/12, chave CHAMADA_DE_DETALHE_NAO_E_TITULO): a
+    janela cujos títulos são só chamadas de detalhe repetidas fica como a que
+    não tem título no modelo (o papel ainda pode dizer o que é; sem ele, sem
+    tipo); desligada, só anota `chamada_de_detalhe` no desenho.
     """
     from engine_rules import andares_do_titulo, parece_titulo_de_desenho, tipo_do_desenho
     out = {"folhas": [], "gerais": 0, "sem_janela": 0}
@@ -7998,6 +8037,21 @@ def mapa_de_folhas(doc) -> dict:
                         tits = []
                         # e o papel também não: é a planta, não se sabe qual
                         j["sem_titulo_de_proposito"] = True
+                # 🩸 08/12: a CHAMADA de detalhe repetida sobre a planta também
+                # não é o título dela (ver `chamadas_de_detalhe`). Anota
+                # sempre; só tira o título com a chave ligada.
+                # 🪤 Tira e SÓ: a janela fica como a que não tem título no
+                # modelo, e o papel ainda diz o que ela é (abaixo). Não leva
+                # `sem_titulo_de_proposito` como a marca de corte: com a
+                # chave em 0 o papel JÁ vence a chamada na folha que tem
+                # convenção; calar o papel faria a chave ligada perder a
+                # "planta" e os andares que hoje essa janela tem.
+                _cham = chamadas_de_detalhe(tits)
+                if _cham:
+                    j["chamada_de_detalhe"] = "liga=%d %s" % (int(bool(chamada_nao_e_titulo)), _cham)
+                    if chamada_nao_e_titulo:
+                        tits = []
+                        j["chamada_aplicada"] = True
             _lado = conv.get(j["folha"]) or ""
             if tits and _lado and not j.get("sem_titulo_de_proposito"):
                 # 🩸 H54, o erro inverso: o papel do lado da convenção da folha
@@ -8039,7 +8093,11 @@ def mapa_de_folhas(doc) -> dict:
                 j["andares"], j["como"] = 1, "conflito folha×titulo"
         # 25/09: nenhuma janela disse o que mostra (ex.: UMA janela com a folha
         # A1 inteira desenhada no modelo) → procura os desenhos pelo título.
-        if uteis and not any(j.get("tipo") for j in uteis):
+        # 🪤 08/12: com a chamada de detalhe tirada do título, a busca pelo
+        # título no modelo acharia as MESMAS chamadas (são a letra grande) e
+        # recortaria a planta em volta de cada uma. Aí não se procura.
+        if (uteis and not any(j.get("tipo") for j in uteis)
+                and not any(j.get("chamada_aplicada") for j in uteis)):
             _mod = _desenhos_no_modelo(msp, uteis[0]["caixa"] if len(uteis) == 1 else None)
             if _mod:
                 uteis = _mod
@@ -13179,7 +13237,10 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
     _mapa_amb = {}
     if os.environ.get("LEITURA_POR_FOLHA", "1") != "0":
         try:
-            _mapa = mapa_de_folhas(doc)
+            # 08/12: a chamada de detalhe repetida sobre a planta não é o
+            # título dela. Chave CHAMADA_DE_DETALHE_NAO_E_TITULO, nasce em 0.
+            _mapa = mapa_de_folhas(
+                doc, os.environ.get("CHAMADA_DE_DETALHE_NAO_E_TITULO", "0") == "1")
             # 13/10: o arquivo que é só VISTA, dito pelo prefixo dos layers do
             # ArchiCAD (ver `vista_pelo_prefixo_dos_layers`). Só quando nenhum
             # desenho do mapa tem tipo: título ou janela que diga o que o desenho
@@ -13254,7 +13315,10 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
                 dict({"folha": f["folha"][:40], "titulo": f.get("titulo", "")[:90],
                       "tipo": f.get("tipo", ""), "andares": f.get("andares", 1),
                       "como": f.get("como", "")},
-                     **({"nao_e_detalhe": f["nao_e_detalhe"]} if f.get("nao_e_detalhe") else {}))
+                     **dict(({"nao_e_detalhe": f["nao_e_detalhe"]} if f.get("nao_e_detalhe") else {}),
+                            # 08/12: as chamadas de detalhe que eram (ou seriam) o título
+                            **({"chamada": f["chamada_de_detalhe"][:120]}
+                               if f.get("chamada_de_detalhe") else {})))
                 for f in _mapa.get("folhas", [])]
             _folhas["janelas_gerais"] = _mapa.get("gerais", 0)
             # 25/09: "modelo" = desenhos achados pelo título dentro do modelspace
