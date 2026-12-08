@@ -499,6 +499,148 @@ def falha_tamanho():
     img.save(f"{OUT}/falha-tamanho.png", optimize=True)
 
 
+# ── CAMPANHA POR SITUAÇÃO DA CONTA (dez/2026): uma arte por e-mail ──
+MKT_CINZA_MEDIO = (148, 163, 184)
+MKT_CINZA_BORDA = (203, 213, 225)
+MKT_VERDE_BG = (220, 252, 231)
+MKT_LARANJA_BG = (254, 243, 199)
+MKT_LARANJA_TX = (180, 83, 9)
+MKT_LILAS_BG = (238, 242, 255)
+
+
+def _mkt_base(c0=INDIGO, c1=CYAN):
+    W, H = 1200, 360
+    img = Image.new("RGB", (W, H), FUNDO_CLARO)
+    d = ImageDraw.Draw(img)
+    rr(d, (24, 24, W - 24, H - 24), 20, fill=BRANCO, outline=CINZA_CLARO, width=2)
+    gradiente_h(d, 24, 24, W - 24, 30, c0, c1)
+    return img, d
+
+
+def mkt_exemplo():
+    """A: os três estados de uma linha da planilha."""
+    img, d = _mkt_base()
+    linhas = [("Piso porcelanato 60×60", "86,2 m²", "medido", MKT_VERDE_BG, VERDE, "check"),
+              ("Pintura látex 2 demãos", "213 m²", "estimado, com a conta", MKT_LARANJA_BG, MKT_LARANJA_TX, "warn"),
+              ("Rodapé de madeira", "", "em branco", (241, 245, 249), CINZA_TXT, "traco")]
+    y = 78
+    for nome, qtd, selo, bg, tx, ic in linhas:
+        rr(d, (60, y, 730, y + 62), 12, fill=FUNDO_CLARO, outline=CINZA_CLARO, width=2)
+        d.text((80, y + 19), nome, font=F("Medium", 20), fill=SLATE)
+        if qtd:
+            d.text((348, y + 19), qtd, font=F("Bold", 20), fill=SLATE)
+        else:
+            d.line((348, y + 32, 408, y + 32), fill=MKT_CINZA_MEDIO, width=4)
+        rr(d, (462, y + 12, 716, y + 50), 19, fill=bg)
+        if ic == "check":
+            check(d, 480, y + 22, cor=tx, t=4, s_=11)
+        elif ic == "warn":
+            warn(d, 476, y + 19, r=11)
+        else:
+            d.line((480, y + 31, 498, y + 31), fill=tx, width=4)
+        fonte = F("Bold", 16 if len(selo) > 12 else 18)
+        d.text((512, y + (21 if len(selo) > 12 else 19)), selo, font=fonte, fill=tx)
+        y += 76
+    d.text((772, 108), "Um quantitativo", font=F("Bold", 30), fill=SLATE)
+    d.text((772, 148), "aberto, linha por linha", font=F("Bold", 30), fill=INDIGO)
+    d.text((772, 208), "Cada número diz", font=F("Regular", 24), fill=CINZA_TXT)
+    d.text((772, 240), "de onde saiu.", font=F("Regular", 24), fill=CINZA_TXT)
+    img.save(f"{OUT}/mkt-exemplo.png", optimize=True)
+
+
+def mkt_mudou():
+    """B1: quatro mudanças, um quadro para cada."""
+    img, d = _mkt_base()
+    quadros = [("Unidade do", "desenho", "un"), ("Avisos", "no topo", "av"),
+               ("Revisão", "no celular", "cel"), ("Esquadria", "repetida", "esq")]
+    x = 70
+    for l1, l2, ic in quadros:
+        rr(d, (x, 70, x + 245, 290), 16, fill=MKT_LILAS_BG, outline=INDIGO, width=2)
+        cx = x + 122
+        if ic == "un":
+            for i, t in enumerate(("mm", "cm", "m")):
+                bx = x + 28 + i * 66
+                rr(d, (bx, 100, bx + 58, 146), 10, fill=BRANCO if i else INDIGO, outline=INDIGO, width=2)
+                f = F("Bold", 20)
+                d.text((bx + 29 - d.textlength(t, font=f) / 2, 111), t, font=f, fill=INDIGO if i else BRANCO)
+        elif ic == "av":
+            rr(d, (x + 40, 96, x + 205, 126), 8, fill=MKT_LARANJA_BG, outline=(245, 158, 11), width=2)
+            warn(d, x + 48, 100, r=10)
+            d.line((x + 80, 111, x + 190, 111), fill=MKT_LARANJA_TX, width=4)
+            for k in range(2):
+                d.line((x + 40, 140 + k * 12, x + 205 - k * 40, 140 + k * 12), fill=MKT_CINZA_BORDA, width=5)
+        elif ic == "cel":
+            rr(d, (cx - 30, 90, cx + 30, 160), 10, fill=BRANCO, outline=INDIGO, width=3)
+            for k in range(3):
+                d.line((cx - 18, 106 + k * 14, cx + 4, 106 + k * 14), fill=MKT_CINZA_BORDA, width=4)
+                check(d, cx + 8, 101 + k * 14, cor=VERDE, t=3, s_=7)
+        else:
+            for k, dx in enumerate((-48, 12)):
+                rr(d, (cx + dx, 92, cx + dx + 40, 158), 4, fill=BRANCO, outline=INDIGO, width=3)
+                d.ellipse((cx + dx + 27, 122, cx + dx + 34, 129), fill=INDIGO)
+            warn(d, cx - 12, 113, r=11)
+        for k, t in enumerate((l1, l2)):
+            f = F("Bold", 24)
+            d.text((cx - d.textlength(t, font=f) / 2, 190 + k * 34), t, font=f, fill=SLATE)
+        x += 272
+    img.save(f"{OUT}/mkt-mudou.png", optimize=True)
+
+
+def mkt_pdf_dwg():
+    """B2: PDF sai como estimativa; DWG/DXF é medido."""
+    img, d = _mkt_base((245, 158, 11), INDIGO)
+    rr(d, (80, 76, 400, 290), 16, fill=FUNDO_CLARO, outline=MKT_CINZA_BORDA, width=3)
+    d.text((108, 98), "PDF", font=F("Bold", 40), fill=MKT_CINZA_MEDIO)
+    for i, y in enumerate(range(166, 220, 18)):
+        d.line((108, y, 372 - (i % 3) * 40, y), fill=MKT_CINZA_BORDA, width=6)
+    rr(d, (108, 232, 300, 272), 20, fill=MKT_LARANJA_BG)
+    warn(d, 118, 240, r=12)
+    d.text((152, 241), "estimativa", font=F("Bold", 20), fill=MKT_LARANJA_TX)
+    rr(d, (450, 76, 770, 290), 16, fill=MKT_LILAS_BG, outline=INDIGO, width=3)
+    d.text((478, 98), "DWG · DXF", font=F("Bold", 40), fill=INDIGO)
+    d.rectangle((478, 162, 640, 218), outline=INDIGO, width=4)
+    d.line((560, 162, 560, 218), fill=INDIGO, width=4)
+    d.line((660, 162, 660, 218), fill=INDIGO, width=2)
+    d.line((652, 162, 668, 162), fill=INDIGO, width=2)
+    d.line((652, 218, 668, 218), fill=INDIGO, width=2)
+    rr(d, (478, 232, 630, 272), 20, fill=MKT_VERDE_BG)
+    check(d, 494, 244, cor=VERDE, t=4, s_=12)
+    d.text((526, 241), "medido", font=F("Bold", 20), fill=VERDE)
+    d.text((815, 128), "Do desenho", font=F("Bold", 34), fill=SLATE)
+    d.text((815, 172), "sai a medida.", font=F("Bold", 34), fill=INDIGO)
+    d.text((815, 232), "Da imagem,", font=F("Regular", 24), fill=CINZA_TXT)
+    d.text((815, 264), "a estimativa.", font=F("Regular", 24), fill=CINZA_TXT)
+    img.save(f"{OUT}/mkt-pdf-dwg.png", optimize=True)
+
+
+def mkt_unidade():
+    """B3: meça uma porta para saber a unidade do desenho."""
+    img, d = _mkt_base()
+    # porta em planta: vão na parede, folha e arco
+    d.line((90, 250, 170, 250), fill=SLATE, width=10)
+    d.line((330, 250, 410, 250), fill=SLATE, width=10)
+    d.line((170, 250, 170, 92), fill=INDIGO, width=5)
+    d.arc((10, 90, 330, 410), start=270, end=360, fill=INDIGO, width=3)
+    # cota do vão
+    d.line((170, 286, 330, 286), fill=CINZA_TXT, width=3)
+    d.line((170, 276, 170, 296), fill=CINZA_TXT, width=3)
+    d.line((330, 276, 330, 296), fill=CINZA_TXT, width=3)
+    d.text((216, 296), "80 cm", font=F("Bold", 22), fill=CINZA_TXT)
+    # as três leituras possíveis
+    x = 470
+    for valor, un in (("800", "mm"), ("80", "cm"), ("0,80", "m")):
+        rr(d, (x, 196, x + 200, 290), 14, fill=MKT_LILAS_BG, outline=INDIGO, width=2)
+        f = F("Bold", 34)
+        d.text((x + 100 - d.textlength(valor, font=f) / 2, 206), valor, font=f, fill=SLATE)
+        f2 = F("Medium", 19)
+        t = "desenho em " + un
+        d.text((x + 100 - d.textlength(t, font=f2) / 2, 252), t, font=f2, fill=INDIGO)
+        x += 222
+    d.text((470, 82), "Meça uma porta.", font=F("Bold", 38), fill=SLATE)
+    d.text((470, 134), "O número diz a unidade do desenho.", font=F("Regular", 26), fill=CINZA_TXT)
+    img.save(f"{OUT}/mkt-unidade.png", optimize=True)
+
+
 if __name__ == "__main__":
     import os
     os.makedirs(OUT, exist_ok=True)
@@ -513,6 +655,10 @@ if __name__ == "__main__":
     falha_retry()
     news_banner()
     convidado()
+    mkt_exemplo()
+    mkt_mudou()
+    mkt_pdf_dwg()
+    mkt_unidade()
     fotos()
     for f in sorted(os.listdir(OUT)):
         if f.endswith(".png"):

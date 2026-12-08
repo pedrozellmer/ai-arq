@@ -44,6 +44,7 @@ from whatsapp_notify import router as whatsapp_router, send_whatsapp_template
 import blog_agenda as _blog_agenda  # a agenda do blog que o servidor consegue ler (07/12/2026)
 import conector as _conector  # o conector do AI.arq no Claude (Fase 1, 06/12/2026): nasce desligado (CONECTOR=1)
 import escritorio as _escritorio  # piloto DTZ (23/09/2026): convite do escritório; o resto a tela faz direto no banco (RLS)
+import campanha_segmentada as _campanha  # 08/12: campanha de e-mail por situação da conta (regras e textos)
 import escritorio_drive as _escritorio_drive  # 24/09: a pasta do projeto no Google Drive (tudo pelo servidor)
 from engine_rules import (
     salvage_truncated_json as _salvage_truncated_json,
@@ -28983,6 +28984,147 @@ def _newsletter_disparar(tipo, recipients):
         _NEWSLETTER_TRAVA.release()
 
 
+# ══════════════════════ CAMPANHA POR SITUAÇÃO DA CONTA (dez/2026) ══════════════════════
+# Quatro e-mails de marketing, um por situação (sem projeto · CAD medido · só PDF · CAD sem
+# medida), só para quem marcou o aceite no cadastro. As regras e os textos moram em
+# `campanha_segmentada.py`; aqui fica a leitura do banco e o envio.
+# 🔑 FALHA FECHADA em toda leitura: sem conseguir ler aceite, descadastro, quem já recebeu
+# ou quem recebeu e-mail na semana, ninguém recebe. Mandar a mais não se desfaz.
+
+def _campanha_link_de_saida(email: str) -> str:
+    import urllib.parse as _up_cs
+    return ("https://ai-arq.onrender.com/api/newsletter/unsub"
+            f"?e={_up_cs.quote(email)}&t={_newsletter_token(email)}")
+
+
+def _campanha_email(segmento: str, nome: str, projeto: str, email: str):
+    """(assunto, html) de um segmento, no molde da casa. O MESMO builder serve o
+    envio, a prévia da Central e o teste."""
+    import html as _h_cs
+    return _campanha.montar(segmento, _greeting_line(_h_cs.escape(nome or "")), projeto,
+                            _campanha_link_de_saida(email), _email_wrap, _email_img)
+
+
+def _campanha_ler_listas():
+    """(listas, fora) da campanha, lidas do banco agora. Levanta se alguma leitura falhar."""
+    from datetime import datetime as _dt_cs, timedelta as _td_cs, timezone as _tz_cs
+    agora = _dt_cs.now(_tz_cs.utc)
+    corte = (agora - _td_cs(days=_campanha.DIAS_SEM_EMAIL)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    leituras = (
+        ("perfis", "/profiles",
+         {"select": "user_id,email,full_name,accept_marketing,created_at"}, "user_id.asc"),
+        ("projetos", "/projects",
+         {"select": "id,user_id,project_name,job_id,status,file_types,linhas_medidas,"
+                    "parent_job_id,is_eval,created_at"}, "id.asc"),
+        ("descadastros", "/newsletter_optout", {"select": "email"}, "email.asc"),
+        ("recentes", "/email_sent_log", {"select": "id,email", "sent_at": "gte." + corte}, "id.asc"),
+        ("ja", "/email_sent_log",
+         {"select": "id,email", "kind": "in.(%s)" % ",".join(_campanha.SEGMENTOS)}, "id.asc"),
+    )
+    lido = {}
+    for nome, caminho, params, ordem in leituras:
+        st, linhas = _supa_rest_tudo(caminho, params, ordem=ordem, timeout=20)
+        if st != 200:
+            raise RuntimeError("não li %s (HTTP %s)" % (nome, st))
+        lido[nome] = linhas or []
+    return _campanha.classificar(
+        lido["perfis"], lido["projetos"],
+        [l.get("email") for l in lido["descadastros"]],
+        [l.get("email") for l in lido["recentes"]],
+        [l.get("email") for l in lido["ja"]],
+        agora, eh_da_casa=_email_eh_interno)
+
+
+def _campanha_disparar(listas):
+    """O envio de verdade, em thread própria (a rota responde na hora). Uma mensagem por
+    vez, com a mesma pausa da newsletter. Conta por segmento e solta a trava no fim."""
+    enviados = {s: 0 for s in _campanha.SEGMENTOS}
+    falhas = 0
+    primeiro = True
+    try:
+        for seg in _campanha.SEGMENTOS:
+            for d in listas.get(seg) or []:
+                if not primeiro and _NEWSLETTER_PAUSA_S > 0:
+                    time.sleep(_NEWSLETTER_PAUSA_S)
+                primeiro = False
+                try:
+                    assunto, html = _campanha_email(seg, d.get("nome") or "", d.get("projeto") or "",
+                                                    d["email"])
+                    ok = _send_email_smtp(d["email"], assunto, html, log_kind=seg,
+                                          job_id=d.get("job_id") or "")
+                except Exception as _e_cs:
+                    print(f"[campanha] {seg}: {str(_e_cs)[:160]}")
+                    ok = False
+                if ok:
+                    enviados[seg] += 1
+                    # entra na conta do "um e-mail automático por semana" da esteira horária
+                    _email_auto_registrar(d["email"], seg, _campanha.REF_DA_CAMPANHA)
+                else:
+                    falhas += 1
+        _log_error("campanha:disparo",
+                   "ref=%s %s falhas=%d" % (
+                       _campanha.REF_DA_CAMPANHA,
+                       " ".join("%s=%d/%d" % (s, enviados[s], len(listas.get(s) or []))
+                                for s in _campanha.SEGMENTOS), falhas),
+                   None, severity="warning")
+    except Exception as _e_cs2:
+        _log_error("campanha:disparo", f"o envio quebrou: {str(_e_cs2)[:200]}", None,
+                   severity="error")
+    finally:
+        _NEWSLETTER_TRAVA.release()
+
+
+@app.get("/api/admin/campanha/publico")
+def admin_campanha_publico(request: Request):
+    """Quantas pessoas receberiam cada e-mail AGORA, e quantas ficam de fora por motivo.
+    Só contagem: nenhum endereço sai daqui."""
+    _require_admin(request)
+    try:
+        listas, fora = _campanha_ler_listas()
+    except Exception as _e_cp:
+        raise HTTPException(503, f"não consegui montar as listas: {str(_e_cp)[:160]}")
+    return {"ref": _campanha.REF_DA_CAMPANHA,
+            "segmentos": {s: len(listas[s]) for s in _campanha.SEGMENTOS},
+            "total": sum(len(listas[s]) for s in _campanha.SEGMENTOS),
+            "fora": fora}
+
+
+@app.post("/api/admin/campanha/send")
+async def admin_campanha_send(request: Request):
+    """Dispara a campanha (admin-only). body {test_only: bool}.
+    test_only=true manda os QUATRO e-mails, com dados de exemplo, só pro ADMIN_EMAIL."""
+    _require_admin(request)
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    if bool((data or {}).get("test_only")):
+        def _teste():
+            ok = 0
+            for seg in _campanha.SEGMENTOS:
+                assunto, html = _campanha_email(seg, "Pedro", "Residencial Vila Nova", ADMIN_EMAIL)
+                ok += 1 if _send_email_smtp(ADMIN_EMAIL, f"[TESTE] {assunto}", html) else 0
+            return ok
+        sent = await _asyncio.to_thread(_teste)
+        return {"status": "ok", "test_only": True, "recipients": len(_campanha.SEGMENTOS),
+                "sent": sent, "fail": len(_campanha.SEGMENTOS) - sent}
+    if not _NEWSLETTER_TRAVA.acquire(blocking=False):
+        raise HTTPException(409, "Já tem um envio em andamento (newsletter ou campanha). "
+                                 "Espere terminar.")
+    try:
+        listas, fora = await _asyncio.to_thread(_campanha_ler_listas)
+        threading.Thread(target=_campanha_disparar, args=(listas,),
+                         daemon=True, name="campanha-disparo").start()
+    except Exception as _e_cs3:
+        _NEWSLETTER_TRAVA.release()
+        if isinstance(_e_cs3, HTTPException):
+            raise
+        raise HTTPException(503, f"não consegui montar as listas, nada saiu: {str(_e_cs3)[:160]}")
+    return {"status": "enviando", "test_only": False, "background": True,
+            "segmentos": {s: len(listas[s]) for s in _campanha.SEGMENTOS},
+            "recipients": sum(len(listas[s]) for s in _campanha.SEGMENTOS), "fora": fora}
+
+
 @app.get("/api/admin/newsletter/publico")
 def admin_newsletter_publico(request: Request):
     """Quantas pessoas cada botão alcança — ANTES de apertar.
@@ -30516,6 +30658,18 @@ _EMAIL_CATALOG = [
      "gatilho": "manual: aba Newsletter — último dia útil do mês, cada edição "
                 "aprovada pelo Pedro",
      "sem_preview": "o preview mora na aba Newsletter"},
+    {"key": "mkt_sem_projeto", "nome": "Campanha · conta sem projeto", "grupo": "manual",
+     "gatilho": "manual: aba Newsletter, cartão Campanha por situação · aceitou marketing, "
+                "conta com 14+ dias e nenhum projeto (1x por pessoa)"},
+    {"key": "mkt_cad_medido", "nome": "Campanha · um projeto em CAD, com medida", "grupo": "manual",
+     "gatilho": "manual: Campanha por situação · aceitou marketing, um projeto só, "
+                "em DWG/DXF, com linha medida, há 10+ dias (1x por pessoa)"},
+    {"key": "mkt_so_pdf", "nome": "Campanha · um projeto só em PDF", "grupo": "manual",
+     "gatilho": "manual: Campanha por situação · aceitou marketing, um projeto só, "
+                "enviado só em PDF, há 10+ dias (1x por pessoa)"},
+    {"key": "mkt_cad_sem_medida", "nome": "Campanha · um projeto em CAD, sem medida", "grupo": "manual",
+     "gatilho": "manual: Campanha por situação · aceitou marketing, um projeto só, "
+                "em DWG/DXF, sem linha medida, há 10+ dias (1x por pessoa)"},
 ]
 
 # 25/09/2026 — CATÁLOGO DE FALHAS: um modelo por tipo (`falhas.py`), na Central,
@@ -30695,6 +30849,9 @@ def _render_email_by_type_raw(key: str):
         if key == "leitura_nova":
             return _build_leitura_nova_email(nome, projeto, fake_job, _antes, _depois)
         return _build_leitura_combinada_email(nome, projeto, fake_job, _antes, _depois, [])
+    if key in _campanha.SEGMENTOS:
+        # o MESMO builder do envio (campanha_segmentada.py), com dados de exemplo
+        return _campanha_email(key, nome, projeto, "cliente@exemplo.com")
     _ficha = next((c for c in _EMAIL_CATALOG if c["key"] == key), None)
     if _ficha and _ficha.get("sem_preview"):
         raise _SemPreview(_ficha["sem_preview"])
