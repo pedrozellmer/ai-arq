@@ -192,6 +192,15 @@ def test_quem_nunca_enviou_ve_o_exemplo_e_nao_e_cobrado_a_enviar():
     assert "Não precisa enviar nada pra olhar" in html
 
 
+def test_o_email_do_pdf_nao_garante_que_o_cad_sai_todo_medido():
+    """08/12: de 10 projetos de cliente com CAD anexado em 45 dias, 2 saíram sem linha
+    medida. O texto diz o que o sistema faz com o CAD, sem prometer o resultado."""
+    _, html = _monta("mkt_so_pdf")
+    assert "o que ele consegue medir sai marcado como medido" in html
+    assert "o resto continua como estimativa" in html
+    assert "mede a geometria do desenho, e as linhas medidas" not in html
+
+
 def test_os_arquivos_de_arte_existem_no_repo():
     raiz = os.path.dirname(_BACKEND)
     for seg in camp.SEGMENTOS:

@@ -259,8 +259,8 @@ def montar(segmento, saudacao, projeto, link_de_saida, moldura, imagem):
                         margem="2px 0 14px")
                  + f"{g}<br><br>O quantitativo do <b>{pn}</b> foi levantado a partir de PDF. "
                    "No PDF o AI.arq lê a imagem da prancha, e o que ele levanta dali sai como <b>estimativa</b>."
-                   "<br><br>No <b>DWG ou DXF</b> é diferente: o sistema mede a geometria do desenho, "
-                   "e as linhas medidas saem marcadas como medidas na planilha."
+                   "<br><br>No <b>DWG ou DXF</b> o sistema trabalha com a geometria do desenho: "
+                   "o que ele consegue medir sai marcado como medido, e o resto continua como estimativa."
                    "<br><br>Se o arquivo de CAD está com quem projetou, o pedido pode ser este:"
                  + _caixa("“Pode me enviar o projeto em DWG, com o desenho no Modelo, em escala 1:1?”")
                  + "<br>Com o arquivo em mãos, é só enviar. Dá pra anexar ao mesmo projeto ou abrir um novo.")
