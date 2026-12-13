@@ -813,6 +813,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:vistas-do-revit",
     # 13/12: o arquivo que o nome diz ser de corte e as peças que os outros já contam
     "motor:corte-entre-arquivos",
+    # 13/12: eletrocalha e eletroduto com layer em inglês abreviado, em sombra
+    "motor:rede-em-linha-dupla",
     # 06/12: o código de 2 caracteres ("J1", "P1") que a seção de textos corta
     "motor:codigo-curto",
     # 06/12: código de peça × linha de quadro/legenda, casado pela posição (o alcance)
@@ -18205,6 +18207,27 @@ def process_job(job_id: str, file_paths: list[str], work_dir: str,
                                     job_id, severity="info")
                         except Exception as _evr:
                             print(f"[vistas-do-revit] log falhou (nao-fatal): {_evr}")
+                        # 13/12: a eletrocalha e o eletroduto que nenhuma régua de
+                        # linha dupla escolhe pelo nome do layer, e o que as réguas
+                        # diriam deles — só registro. Try próprio.
+                        try:
+                            _rd = dict((extraction.metadata or {}).get(
+                                "rede_em_linha_dupla_sombra") or {})
+                            if _rd:
+                                _log_error(
+                                    "motor:rede-em-linha-dupla",
+                                    ("arq=%s camadas=%d | %s" % (
+                                        os.path.basename(dxf_path), len(_rd),
+                                        " ; ".join(
+                                            "%s[%s] m=%s seg=%s eixo=%s pares=%s par=%s mm=%s irmao=%s:%s" % (
+                                                str(_k)[:40], _v.get("tipo"), _v.get("m"),
+                                                _v.get("seg"), _v.get("eixo_m"), _v.get("pares"),
+                                                _v.get("fracao"), _v.get("mm"),
+                                                str(_v.get("irmao") or "-")[:40], _v.get("irmao_m"))
+                                            for _k, _v in list(_rd.items())[:6])))[:900],
+                                    job_id, severity="info")
+                        except Exception as _erd:
+                            print(f"[rede-em-linha-dupla] log falhou (nao-fatal): {_erd}")
                         # 06/12: o código de 2 caracteres ("J1", "P1") que a seção
                         # TEXTOS do prompt corta — o alcance da chave
                         # CODIGO_CURTO_NOS_TEXTOS. Try próprio.

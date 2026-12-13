@@ -12,6 +12,7 @@ Suporta:
 import ezdxf
 import logging
 import bisect
+import functools
 import math
 import os
 import re
@@ -310,6 +311,8 @@ class DXFExtraction:
                                            "censo_de_codigos_no_prompt",
                                            # 06/12: registro do log `motor:perimetro-em-sombra`
                                            "perimetro_em_sombra",
+                                           # 13/12: registro do log `motor:rede-em-linha-dupla`
+                                           "rede_em_linha_dupla_sombra",
                                            # 09/11: registro do log `motor:unidade`
                                            "empate_fisico", "elementos_archicad",
                                            # 18/10: dito na linha de atenção da planilha
@@ -2319,6 +2322,141 @@ def eletrodutos_em_face_dupla(walls, unit_factor: float = 1.0) -> dict:
                         "diametros_mm": [d for d, _o in sorted(por_mm.items(),
                                                                key=lambda kv: -kv[1])][:3],
                         "eletroduto": True}
+    return out
+
+
+#: 📏 13/12/2026 — A REDE ELÉTRICA DO REVIT COM NOME EM INGLÊS ABREVIADO, EM
+#: SOMBRA (só registro). As três réguas de linha dupla escolhem o layer pelo
+#: NOME: `_RE_DUTO_DUPLO` (duto, duct, leito, eletrocalha, bandeja),
+#: `_RE_LAYER_DE_ELETRODUTO` (eletroduto, conduit, conduíte) e
+#: `_RE_LAYER_DE_TUBO` (pipe, tubo). O export do Revit no padrão de layers em
+#: inglês chama a eletrocalha de "…-CABL-TRAY" e o eletroduto de "…-POWR-CNDT":
+#: nenhuma das três casa, e a soma das bordas vai para a IA como comprimento.
+#: 🩸 O caso: 13 pranchas de elétrica; em 9 delas o layer da eletrocalha media
+#: 4,0× o layer irmão do eixo ("…-TRAY-CNTR"), e a IA escolheu a soma em 6.
+#: 📏 90 dias: 91 linhas de eletrocalha/leito/perfilado em 23 projetos e 294 de
+#: eletroduto em 54, vindas de CAD. Quantas estão infladas o banco não diz —
+#: é o que este registro mede, rodando AS MESMAS réguas nesses layers sem
+#: trocar comprimento, aviso nem selo de ninguém.
+_RE_LAYER_DE_CALHA_EM_SOMBRA = re.compile(r"(?<![a-z])(?:tray|perfilad)", re.IGNORECASE)
+_RE_LAYER_DE_ELETRODUTO_EM_SOMBRA = re.compile(r"(?<![a-z])cndt(?![a-z])", re.IGNORECASE)
+#: o layer IRMÃO que guarda o eixo ("…-CNTR") e o que guarda o rótulo ("…-IDEN")
+_RE_LAYER_DE_EIXO = re.compile(r"(?:^|[-_ .])(?:cntr|center|centre|eixo)$", re.IGNORECASE)
+_RE_LAYER_DE_ROTULO = re.compile(
+    r"(?:^|[-_ .])(?:iden|text|texto|anno|tag|cota|dims?|notes?|nota)s?$", re.IGNORECASE)
+#: "tray ceiling" é forro rebaixado em bandeja, não eletrocalha ("A-CLNG-TRAY")
+_RE_LAYER_DE_FORRO_COM_TRAY = re.compile(r"(?:^|[-_ .])(?:clng|ceil\w*|forro|teto)(?:$|[-_ .])",
+                                         re.IGNORECASE)
+_SOMBRA_MAX_LAYERS = 8
+
+
+@functools.lru_cache(maxsize=4096)
+def _layer_de_rede_em_sombra(layer) -> str:
+    """'calha', 'eletroduto' ou '' — o layer de rede elétrica que NENHUMA régua
+    de linha dupla escolhe hoje pelo nome. Layer de parede ou de arquitetura
+    fica de fora: a forma da polilinha deles já tem dono."""
+    lay = str(layer or "")
+    if not lay or lay.upper() in _LAYERS_GENERICOS:
+        return ""
+    if (_RE_DUTO_DUPLO.search(lay) or _RE_LAYER_DE_TUBO.search(lay)
+            or _RE_LAYER_DE_ELETRODUTO.search(lay) or _RE_LAYER_DE_CONEXAO.search(lay)
+            or _RE_LAYER_DE_EIXO.search(lay) or _RE_LAYER_DE_ROTULO.search(lay)
+            or _RE_LAYER_DE_FORRO_COM_TRAY.search(lay)):
+        return ""
+    tipo = ("calha" if _RE_LAYER_DE_CALHA_EM_SOMBRA.search(lay)
+            else "eletroduto" if _RE_LAYER_DE_ELETRODUTO_EM_SOMBRA.search(lay) else "")
+    if not tipo:
+        return ""
+    try:
+        from engine_rules import layer_de_arquitetura, layer_e_parede
+        if layer_e_parede(lay) or layer_de_arquitetura(lay):
+            return ""
+    except Exception:
+        return ""
+    return tipo
+
+
+def _eixo_irmao(layer, soma_por_layer) -> tuple:
+    """(nome, metros) do layer que guarda o EIXO deste: "X-CNTR" para "X", ou o
+    mesmo prefixo com o último pedaço trocado ("E-POWR-CNDT" → "E-POWR-CNTR")."""
+    lay = str(layer or "")
+    base = lay.upper()
+    pai = re.sub(r"[-_ .][^-_ .]+$", "", base)
+    melhor = ("", 0.0)
+    for outro, m in (soma_por_layer or {}).items():
+        o = str(outro or "").upper()
+        if o == base or not _RE_LAYER_DE_EIXO.search(o):
+            continue
+        resto_do_filho = o[len(base):] if o.startswith(base) else None
+        resto_do_irmao = o[len(pai):] if (pai and pai != base and o.startswith(pai)) else None
+        for resto in (resto_do_filho, resto_do_irmao):
+            if resto and re.fullmatch(r"[-_ .][^-_ .]+", resto) and float(m or 0) > melhor[1]:
+                melhor = (str(outro), float(m or 0))
+    return melhor
+
+
+def rede_em_linha_dupla_sombra(walls, unit_factor: float = 1.0, ja_corrigidos=()) -> dict:
+    """{layer: {'tipo', 'm', 'seg', 'eixo_m', 'pares', 'fracao', 'mm', 'irmao',
+    'irmao_m'}} dos layers de `_layer_de_rede_em_sombra`. SÓ REGISTRO.
+
+    'calha': roda `_corrigir_duto_linha_dupla` (a régua do leito) escolhendo só
+    esses layers e JOGA FORA a lista corrigida — fica o que ela diria: `eixo_m`
+    e `pares` (None/0 quando não pareou ou estourou o teto de trechos).
+    'eletroduto': roda `eletrodutos_em_face_dupla` numa cópia com o nome
+    trocado — `fracao` e `mm` quando ela marcaria, 0 quando não.
+    `irmao`/`irmao_m`: o layer do eixo que o próprio desenho traz, se houver.
+    `walls` não é alterado.
+    """
+    if not walls:
+        return {}
+    uf = float(unit_factor) if unit_factor else 1.0
+    fora = {str(x) for x in (ja_corrigidos or ())}
+    soma: dict = {}
+    seg: dict = {}
+    for w in walls:
+        lay = str(getattr(w, "layer", "") or "")
+        soma[lay] = soma.get(lay, 0.0) + float(getattr(w, "length", 0.0) or 0.0)
+        seg[lay] = seg.get(lay, 0) + 1
+    tipos = {lay: _layer_de_rede_em_sombra(lay) for lay in soma if lay not in fora}
+    tipos = {lay: t for lay, t in tipos.items() if t and soma[lay] >= _TUBO_MIN_M}
+    if not tipos:
+        return {}
+    escolhidos = sorted(tipos, key=lambda l: -soma[l])[:_SOMBRA_MAX_LAYERS]
+    out = {lay: {"tipo": tipos[lay], "m": round(soma[lay], 2), "seg": seg[lay],
+                 "eixo_m": None, "pares": 0, "fracao": 0.0, "mm": [],
+                 "irmao": "", "irmao_m": 0.0} for lay in escolhidos}
+    for lay in escolhidos:
+        nome, m = _eixo_irmao(lay, soma)
+        out[lay]["irmao"], out[lay]["irmao_m"] = nome, round(m, 2)
+
+    calhas = {lay for lay in escolhidos if tipos[lay] == "calha"}
+    if calhas:
+        _novos, relato, _ress = _corrigir_duto_linha_dupla(
+            walls, uf, escolhe=lambda l: l in calhas)
+        for pedaco in str(relato or "").split(" | "):
+            m = re.match(r"^(.*): ([\d.]+)m de face -> ([\d.]+)m de eixo \((\d+) par", pedaco)
+            if not m or m.group(1) not in out:
+                continue
+            # o que a régua tiraria vale sobre o que ELA pareou; o resto do
+            # layer (arco, trecho curto) continua na soma, como na régua
+            tirou = float(m.group(2)) - float(m.group(3))
+            out[m.group(1)]["eixo_m"] = round(max(0.0, soma[m.group(1)] - tirou), 2)
+            out[m.group(1)]["pares"] = int(m.group(4))
+
+    eletrodutos = [lay for lay in escolhidos if tipos[lay] == "eletroduto"]
+    if eletrodutos:
+        import dataclasses as _dcs
+        apelido = {lay: "eletroduto#%d" % i for i, lay in enumerate(eletrodutos)}
+        copia = []
+        for w in walls:
+            lay = str(getattr(w, "layer", "") or "")
+            if lay in apelido:
+                copia.append(_dcs.replace(w, layer=apelido[lay]))
+        marca = eletrodutos_em_face_dupla(copia, uf)
+        for lay, ap in apelido.items():
+            if ap in marca:
+                out[lay]["fracao"] = float(marca[ap].get("fracao") or 0.0)
+                out[lay]["mm"] = list(marca[ap].get("diametros_mm") or [])[:3]
     return out
 
 
@@ -12191,7 +12329,9 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
                 # como UMA reta do 1º ao último vértice e não pareava)
                 if (lwpoly.dxf.layer in _layers_linha_dupla or _RE_DUTO_DUPLO.search(str(lwpoly.dxf.layer))
                         or _layer_e_parede(lwpoly.dxf.layer)
-                        or _RE_LAYER_DE_TUBO.search(str(lwpoly.dxf.layer))):
+                        or _RE_LAYER_DE_TUBO.search(str(lwpoly.dxf.layer))
+                        # 13/12: só registro (`rede_em_linha_dupla_sombra`)
+                        or _layer_de_rede_em_sombra(str(lwpoly.dxf.layer))):
                     _xyb = [(p[0], p[1], p[2]) for p in lwpoly.get_points(format="xyb")]
                     if lwpoly.closed and _xyb:
                         _xyb.append(_xyb[0])
@@ -12233,7 +12373,9 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
                 _lay_p = str(poly.dxf.layer)
                 if (verts and (poly.is_2d_polyline or poly.is_3d_polyline)
                         and (poly.dxf.layer in _layers_linha_dupla or _RE_DUTO_DUPLO.search(_lay_p)
-                             or _layer_e_parede(poly.dxf.layer) or _RE_LAYER_DE_TUBO.search(_lay_p))):
+                             or _layer_e_parede(poly.dxf.layer) or _RE_LAYER_DE_TUBO.search(_lay_p)
+                             # 13/12: só registro (`rede_em_linha_dupla_sombra`)
+                             or _layer_de_rede_em_sombra(_lay_p))):
                     _blg = [float(v.dxf.get("bulge", 0) or 0) if poly.is_2d_polyline else 0.0
                             for v in poly.vertices]
                     _xyb = [(x, y, b) for (x, y), b in zip(verts, _blg)]
@@ -13560,6 +13702,18 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
                                                **(metadata.get("tubos_em_face_dupla") or {})}
     except Exception as _eefd:
         logger.warning("[eletroduto-face-dupla] falhou (não-fatal): %s", _eefd)
+    # 📏 13/12: a eletrocalha e o eletroduto do Revit com layer em inglês
+    # abreviado ("…-CABL-TRAY", "…-POWR-CNDT"), que nenhuma das réguas acima
+    # escolhe pelo nome — SÓ registro (ver `rede_em_linha_dupla_sombra`), fora
+    # do prompt. 🪤 Desligar: REDE_EM_LINHA_DUPLA_SOMBRA=0.
+    if os.environ.get("REDE_EM_LINHA_DUPLA_SOMBRA", "1") != "0":
+        try:
+            _rds = rede_em_linha_dupla_sombra(walls, unit_factor,
+                                              ja_corrigidos=_layers_linha_dupla)
+            if _rds:
+                metadata["rede_em_linha_dupla_sombra"] = _rds
+        except Exception as _erds:
+            logger.warning("[rede-em-linha-dupla-sombra] falhou (não-fatal): %s", _erds)
 
     # 🩸 06/12/2026: o código de 2 caracteres entre os TEXTOS do prompt (ver
     # `codigos_curtos_dos_textos`). A chave é lida AQUI, no filho, e viaja nos
