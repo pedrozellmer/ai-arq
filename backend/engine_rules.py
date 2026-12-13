@@ -5883,7 +5883,24 @@ _RE_NAO_IDENT = _re.compile(
     r"|n[ãa]o\s+identificad[^.]{0,60}(bloco|layer)", _re.I)
 # "não identificados POR bloco específico" = o item existe, o bloco é que falta.
 _RE_IDENT_POR = _re.compile(r"n[ãa]o\s+identificad[oa]s?\s+por\s", _re.I)
-_UNIDADES_DE_CONTAGEM = ("un", "pç", "pc", "und", "unid")
+#: Unidades de CONTAGEM. Nada de m/m²/m³/kg aqui — de propósito.
+#: 🪤 13/12/2026 — UMA DEFINIÇÃO SÓ. Este nome era definido duas vezes neste
+#: módulo: aqui, em 04/09, como ("un", "pç", "pc", "und", "unid"), e mais
+#: abaixo, em 22/09, como o conjunto maior, para o selo da tabela impressa.
+#: Em Python vale a última: desde 22/09 as três réguas daqui de cima
+#: (`item_e_bloco_sem_identidade`, `grupos_da_tabela_repetida`,
+#: `identidade_e_palpite_pelo_nome`) já rodam com o conjunto maior, sem que
+#: ninguém tenha escolhido isso. Fica o conjunto maior, que é o que está em
+#: produção: nenhuma planilha muda.
+#: 📏 Medido na história inteira: das unidades que só o conjunto maior tem, a
+#: única que existe no banco é "cj", e nenhuma linha em "cj" cai em nenhuma
+#: das três réguas.
+#: 🔑 Régua que precisar de OUTRA lista ganha OUTRO nome. Quem cuida é
+#: `tests/test_nome_de_modulo_tem_uma_definicao_so.py`.
+_UNIDADES_DE_CONTAGEM = frozenset({
+    "un", "und", "unid", "unidade", "unidades", "pç", "pc", "peca", "peça",
+    "pecas", "peças", "cj", "conj", "par", "pares", "jg", "jogo",
+})
 
 # 🩸 14/09/2026 — SETA DE COTA VENDIDA COMO PORTA, COM SELO BRANCO.
 # Medido na base: **7 linhas em 5 projetos de cliente, 5 delas `confirmado`,
@@ -10062,11 +10079,8 @@ _RE_NEGA_TABELA = _re.compile(
 _RE_NEGA_DEPOIS = _re.compile(
     r"^[^.]{0,16}\b(?:n[ãa]o|sem|nada)\b", _re.IGNORECASE)
 
-#: Unidades de CONTAGEM. Nada de m/m²/m³/kg aqui — de propósito.
-_UNIDADES_DE_CONTAGEM = {
-    "un", "und", "unid", "unidade", "unidades", "pç", "pc", "peca", "peça",
-    "pecas", "peças", "cj", "conj", "par", "pares", "jg", "jogo",
-}
+#: As unidades de CONTAGEM são `_UNIDADES_DE_CONTAGEM`, definido UMA vez, lá
+#: em cima, junto do item cuja identidade é o bloco do CAD.
 
 #: Quantos números DISTINTOS daquela prancha precisam estar no texto do PDF
 #: pra gente aceitar que ali existe mesmo uma tabela.
