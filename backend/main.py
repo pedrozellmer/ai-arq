@@ -815,6 +815,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:corte-entre-arquivos",
     # 13/12: eletrocalha e eletroduto com layer em inglês abreviado, em sombra
     "motor:rede-em-linha-dupla",
+    # 13/12: o texto da página de PDF que fica além do corte que vai para a IA
+    "motor:texto-alem-do-corte",
     # 06/12: o código de 2 caracteres ("J1", "P1") que a seção de textos corta
     "motor:codigo-curto",
     # 06/12: código de peça × linha de quadro/legenda, casado pela posição (o alcance)
@@ -20232,6 +20234,21 @@ bloco — só cite os que estão no inventário deste arquivo."""
                     _log_error("motor:area-regra-vazia",
                                f"arq={filename} p{page_index + 1} FALHOU: {_eqp}",
                                job_id, severity="warning")
+                # 13/12: quanto do texto desta página a IA não recebe e o que
+                # há nesse resto (números, palavras de quadro ou legenda).
+                # Só registro: o corte e o prompt não mudam. Try próprio.
+                try:
+                    from engine_rules import texto_alem_do_corte
+                    _alem = texto_alem_do_corte(_texto_inteiro)
+                    if _alem:
+                        _log_error(
+                            "motor:texto-alem-do-corte",
+                            "arq=%s p.%d total=%d alem=%d numeros=%d palavras=%s" % (
+                                filename, page_index + 1, _alem["total"],
+                                _alem["alem"], _alem["numeros"], _alem["palavras"]),
+                            job_id, severity="info")
+                except Exception as _ealem:
+                    print(f"[texto-alem-do-corte] {filename} p{page_index}: {_ealem}")
                 # 08/12: os desenhos que o texto diz ter — pro registro
                 # `pdfvec:desenhos-da-pagina`, mais abaixo. Só conta títulos.
                 try:
@@ -25366,6 +25383,15 @@ def _saida_do_filho_pdfvec(rc, vm) -> tuple:
             vista = "-"
         else:
             vista = "n=%s lidas=%s" % (_pv.get("n"), _pv.get("lidas"))
+            # 13/12: de onde veio cada leitura, quantas vistas foram ao modelo
+            # e os rótulos "ESC 1:N" do texto da página inteira. O rastro já
+            # trazia os dois primeiros; a linha do log os deixava cair.
+            if _pv.get("fonte") is not None:
+                vista += " fonte=%s" % (_pv.get("fonte"),)
+            if _pv.get("pagou") is not None:
+                vista += " pagou=%s" % (_pv.get("pagou"),)
+            if _pv.get("rotulos") is not None:
+                vista += " rotulos=%s" % (_pv.get("rotulos"),)
             if _pv.get("erro"):
                 vista += " erro=%s" % _pv["erro"]
         return "sem_escala", (f"{vm.get('skip')} — viewport={viewport} carimbo={carimbo} "

@@ -294,6 +294,23 @@ def _measure_page(pdf_path: str, page_index: int, api_key: str) -> dict:
             if _pv.get("main_scale"):
                 den = _pv["main_scale"]
                 out["scale_src"] = "vista"
+            else:
+                # 📏 13/12/2026 — SÓ REGISTRO. A busca olha DENTRO do recorte
+                # de cada vista; quando volta vazia, o log não dizia se a
+                # folha não tem rótulo ou se ele está fora do recorte. Aqui
+                # vão os rótulos "ESC 1:N" do texto da página INTEIRA. Não
+                # escolhe escala: `den` continua vazio.
+                try:
+                    import pypdfium2 as _pdfium_rot
+                    from pdfvec_escala_por_vista import rotulos_de_escala
+                    _doc_rot = _pdfium_rot.PdfDocument(pdf_path)
+                    try:
+                        _texto_rot = _doc_rot[page_index].get_textpage().get_text_range()
+                    finally:
+                        _doc_rot.close()
+                    out["escala_por_vista"]["rotulos_na_pagina"] = rotulos_de_escala(_texto_rot)
+                except Exception:
+                    pass
         except Exception as e:
             out["err_escala_vista"] = f"{type(e).__name__}: {e}"[:120]
         _marca("escala_vista", _t_et)
@@ -691,6 +708,11 @@ def rastro_da_escala_por_vista(r) -> dict:
             saida["fonte"] = list(_f)[:12]
         if pv.get("vision_pediu") is not None:
             saida["pagou"] = pv.get("vision_pediu")
+        # 13/12: os rótulos "ESC 1:N" do texto da página inteira, quando a
+        # busca por vista voltou vazia ({} = procurou e a folha não tem).
+        _rot = pv.get("rotulos_na_pagina")
+        if isinstance(_rot, dict):
+            saida["rotulos"] = dict(list(_rot.items())[:4])
     if err:
         saida["erro"] = str(err)[:120]
     return saida

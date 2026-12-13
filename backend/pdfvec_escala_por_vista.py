@@ -241,6 +241,26 @@ def _vence(denominadores):
     return sorted(contagem.items(), key=lambda kv: (-kv[1], -kv[0]))[0][0]
 
 
+def rotulos_de_escala(texto, maximo: int = 4) -> dict:
+    """{denominador: vezes} dos rótulos COM a palavra ("ESC 1:50") de um texto,
+    os `maximo` mais frequentes. Só o rótulo com a palavra, como em
+    `escala_do_rotulo`: a razão solta também é proporção de armadura.
+
+    📏 13/12/2026 — é o que o registro do log `pdfvec:sem-escala` leva quando
+    o carimbo diz "escalas indicadas" e a busca ao lado de cada vista volta
+    vazia: 72 páginas em 26 projetos em 90 dias, e o log não dizia se a folha
+    não tinha rótulo nenhum ou se o rótulo estava fora do recorte da vista.
+    PURA. Não decide escala nenhuma.
+    """
+    contagem: dict = {}
+    for m in _RE_ESC_COM_ROTULO.finditer(texto or ""):
+        d = int(m.group(1))
+        if d > 0:
+            contagem[d] = contagem.get(d, 0) + 1
+    mais = sorted(contagem.items(), key=lambda kv: (-kv[1], kv[0]))[:max(0, int(maximo))]
+    return {d: n for d, n in mais}
+
+
 def caixa_absoluta(caixa, frac):
     """A fração da página de volta em PONTOS — o que o textpage entende.
 

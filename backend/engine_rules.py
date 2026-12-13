@@ -10226,6 +10226,48 @@ def motivo_de_nao_ser_leitura_de_tabela(texto, descricao="") -> str:
     return "so_o_nome"
 
 
+#: 📏 13/12/2026 — QUANTO DO TEXTO DA PÁGINA A IA NÃO RECEBE. O leitor de PDF
+#: manda para a IA os primeiros 3.000 caracteres do texto da página
+#: (`analyzer`: `_corpo[:3000]`); o texto inteiro só alimenta a prova do quadro
+#: impresso. 🩸 O caso: prancha de fundação com 11.201 caracteres e a legenda
+#: de quantidades perto do fim — a leitura contou as marcas do desenho (67) e a
+#: legenda dizia 75. 📏 90 dias, pelo log `motor:area-regra-vazia`: 422 de
+#: 1.445 páginas (29%) passam de 3.000 caracteres, em 81 de 144 projetos;
+#: mediana das cortadas 7.036. O que há nesse resto o banco não diz — é o que
+#: este registro mede. SÓ REGISTRO: o corte e o prompt não mudam.
+CORTE_DO_TEXTO_DA_PAGINA_PARA_A_IA = 3000
+_RE_NUMERO_NO_TEXTO = _re.compile(r"(?<![\w.,])\d[\d.,]*(?!\w)")
+_PALAVRAS_ALEM_DO_CORTE = (
+    ("legenda", _re.compile(r"legenda", _re.IGNORECASE)),
+    ("quant", _re.compile(r"\bquant|\bqtd|\bqtde", _re.IGNORECASE)),
+    ("total", _re.compile(r"\btota(?:l|is)\b", _re.IGNORECASE)),
+    ("quadro", _re.compile(r"\bquadro|\btabela", _re.IGNORECASE)),
+    ("m2", _re.compile(r"m²|\bm2\b", _re.IGNORECASE)),
+)
+
+
+def texto_alem_do_corte(texto, corte: int = CORTE_DO_TEXTO_DA_PAGINA_PARA_A_IA):
+    """O que o texto da página tem DEPOIS do corte que vai para a IA, ou None
+    quando o texto cabe inteiro.
+
+    {'total', 'alem', 'numeros', 'palavras'}: caracteres da página, quantos
+    ficam de fora, quantos números há nesse resto e quais palavras de quadro
+    ou legenda aparecem nele (com a contagem). PURA.
+    """
+    t = str(texto or "")
+    if len(t) <= int(corte):
+        return None
+    resto = t[int(corte):]
+    palavras = {}
+    for nome, rx in _PALAVRAS_ALEM_DO_CORTE:
+        n = len(rx.findall(resto))
+        if n:
+            palavras[nome] = n
+    return {"total": len(t), "alem": len(resto),
+            "numeros": len(_RE_NUMERO_NO_TEXTO.findall(resto)),
+            "palavras": palavras}
+
+
 def selo_da_tabela_impressa(linhas, numeros_por_prancha=None, so_leitura=False):
     """Promove CONTAGENS lidas de tabela cujo número está no texto do PDF.
 
