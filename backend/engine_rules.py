@@ -11146,6 +11146,70 @@ def pdfs_de_outra_disciplina(pdfs, cads) -> list:
     return fica
 
 
+# 🩸 13/12/2026 — reforma de um apartamento: o projeto tinha 4 PDF (marmoraria,
+# gesso, piso, pranchas da reforma) e 206 linhas; a pessoa anexou o DWG da
+# planta do andar e o anexo, que lê só o CAD, devolveu 47. Os PDF não eram "a
+# mesma prancha em estimativa": eram outros desenhos. O nome não trazia código
+# de disciplina, e `pdfs_de_outra_disciplina` não tinha como segurar.
+# O PDF ANTIGO que o CAD anexado tira sai calado de propósito (é o descarte
+# desejado no caso comum), e por isso não dava pra contar no banco quantas
+# linhas cada anexo leva embora.
+# 🔑 SÓ MEDE (log `anexo:pdf-antigo-fora`): quantas linhas da planilha de agora
+# vieram dos PDF que vão ficar de fora, e se o nome de algum deles bate com o
+# de um CAD. Não decide nada.
+# 🪤 Nome que não bate NÃO prova desenho diferente: nos 25 projetos medidos em
+# 29/09 o caso comum é "…R00.dwg" × "…R00-F01.pdf" e "PROJETO 01.dwg" ×
+# "Folha 03.pdf". É um dado pro log, não uma régua.
+def _mesma_folha_pelo_nome(a, b) -> bool:
+    ra, rb = _radical_sem_copia(a), _radical_sem_copia(b)
+    if not ra or not rb:
+        return False
+    curto, longo = sorted((ra, rb), key=len)
+    return ra == rb or (len(curto) >= 6 and longo.startswith(curto))
+
+
+def linhas_dos_pdfs_que_o_anexo_tira(pdfs_fora, cads, linhas) -> dict:
+    """{} sem PDF de fora; senão {pdfs, cads, linhas_da_base, dos_pdfs,
+    com_selo, casam, por_pdf}.
+
+    `linhas` = as linhas que o projeto tem agora ({ref_sheet, confidence}), ou
+    None quando a leitura da base falhou (os três números saem -1).
+    dos_pdfs = linhas cuja prancha é um dos PDF de fora; com_selo = as medidas
+    entre elas; casam = quantos desses PDF têm o nome de um dos CADs (igual,
+    ou um começa pelo outro); por_pdf = {pdf: linhas}, os 6 de mais linhas.
+    Função PURA."""
+    pdfs = [str(p) for p in (pdfs_fora or []) if str(p or "").strip()]
+    if not pdfs:
+        return {}
+    cads = [str(c) for c in (cads or []) if str(c or "").strip()]
+    out = {"pdfs": len(pdfs), "cads": len(cads), "linhas_da_base": -1, "dos_pdfs": -1,
+           "com_selo": -1,
+           "casam": sum(1 for p in pdfs if any(_mesma_folha_pelo_nome(p, c) for c in cads)),
+           "por_pdf": {}}
+    if linhas is None:
+        return out
+    radical = {}
+    for p in pdfs:
+        radical.setdefault(_radical_sem_copia(p), p)
+    por_pdf = {p: 0 for p in pdfs}
+    out.update(linhas_da_base=0, dos_pdfs=0, com_selo=0)
+    for it in linhas:
+        out["linhas_da_base"] += 1
+        ref = str(_campo_do_item(it, "ref_sheet", "") or "")
+        if not _RE_REF_DE_PDF.search(ref):
+            continue                    # linha de CAD com o mesmo nome não é do PDF
+        dono = radical.get(_radical_sem_copia(ref))
+        if dono is None:
+            continue
+        por_pdf[dono] += 1
+        out["dos_pdfs"] += 1
+        selo = _campo_do_item(it, "confidence", "")
+        if str(getattr(selo, "value", selo) or "").strip().lower() == "confirmado":
+            out["com_selo"] += 1
+    out["por_pdf"] = dict(sorted(por_pdf.items(), key=lambda kv: (-kv[1], kv[0]))[:6])
+    return out
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 #  O PDF que é a MESMA prancha de um CAD que a leitura já leu
 # ─────────────────────────────────────────────────────────────────────────────

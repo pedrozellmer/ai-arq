@@ -895,6 +895,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     # 13/11: parede da linha m² que calaria o alarme · PDF anexado que ficou
     # fora (as duas com a chave em 0, contadas)
     "motor:parede-minimo-linha-m2", "anexo:pdf-nao-lido",
+    # 13/12: os PDF que já estavam no projeto e o CAD anexado tira (só conta)
+    "anexo:pdf-antigo-fora",
     # 14/11: o mesmo código de esquadria contado em mapa/fachada/corte e na
     # planta (com a chave em 0, contado)
     "motor:esquadria-entre-pranchas",
@@ -12570,6 +12572,24 @@ def _job_medidos_count(job_id: str) -> int:
     except Exception as _e:
         print(f"[add-file] contagem de medidos falhou: {_e}")
         return -1
+
+
+def _linhas_da_base_do_anexo(job_id: str):
+    """[{ref_sheet, confidence}] das linhas que o projeto tem AGORA, ou None se
+    a leitura falhou. Só alimenta o registro `anexo:pdf-antigo-fora`: quem
+    decide alguma coisa sobre a base continua usando `_job_medidos_count`."""
+    try:
+        import urllib.request as _url
+        _q = (f"{SUPABASE_URL}/rest/v1/project_items?job_id=eq.{job_id}"
+              f"&select=ref_sheet,confidence")
+        _r = _url.Request(_q, method="GET")
+        _r.add_header("apikey", SUPABASE_KEY)
+        _r.add_header("Authorization", f"Bearer {SUPABASE_SERVICE_ROLE_KEY}")
+        _linhas = _json.loads(_url.urlopen(_r, timeout=10).read().decode("utf-8"))
+        return list(_linhas) if isinstance(_linhas, list) else None
+    except Exception as _e:
+        print(f"[add-file] leitura da base pro registro falhou: {_e}")
+        return None
 
 
 def _complement_base_has_items(job_id: str) -> bool:
@@ -42103,6 +42123,35 @@ async def add_file_and_reprocess(job_id: str, request: Request, files: list[Uplo
                        "o CAD anexado é de outra disciplina — o(s) PDF(s) seguem na "
                        "leitura: %s" % ", ".join(os.path.basename(p) for p in _pdfs_ficam)[:300],
                        job_id, severity="info")
+        # 📏 13/12/2026 — OS PDF QUE JÁ ESTAVAM NO PROJETO E O CAD ANEXADO TIRA.
+        # 🩸 Um projeto de 4 PDF (206 linhas) recebeu o DWG de OUTRO desenho e
+        # voltou com 47: o anexo lê só o CAD, e o PDF antigo sai calado de
+        # propósito (ver logo abaixo). Não dava pra contar no banco quantas
+        # linhas cada anexo leva embora.
+        # 🚫 SÓ LOGA (ver `linhas_dos_pdfs_que_o_anexo_tira`): nenhum arquivo
+        # entra ou sai por causa disto. Try próprio; a leitura da base roda
+        # fora do laço de eventos.
+        try:
+            _pdfs_antigos_fora = [os.path.basename(p) for p in file_paths
+                                  if p.lower().endswith(".pdf") and p not in _pdfs_ficam
+                                  and os.path.basename(p) not in set(_enviados)]
+            if _pdfs_antigos_fora:
+                from engine_rules import linhas_dos_pdfs_que_o_anexo_tira as _pdfs_tira
+                _pt = _pdfs_tira(_pdfs_antigos_fora, [os.path.basename(c) for c in _cads],
+                                 await run_in_threadpool(_linhas_da_base_do_anexo, job_id))
+                if _pt:
+                    _log_error(
+                        "anexo:pdf-antigo-fora",
+                        ("pdfs=%d cads=%d linhas_da_base=%d dos_pdfs=%d com_selo=%d "
+                         "casam_pelo_nome=%d | pdfs=[%s] cads=[%s]" % (
+                             _pt["pdfs"], _pt["cads"], _pt["linhas_da_base"], _pt["dos_pdfs"],
+                             _pt["com_selo"], _pt["casam"],
+                             "; ".join("%s:%s" % (str(k)[:40], v)
+                                       for k, v in _pt["por_pdf"].items()),
+                             "; ".join(os.path.basename(c)[:40] for c in _cads[:4])))[:500],
+                        job_id, severity="info")
+        except Exception as _ept:
+            print(f"[add-file] registro do pdf antigo {job_id}: {_ept}")
         # 🩸 13/11/2026 — os PDF que a pessoa anexou AGORA e ficam de fora
         # saíam calados: ela via a mesma planilha sem saber por quê. Só os
         # deste pedido (`_enviados`): o PDF antigo de um projeto que começou em
