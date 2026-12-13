@@ -162,7 +162,12 @@ def test_pdfvec_memoria_e_diagnostico_nao_erro():
     """🪤 23/08: stage novo com severity padrão entope o painel 'Erros do motor'."""
     i = _SRC_MAIN.find("_STAGES_DIAGNOSTICO = frozenset(")
     assert i > 0
-    assert '"pdfvec:memoria"' in _SRC_MAIN[i:i + 2500]
+    # 13/12/2026: a lista inteira, até fechar. A janela fixa de 2.500
+    # caracteres reprovava quem só ACRESCENTASSE um nome antes deste.
+    fim = _SRC_MAIN.find("})", i)
+    assert fim > i
+    assert '"pdfvec:memoria"' in _SRC_MAIN[i:fim]
+    assert '"pdfvec:memoria"' not in _SRC_MAIN[i:i + 40], "controle: a fatia vazia reprova"
 
 
 # ── controles ─────────────────────────────────────────────────────────────
