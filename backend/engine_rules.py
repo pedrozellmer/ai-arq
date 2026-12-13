@@ -10880,6 +10880,115 @@ def vista_e_corte(titulo):
         _minusculo_sem_acento(_RE_SUBLINHADO_AUTOCAD.sub("", titulo or ""))))
 
 
+# 🩸 13/12/2026 — uma escola em 8 DXF exportados do Revit: 2 plantas, 5 cortes e
+# as elevações, um arquivo cada. As esquadrias contadas em cada corte e nas
+# elevações viraram linha com selo, ao lado das mesmas peças nas plantas (91
+# linhas de esquadria com selo, 83 delas com o aviso de repetição).
+# O registro `motor:vistas-do-revit` não viu: ele lê o nome da VISTA dentro do
+# nome do bloco, e ali a vista se chama só "dd", "ee" — a palavra "corte" está
+# no NOME DO ARQUIVO (5 de 6 arquivos saíram `cortes=0 sem_tipo=[dd; ee]`). E a
+# régua que tira do corte a família que a planta já conta
+# (`dwg_extractor.aplicar_leitura_por_folha`) compara DENTRO do arquivo: aqui a
+# planta era outro arquivo do projeto.
+# 🔑 SÓ MEDE (log `motor:corte-entre-arquivos`): nos arquivos que o nome diz
+# serem de corte, seção, elevação ou fachada, quantas peças são de família que
+# os OUTROS arquivos de CAD do projeto também contam, e quantas linhas da
+# planilha vieram deles. Não decide nada.
+# 🪤 "vista" no nome NÃO entra (no Revit é também nome de vista de planta). O
+# nome que diz planta junto ("PLANTA E CORTES") fica do lado dos outros.
+# 🪤 Borda por LETRA, não `\b`: "corte1" e "corte_aa" são corte.
+_RE_ARQUIVO_DE_CORTE = _re.compile(
+    r"(?<![a-z])(?:cortes?|secao|secoes|sections?|elevacao|elevacoes|elev|fachadas?)(?![a-z])")
+_UNIDADES_DE_PECA_CONTADA = frozenset({"un", "und", "pç", "pc", "cj"})
+
+
+def arquivo_de_corte_pelo_nome(nome) -> bool:
+    """O NOME do arquivo (ou do `ref_sheet`) diz que ele é só de corte, seção,
+    elevação ou fachada? "corte dd.dxf" → True; "PLANTA E CORTES.dxf" → False."""
+    t = _re.sub(r"[\W_]+", " ", radical_da_prancha(nome))
+    return bool(_RE_ARQUIVO_DE_CORTE.search(t)) and not _RE_DESENHO_PLANTA.search(t)
+
+
+def corte_entre_arquivos(familias_por_arquivo) -> dict:
+    """{} sem arquivo de corte pelo nome ou sem outro arquivo com peça na conta;
+    senão {cortes, outros, pecas, na_planta, cabe, so_no_corte, arquivos, familias}.
+
+    `familias_por_arquivo` = {arquivo: {família: peças na conta}}.
+    pecas = peças na conta dos arquivos de corte; na_planta = as de família que
+    algum OUTRO arquivo também conta; cabe = dessas, as de família em que o
+    arquivo de corte mostra NO MÁXIMO o que os outros contam, somados (a
+    elevação que mostra mais que a planta é o único registro do resto);
+    so_no_corte = as de família que só o corte tem;
+    arquivos = {arquivo de corte: [peças, na_planta, cabe]};
+    familias = {família: [nos cortes, nos outros]}, as 6 que mais repetem.
+    Função PURA."""
+    fam = {}
+    for arq, d in (familias_por_arquivo or {}).items():
+        limpo = {}
+        for f, n in (d or {}).items():
+            try:
+                n = int(n or 0)
+            except (TypeError, ValueError):
+                continue
+            if n > 0 and str(f).strip():
+                limpo[str(f)] = n
+        if limpo:
+            fam[str(arq)] = limpo
+    cortes = sorted(a for a in fam if arquivo_de_corte_pelo_nome(a))
+    outros = [a for a in fam if a not in cortes]
+    if not cortes or not outros:
+        return {}
+    fora = {}
+    for a in outros:
+        for f, n in fam[a].items():
+            fora[f] = fora.get(f, 0) + n
+    out = {"cortes": len(cortes), "outros": len(outros), "pecas": 0, "na_planta": 0,
+           "cabe": 0, "so_no_corte": 0, "arquivos": {}, "familias": {}}
+    repete = {}
+    for a in cortes:
+        pecas = sum(fam[a].values())
+        na = sum(n for f, n in fam[a].items() if f in fora)
+        cabe = sum(n for f, n in fam[a].items() if f in fora and n <= fora[f])
+        out["arquivos"][a] = [pecas, na, cabe]
+        out["pecas"] += pecas
+        out["na_planta"] += na
+        out["cabe"] += cabe
+        for f, n in fam[a].items():
+            if f in fora:
+                repete[f] = repete.get(f, 0) + n
+    out["so_no_corte"] = out["pecas"] - out["na_planta"]
+    out["familias"] = {f: [n, fora[f]] for f, n in
+                       sorted(repete.items(), key=lambda kv: (-kv[1], kv[0]))[:6]}
+    return out
+
+
+def linhas_de_arquivo_de_corte(items) -> dict:
+    """As linhas de CONTAGEM (un, pç, cj) com quantidade que vieram de prancha
+    que o nome diz ser de corte/elevação: {linhas, com_selo, un_com_selo,
+    com_aviso} — com_aviso = as com selo que já levam um dos avisos de
+    repetição. Só conta. Função PURA."""
+    out = {"linhas": 0, "com_selo": 0, "un_com_selo": 0, "com_aviso": 0}
+    for it in items or []:
+        if str(_campo_do_item(it, "unit", "") or "").strip().lower() not in _UNIDADES_DE_PECA_CONTADA:
+            continue
+        try:
+            q = float(_campo_do_item(it, "quantity", 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        if q <= 0 or not arquivo_de_corte_pelo_nome(_campo_do_item(it, "ref_sheet", "")):
+            continue
+        out["linhas"] += 1
+        selo = _campo_do_item(it, "confidence", "")
+        if str(getattr(selo, "value", selo) or "").strip().lower() != "confirmado":
+            continue
+        out["com_selo"] += 1
+        out["un_com_selo"] += int(round(q))
+        obs = str(_campo_do_item(it, "observations", "") or "")
+        if "Este serviço aparece em" in obs or MARCA_MESMA_ESQUADRIA in obs:
+            out["com_aviso"] += 1
+    return out
+
+
 # 🩸 08/12/2026 — uma folha de PDF só com cortes e fachadas de uma casa teve os
 # retângulos dos cortes lidos como 15 cômodos (83 m²), e a medida foi pro piso,
 # pro contrapiso e pra laje. A medição vetorial do PDF não sabe o que a folha

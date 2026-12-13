@@ -9939,6 +9939,26 @@ def vistas_do_revit(blocks) -> dict:
     return out
 
 
+# 13/12/2026 — a família de cada peça na conta, pra comparar ENTRE os arquivos
+# de um projeto (log `motor:corte-entre-arquivos`, ver
+# `engine_rules.corte_entre_arquivos`). SÓ MEDE.
+def familias_na_conta(blocks) -> dict:
+    """{família: peças na conta}. No export do Revit a família é a "FAMÍLIA -
+    TIPO", sem o número e sem a vista (é o que é igual na planta e no corte);
+    senão, o nome do bloco sem o sufixo da biblioteca. Bloco anônimo ("*U12") e
+    peça zerada não entram. No máximo 400 famílias, as de mais peças."""
+    out = {}
+    for b in blocks or []:
+        n = int(getattr(b, "count", 0) or 0)
+        nome = str(getattr(b, "name", "") or "").strip()
+        if n <= 0 or not nome or nome.startswith("*"):
+            continue
+        f = familia_do_bloco(nome)
+        base = _peca_do_revit(f)[0] or f
+        out[base] = out.get(base, 0) + n
+    return dict(sorted(out.items(), key=lambda kv: (-kv[1], kv[0]))[:400])
+
+
 def copias_em_sombra(blocks, unit_factor, familia=None) -> dict:
     """A mesma planta desenhada 2 ou 3 vezes no modelo — SÓ MEDE, nada muda.
 

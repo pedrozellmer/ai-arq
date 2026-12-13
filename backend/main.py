@@ -811,6 +811,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:copia-entre-vistas",
     # 08/12: as vistas do export do Revit e as peças que cada uma deixou na conta
     "motor:vistas-do-revit",
+    # 13/12: o arquivo que o nome diz ser de corte e as peças que os outros já contam
+    "motor:corte-entre-arquivos",
     # 06/12: o código de 2 caracteres ("J1", "P1") que a seção de textos corta
     "motor:codigo-curto",
     # 06/12: código de peça × linha de quadro/legenda, casado pela posição (o alcance)
@@ -17541,6 +17543,7 @@ def process_job(job_id: str, file_paths: list[str], work_dir: str,
                 _escala_arqs = []   # 21/08: como a escala de cada prancha foi decidida
                 _pilares_por_folha = {}   # 19/10: arquivo → {seção: pilares contados}
                 _blocos_para_aviso = {}   # 18/10: tipo de bloco → peças, somado no job
+                _familias_por_arquivo = {}   # 13/12: arquivo → {família: peças na conta}
                 # 🔑 22/09/2026 — O QUE O MOTOR MEDIU, guardado pra depois.
                 # `extraction` morre no fim de cada volta (`del extraction`, por
                 # causa da RAM), e a chave do selo só roda no FIM do job, depois
@@ -18450,6 +18453,15 @@ def process_job(job_id: str, file_paths: list[str], work_dir: str,
                             _blocos_para_aviso[_fa] = _blocos_para_aviso.get(_fa, 0) + int(_n)
                     except Exception as _ebl:
                         print(f"[bloco-sem-linha] {os.path.basename(dxf_path)}: nao guardei ({_ebl})")
+                    # 13/12: a família de cada peça na conta deste arquivo, pra ver
+                    # no fim o que o arquivo de corte repete dos outros arquivos
+                    # do projeto (`corte_entre_arquivos`). Só guarda. Try próprio.
+                    try:
+                        from dwg_extractor import familias_na_conta as _fam_conta
+                        _familias_por_arquivo[_dxf_nome] = _fam_conta(
+                            getattr(extraction, "blocks", None) or [])
+                    except Exception as _efc:
+                        print(f"[corte-entre-arquivos] {os.path.basename(dxf_path)}: nao guardei ({_efc})")
 
                     # 2. Enviar pro Claude interpretar
                     jobs.update_field(job_id, progress=dxf_mid)
@@ -23921,6 +23933,38 @@ bloco — só cite os que estão no inventário deste arquivo."""
                             + [_aviso_sem_linha(_faltam)])
             except Exception as _ebsl:
                 print(f"[bloco-sem-linha] nao-fatal: {_ebsl}")
+
+        # 📏 13/12/2026 — O ARQUIVO QUE O NOME DIZ SER DE CORTE OU ELEVAÇÃO e as
+        # peças dele que os outros arquivos de CAD do projeto também contam.
+        # 🚫 SÓ LOGA: não tira peça, linha nem selo (ver `corte_entre_arquivos`).
+        # Tirado aqui, com a planilha pronta, pra dizer também quantas linhas
+        # vieram desses arquivos. Try próprio.
+        try:
+            try:
+                _fpa = _familias_por_arquivo
+            except NameError:
+                _fpa = {}                 # job sem CAD: nada a medir
+            if _fpa:
+                from engine_rules import (corte_entre_arquivos as _corte_arqs,
+                                          linhas_de_arquivo_de_corte as _linhas_corte)
+                _ca = _corte_arqs(_fpa)
+                if _ca:
+                    _lc = _linhas_corte(all_items)
+                    _log_error(
+                        "motor:corte-entre-arquivos",
+                        "cortes=%d outros=%d pecas=%d na_planta=%d cabe=%d so_no_corte=%d | "
+                        "linhas_un=%d com_selo=%d un_com_selo=%d com_aviso=%d | "
+                        "arquivos=[%s] familias=[%s]" % (
+                            _ca["cortes"], _ca["outros"], _ca["pecas"], _ca["na_planta"],
+                            _ca["cabe"], _ca["so_no_corte"],
+                            _lc["linhas"], _lc["com_selo"], _lc["un_com_selo"], _lc["com_aviso"],
+                            "; ".join("%s:%s/%s/%s" % (str(k)[:30], v[0], v[1], v[2])
+                                      for k, v in list(_ca["arquivos"].items())[:8]),
+                            "; ".join("%s:%s/%s" % (str(k)[:40], v[0], v[1])
+                                      for k, v in list(_ca["familias"].items())[:6])),
+                        job_id, severity="info")
+        except Exception as _eca:
+            print(f"[corte-entre-arquivos] log falhou (nao-fatal): {_eca}")
 
         # 📏 06/12/2026 — A CONTAGEM LARANJA COM O BLOCO FONTE NO MESMO NÚMERO.
         # 🚫 SÓ LOGA: não promove nada (ver `contagem_com_bloco_citado`). Tirado
