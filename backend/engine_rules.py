@@ -8396,8 +8396,11 @@ MARCA_LAYER_DESLIGADO = "⚠ LAYER DESLIGADO NO DESENHO"
 MARCA_BLOCO_FORA_DAS_PRANCHAS = "⚠ PEÇA FORA DAS PRANCHAS"
 #: 🩸 19/11/2026 — ver `selo_apos_bloco_descartado`.
 MARCA_BLOCO_DESCARTADO = "⚠ BLOCO QUE O MOTOR NÃO CONTOU"
+#: 🩸 14/12/2026 — ver `selo_apos_bloco_de_indicacao`.
+MARCA_BLOCO_DE_INDICACAO = "⚠ SÍMBOLO DE INDICAÇÃO"
 MARCAS_DE_REBAIXAMENTO = (MARCA_NUMERO_DO_QUADRO, MARCA_LAYER_DESLIGADO,
                           MARCA_BLOCO_FORA_DAS_PRANCHAS, MARCA_BLOCO_DESCARTADO,
+                          MARCA_BLOCO_DE_INDICACAO,
                           MARCA_PECA_SEM_BLOCO, MARCA_LAYER_SEM_NOME, MARCA_TUBO_FACE_DUPLA,
                           MARCA_CONTORNO_DE_PECA, MARCA_MOLDURA_OU_LIMITE,
                           MARCA_TRAVESSA_DE_ESTEIRA, MARCA_PAREDE_ESPESSA, MARCA_GRADE_DE_TABELA,
@@ -9581,6 +9584,56 @@ def selo_apos_bloco_descartado(conf, obs, quantity, unit, descartados, blocos):
              "contagem (bloco '%s') — não passou pelos filtros. Confira nas pranchas. "
              % (MARCA_BLOCO_DESCARTADO, nome))
     return "estimado", aviso + str(obs or ""), True
+
+
+# 🩸 14/12/2026 — prédio com a planta dentro de bloco. O símbolo que APONTA a
+# porta corta-fogo no desenho (bloco com nome de indicação) saiu como a própria
+# peça em mais de dez linhas, de 13 a 122 un, seis com selo de medido. A marca
+# aponta a peça: pode haver mais de uma por peça (uma em cada vista), ou
+# nenhuma. 📏 90 dias, pelo banco (piso: só a linha que traz o nome logo depois
+# de "bloco"): 28 linhas de contagem citando bloco com nome assim, 13 com selo,
+# em até 8 projetos ("indicador de subida/descida/passagem" do eletroduto,
+# "ind. de acesso", "ind. pilar nasce").
+# 🔑 Só o nome que COMEÇA por IND / IND. / INDICADOR / INDICAÇÃO, com separador
+# depois: "INDIVIDUAL", "INDUÇÃO", "INDUSTRIAL" e "INDESQ2" não são. "Símbolo"
+# e "seta" ficam de fora de propósito: o símbolo de vaga pintado no piso e a
+# seta de fluxo são serviço.
+_RE_NOME_DE_INDICACAO = _re.compile(
+    r"^\s*ind(?:ica(?:dor(?:es)?|cao|coes))?(?=$|[\s._\-])")
+
+
+def nome_de_bloco_de_indicacao(nome) -> bool:
+    """O nome do bloco diz que ele é a marca que APONTA uma peça ("IND. PCF",
+    "IND PILAR NASCE", "Indicador de subida")?"""
+    return bool(_RE_NOME_DE_INDICACAO.match(_minusculo_sem_acento(str(nome or ""))))
+
+
+def selo_apos_bloco_de_indicacao(conf, obs, quantity, unit, nomes):
+    """A contagem cujo bloco FONTE é um símbolo de indicação não sai medida.
+    Devolve `(conf, obs, rebaixou)`.
+
+    `nomes` = todos os nomes de bloco que a IA pode ter citado: os reais da
+    extração e os que a CONTAGEM DE BLOCOS mostra
+    (`grupos_da_contagem_de_blocos`). Só o bloco FONTE da linha decide
+    (`bloco_fonte_da_linha`): o símbolo citado de passagem não rebaixa.
+    🔑 SÓ REBAIXA: o número é a contagem das marcas e pode até coincidir com o
+    das peças; quem confere é a pessoa. Não mexe na quantidade, não apaga.
+    O essencial vai nos primeiros 110 caracteres (é o que a revisão mostra).
+    """
+    if conf != "confirmado" or not nomes:
+        return conf, obs, False
+    if str(unit or "").strip().lower() not in _UNIDADES_DE_BLOCO:
+        return conf, obs, False
+    t = str(obs or "")
+    if not _RE_CITA_BLOCO.search(t):
+        return conf, obs, False
+    fonte = bloco_fonte_da_linha(t, nomes)
+    if not fonte or not nome_de_bloco_de_indicacao(fonte):
+        return conf, obs, False
+    aviso = ("%s: o bloco contado ('%s') tem nome de marca que APONTA a peça no "
+             "desenho, não de peça. Uma peça pode ter mais de uma marca, ou nenhuma: "
+             "confira a quantidade. " % (MARCA_BLOCO_DE_INDICACAO, str(fonte)[:40]))
+    return "estimado", aviso + t, True
 
 
 def selo_apos_bloco_fora_das_pranchas(conf, obs, quantity, unit, fora, blocos):

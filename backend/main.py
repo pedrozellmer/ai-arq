@@ -826,6 +826,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:contagem-fica-em-unidade",
     # 14/12: a contagem da família de blocos que saiu marcada como anotação
     "motor:contagem-somada-de-bloco",
+    # 14/12: a contagem com selo cujo bloco fonte é símbolo de indicação
+    "motor:bloco-de-indicacao",
     # 13/12: linhas de metro zeradas depois que perderam o "foi medido"
     "motor:frase-da-anotacao-em-branco",
     # 06/12: o código de 2 caracteres ("J1", "P1") que a seção de textos corta
@@ -11467,6 +11469,8 @@ _CHAVES_AVALIAVEIS = frozenset({
     "CONTAGEM_FORA_DAS_PRANCHAS_REBAIXA",
     # 19/11: linha que repete a contagem de bloco dinâmico descartado sai laranja
     "SELO_BLOCO_DESCARTADO_REBAIXA",
+    # 14/12: contagem cujo bloco fonte é símbolo de indicação sai laranja
+    "SELO_BLOCO_DE_INDICACAO_REBAIXA",
     # 06/12: linha que diz que o próprio valor é pequeno demais não leva selo
     "VALOR_PEQUENO_NAO_LEVA_SELO",
     # 07/12: selo da tabela impressa só em quem leu a quantidade na tabela
@@ -19247,6 +19251,20 @@ bloco — só cite os que estão no inventário deste arquivo."""
                             _blocos_descart = {}
                         _liga_descart = _chave_do_job(job_id, "SELO_BLOCO_DESCARTADO_REBAIXA") == "1"
                         _linhas_descart = []
+                        # 🩸 14/12/2026: os nomes de bloco deste arquivo, quando
+                        # algum é símbolo de INDICAÇÃO ("IND. …", "Indicador de …")
+                        # — a contagem dele só rebaixa, e só com
+                        # SELO_BLOCO_DE_INDICACAO_REBAIXA=1. Vão TODOS os nomes:
+                        # quem decide é o bloco fonte da linha.
+                        try:
+                            from engine_rules import nome_de_bloco_de_indicacao as _e_ind
+                            _nomes_ind = set(_blocos_n) | set(_soma_bl.get("grupos") or {})
+                            if not any(_e_ind(_n) for _n in _nomes_ind):
+                                _nomes_ind = set()
+                        except Exception:
+                            _nomes_ind = set()
+                        _liga_ind = _chave_do_job(job_id, "SELO_BLOCO_DE_INDICACAO_REBAIXA") == "1"
+                        _linhas_ind = []
                         # 🩸 12/10/2026: as quantidades ESCRITAS nos quadros que o
                         # motor leu neste arquivo — a linha com um desses números e
                         # selo de medido só fica se a geometria citada der o mesmo
@@ -19611,6 +19629,18 @@ bloco — só cite os que estão no inventário deste arquivo."""
                                         if _liga_descart:
                                             conf, obs_raw = _conf_bd, _obs_bd
                                             _rebaixado_pela_fonte = True
+                                # 🩸 14/12/2026: a contagem com selo cujo bloco FONTE
+                                # é símbolo de indicação — só rebaixa, e só com a chave.
+                                if _nomes_ind:
+                                    from engine_rules import (
+                                        selo_apos_bloco_de_indicacao as _regra_ind)
+                                    _conf_in, _obs_in, _era_ind = _regra_ind(
+                                        conf, obs_raw, qty, normalized_unit, _nomes_ind)
+                                    if _era_ind:
+                                        _linhas_ind.append("%s=%s" % (str(desc)[:28], qty))
+                                        if _liga_ind:
+                                            conf, obs_raw = _conf_in, _obs_in
+                                            _rebaixado_pela_fonte = True
                                 # 🩸 12/10/2026: o número ESCRITO num quadro do desenho
                                 # não sai medido só porque a observação cita a contagem
                                 # — só se a geometria citada der o MESMO número.
@@ -19970,6 +20000,16 @@ bloco — só cite os que estão no inventário deste arquivo."""
                                            job_id, severity="info")
                         except Exception as _elsb:
                             print(f"[contagem-somada-de-bloco] log falhou (nao-fatal): {_elsb}")
+                        # 14/12: o alcance de SELO_BLOCO_DE_INDICACAO_REBAIXA.
+                        try:
+                            if _linhas_ind:
+                                _log_error("motor:bloco-de-indicacao",
+                                           f"arq={os.path.basename(dxf_path)} "
+                                           f"linhas={len(_linhas_ind)} liga={int(_liga_ind)} | "
+                                           + " · ".join(_linhas_ind[:8]),
+                                           job_id, severity="info")
+                        except Exception as _elin:
+                            print(f"[bloco-de-indicacao] log falhou (nao-fatal): {_elin}")
 
                         # ── CHECKPOINT DXF: guarda os itens + contribuições desta
                         # prancha pra retomada não recomeçar do zero. Só chega aqui
