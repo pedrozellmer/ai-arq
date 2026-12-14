@@ -73,6 +73,7 @@ from engine_rules import (
     layer_sem_nome as _layer_sem_nome,
     layers_que_nao_provam as _layers_que_nao_provam,
     contagem_de_bloco_citada as _contagem_de_bloco_citada,
+    contagem_somada_livra_da_anotacao as _soma_livra_da_anotacao,
     medida_de_comprimento_na_observacao as _medida_comprimento_obs,
     medida_e_base_de_calculo as _medida_e_base_de_calculo,
     AREA_UNITS_HONESTY as _AREA_UNITS_HONESTY,
@@ -823,6 +824,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:texto-alem-do-corte",
     # 13/12: a contagem de bloco que a troca de unidade pelo nome zeraria
     "motor:contagem-fica-em-unidade",
+    # 14/12: a contagem da família de blocos que saiu marcada como anotação
+    "motor:contagem-somada-de-bloco",
     # 13/12: linhas de metro zeradas depois que perderam o "foi medido"
     "motor:frase-da-anotacao-em-branco",
     # 06/12: o código de 2 caracteres ("J1", "P1") que a seção de textos corta
@@ -11485,6 +11488,9 @@ _CHAVES_AVALIAVEIS = frozenset({
     "PLANTA_EM_GRADE_NO_LAYOUT_NOVO",
     # 13/12: contagem de bloco provada não troca de unidade pelo nome do item
     "CONTAGEM_DE_BLOCO_FICA_EM_UNIDADE",
+    # 14/12: a contagem da família de blocos (um grupo ou a soma deles) não
+    # sai marcada como anotação por citar o layer do texto da especificação
+    "CONTAGEM_SOMADA_NAO_E_ANOTACAO",
 })
 _CHAVES_DA_AVALIACAO: dict = {}        # job de avaliação → {chave: "0" | "1"}
 
@@ -19164,6 +19170,19 @@ bloco — só cite os que estão no inventário deste arquivo."""
                             _blocos_n = extraction.get_block_summary() or {}
                         except Exception:
                             _blocos_n = {}
+                        # 14/12: os nomes e os números com que a CONTAGEM DE
+                        # BLOCOS mostrou cada peça — a prova da linha que cita a
+                        # FAMÍLIA (export do Revit) com o número de um grupo ou a
+                        # soma deles. 🛑 Chave em 0: só anota
+                        # (motor:contagem-somada-de-bloco).
+                        _soma_bl = {"liga": False, "grupos": {}, "achados": [], "outro": 0}
+                        try:
+                            from engine_rules import grupos_da_contagem_de_blocos as _grupos_cb
+                            _soma_bl["liga"] = (
+                                _chave_do_job(job_id, "CONTAGEM_SOMADA_NAO_E_ANOTACAO") == "1")
+                            _soma_bl["grupos"] = _grupos_cb(extraction.blocks)
+                        except Exception as _esb:
+                            print(f"[contagem-somada-de-bloco] nao-fatal: {_esb}")
                         # 06/12: o que a regra da soma poupa — com a chave em 0
                         # só ANOTA (motor:soma-poupada). "grupos" é a prova de que
                         # a contagem com "N nomes do conversor" é linha do extrator.
@@ -19496,7 +19515,13 @@ bloco — só cite os que estão no inventário deste arquivo."""
                                 elif _lys and all(_layer_is_anotacao(_l) or str(_l).upper() in _ly_cota
                                                   for _l in _lys) \
                                         and not _contagem_de_bloco_citada(
-                                            obs_raw, qty, normalized_unit, _blocos_n):
+                                            obs_raw, qty, normalized_unit, _blocos_n) \
+                                        and not _soma_livra_da_anotacao(
+                                            obs_raw, qty, normalized_unit, _soma_bl,
+                                            todos=_blocos_n):
+                                    # 14/12: a 2ª prova só é chamada na linha que
+                                    # a 1ª não livrou; com a chave em 0 ela anota
+                                    # e responde não (a marca segue como antes)
                                     conf = "estimado"
                                     _rebaixado_pela_fonte = True
                                     from engine_rules import frase_da_fonte_anotacao as _fr_anot
@@ -19932,6 +19957,19 @@ bloco — só cite os que estão no inventário deste arquivo."""
                                            job_id, severity="info")
                         except Exception as _elsp:
                             print(f"[soma-poupada] log falhou (nao-fatal): {_elsp}")
+                        # 14/12: o alcance de CONTAGEM_SOMADA_NAO_E_ANOTACAO.
+                        # Try próprio, depois do laço, pelo mesmo motivo.
+                        try:
+                            if _soma_bl.get("achados") or _soma_bl.get("outro"):
+                                _log_error("motor:contagem-somada-de-bloco",
+                                           f"arq={os.path.basename(dxf_path)} "
+                                           f"linhas={len(_soma_bl['achados'])} "
+                                           f"outro_numero={int(_soma_bl.get('outro') or 0)} "
+                                           f"liga={int(bool(_soma_bl.get('liga')))} | "
+                                           + " · ".join(_soma_bl["achados"][:8]),
+                                           job_id, severity="info")
+                        except Exception as _elsb:
+                            print(f"[contagem-somada-de-bloco] log falhou (nao-fatal): {_elsb}")
 
                         # ── CHECKPOINT DXF: guarda os itens + contribuições desta
                         # prancha pra retomada não recomeçar do zero. Só chega aqui

@@ -8940,6 +8940,111 @@ def contagem_de_bloco_citada(obs, quantity, unit, blocos, todos=None):
     return ""
 
 
+def grupos_da_contagem_de_blocos(blocos) -> dict:
+    """{nome que a seção CONTAGEM DE BLOCOS mostra: [contagem de cada grupo]}.
+
+    O nome é a RAIZ quando a definição tem assinatura ("FAMÍLIA - TIPO-<id>" →
+    "FAMÍLIA") e o nome real quando não tem. A mesma raiz com N definições
+    diferentes sai em N linhas ("raiz (tipo 1)", "raiz (tipo 2)"…), uma
+    contagem cada: a lista traz as N, da maior pra menor.
+    🔑 A mesma receita do extrator (`chave_do_grupo_de_bloco`). O bloco com
+    largura sai na seção ESQUADRIAS, com o nome real, e fica de fora daqui."""
+    soma, assin, esquadria = {}, {}, set()
+    for b in (blocos or []):
+        nome = getattr(b, "name", "")
+        soma[nome] = soma.get(nome, 0) + (getattr(b, "count", 0) or 0)
+        assin[nome] = getattr(b, "assinatura", "")
+        if (getattr(b, "width_m", 0) or 0) > 0:
+            esquadria.add(nome)
+    grupos = {}
+    for nome, n in soma.items():
+        if nome in esquadria:
+            continue
+        ch = chave_do_grupo_de_bloco(nome, assin.get(nome, ""))
+        grupos[ch] = grupos.get(ch, 0) + int(n)
+    por_nome = {}
+    for (rotulo, _a), n in grupos.items():
+        por_nome.setdefault(str(rotulo), []).append(n)
+    return {r: sorted(ns, reverse=True) for r, ns in por_nome.items()}
+
+
+def contagem_somada_de_bloco_citada(obs, quantity, unit, grupos, todos=None):
+    """`(nome, modo)` quando o número da linha é a contagem de blocos do nome
+    que a seção CONTAGEM DE BLOCOS mostrou pra IA; `("", …)` quando não é.
+
+    🩸 14/12/2026 — planta de alvenaria exportada do Revit. A IA escreveu
+    "Fonte: contagem de INSERTs dos blocos <família>. Soma: tipo 1 = 851 un +
+    tipo 2 = 257 un + … = 1.130 un. Especificação confirmada pelo texto … (layer
+    de texto)". O número é a soma das linhas "família (tipo N)" da contagem de
+    blocos; o único LAYER citado é o do texto que confirma a especificação. A
+    trava de anotação olha os layers, e `contagem_de_bloco_citada` não livrou:
+    ela procura o nome REAL do bloco ("FAMÍLIA - TIPO-<id>-<vista>"), que a IA
+    nunca vê — o prompt mostra a raiz — e um número só. Cinco linhas de bloco
+    contado saíram com "a linha vem de uma anotação do desenho, não de medição".
+    📏 Teto do alcance em 90 dias: 117 linhas de contagem com a marca citando
+    bloco, em 41 projetos (o banco não guarda a contagem pra provar cada uma).
+
+    🔑 A prova é o mesmo PAR de sempre, com o nome que a IA leu: `grupos` =
+    `grupos_da_contagem_de_blocos`; o bloco FONTE da linha
+    (`bloco_fonte_da_linha`) é um desses nomes, e a quantidade é
+      · "grupo": a contagem de um dos grupos dele; ou
+      · "total": a soma de TODOS os grupos dele (2 ou mais).
+    Soma de PARTE dos grupos não prova (`("", "outro_numero")`: o registro
+    conta, pra decidir depois). Nome de 1 ou 2 letras não é identidade.
+    🚫 Não promove: só diz que o número não veio de anotação. A linha que soma
+    tipos segue pela regra da soma, com a frase dela.
+    """
+    if str(unit or "").strip().lower() not in _UNIDADES_DE_BLOCO:
+        return "", ""
+    t = str(obs or "")
+    if not _RE_CITA_BLOCO.search(t):
+        return "", ""
+    try:
+        q = float(quantity)
+    except (TypeError, ValueError):
+        return "", ""
+    if q <= 0 or q != int(q):
+        return "", ""
+    grupos = grupos or {}
+    fonte = bloco_fonte_da_linha(t, set(grupos) | set(todos or ()))
+    ns = grupos.get(fonte) if fonte else None
+    if not ns or len(str(fonte).strip()) < _ROTULO_MINIMO:
+        return "", ""
+    try:
+        ns = [int(n) for n in ns]
+    except (TypeError, ValueError):
+        return "", ""
+    if int(q) in ns:
+        return str(fonte), "grupo"
+    if len(ns) >= 2 and int(q) == sum(ns):
+        return str(fonte), "total"
+    return "", "outro_numero"
+
+
+def contagem_somada_livra_da_anotacao(obs, quantity, unit, estado, todos=None) -> bool:
+    """A linha fica SEM a marca de anotação porque o número é a contagem de
+    blocos da família citada? Só responde sim com a chave ligada.
+
+    `estado` = {"liga": bool, "grupos": {...}, "achados": [...], "outro": int},
+    um por arquivo. Desligada (o padrão), ANOTA em `achados` a linha que teria
+    livrado ("modo:nome=quantidade") e devolve False: nada muda. `outro` conta
+    a linha que cita a família com um número que não é grupo nem total.
+    🔑 A decisão inteira mora aqui: o laço do motor não roda em teste.
+    """
+    try:
+        nome, modo = contagem_somada_de_bloco_citada(
+            obs, quantity, unit, (estado or {}).get("grupos"), todos=todos)
+    except Exception:
+        return False
+    if not nome:
+        if modo == "outro_numero":
+            estado["outro"] = int(estado.get("outro") or 0) + 1
+        return False
+    estado.setdefault("achados", []).append(
+        "%s:%s=%d" % (modo, str(nome)[:30], int(float(quantity))))
+    return bool(estado.get("liga"))
+
+
 def selo_apos_amostra_de_legenda(conf, obs, quantity, unit, amostras, blocos):
     """A contagem de bloco que inclui o SÍMBOLO desenhado na legenda não sai
     medida. Devolve `(conf, obs, rebaixou)`.
