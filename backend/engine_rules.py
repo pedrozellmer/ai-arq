@@ -1909,8 +1909,14 @@ def layer_is_anotacao(layer_name) -> bool:
 MARCA_FONTE_ANOTACAO = "⚠ FONTE = ANOTAÇÃO DO DESENHO (texto/cota/legenda/hachura)"
 
 
-def frase_da_fonte_anotacao(unidade) -> str:
+def frase_da_fonte_anotacao(unidade, quantidade=None) -> str:
     """O aviso da linha cuja fonte citada é só layer de anotação.
+
+    🩸 13/12/2026: em metro a frase dizia "o comprimento foi medido" também
+    na linha que saiu EM BRANCO, ao lado da leitura dizendo "comprimento não
+    medido no DXF". 📏 90 dias: 323 linhas em 69 projetos. Com `quantidade`
+    zero a frase só diz de onde a linha vem. Sem `quantidade` (None), o
+    comportamento é o de antes.
 
     🩸 05/11/2026: a frase dizia "o comprimento foi medido, mas do desenho da
     anotação" em TODA linha — "Split a instalar 1 un" e "Envidraçamento da
@@ -1919,6 +1925,15 @@ def frase_da_fonte_anotacao(unidade) -> str:
     frase é verdadeira (o comprimento do layer É somado) e fica."""
     u = str(unidade or "").strip().lower()
     if u in ("m", "ml", "m.l."):
+        if quantidade is not None:
+            try:
+                _em_branco = float(quantidade or 0) <= 0
+            except (TypeError, ValueError):
+                _em_branco = False
+            if _em_branco:
+                return (MARCA_FONTE_ANOTACAO + ", não elemento construído — a linha "
+                        "vem de uma anotação do desenho. Confirme o serviço e a "
+                        "quantidade.")
         return (MARCA_FONTE_ANOTACAO + ", não elemento construído — o comprimento "
                 "foi medido, mas do desenho da anotação. Confirme o serviço e a quantidade.")
     return (MARCA_FONTE_ANOTACAO + ", não elemento construído — a linha vem de uma "
@@ -2391,6 +2406,70 @@ def quantidade_apos_troca_de_unidade(qtd, de, para, descricao=""):
         "entregar um número que mede outra coisa."
         % (_n, de, para, _NOME_DA_GRANDEZA.get(g_de, g_de),
            _NOME_DA_GRANDEZA.get(g_para, g_para)))
+
+
+#: O começo da nota da linha que ficou em unidade. A fusão de linhas iguais
+#: procura esta marca para não trocar a unidade depois (ver `main.py`,
+#: "Fundir família"): sem isso, duas linhas "Soleira — 4 un" fundidas
+#: sairiam "4 ml", o número de contagem carimbado em metro.
+MARCA_CONTAGEM_MANTIDA = "ℹ CONTAGEM DE PEÇAS"
+
+
+def nota_da_contagem_mantida(quantidade, de, para) -> str:
+    """A frase da linha que ficou em unidade (vai na FRENTE da observação)."""
+    try:
+        q = float(quantidade)
+        _n = ("%g" % q) if q == int(q) else ("%.2f" % q)
+    except (TypeError, ValueError):
+        _n = str(quantidade)
+    _g = _NOME_DA_GRANDEZA.get(grandeza_da_unidade(para), "medida")
+    return (MARCA_CONTAGEM_MANTIDA + ", não %s: a leitura contou %s %s no desenho. "
+            "Este item costuma ser orçado em %s: multiplique pelo tamanho da peça "
+            "antes de precificar." % (_g, _n, str(de or "un").strip(), str(para).strip()))
+
+
+def unidade_da_fusao_com_contagem_mantida(unidades, observacoes, escolhida):
+    """A unidade da linha fundida. Se todas as linhas da família têm a MESMA
+    unidade e alguma carrega a nota da contagem mantida, a unidade fica;
+    senão vale a `escolhida` (a de antes)."""
+    us = {" ".join(str(u or "").split()).lower() for u in (unidades or [])}
+    if len(us) != 1:
+        return escolhida
+    if not any(MARCA_CONTAGEM_MANTIDA in str(o or "") for o in (observacoes or [])):
+        return escolhida
+    return list(unidades)[0]
+
+
+def contagem_que_a_troca_de_unidade_zeraria(obs, quantidade, de, para, blocos,
+                                            descricao="") -> str:
+    """A linha é a CONTAGEM de um bloco que a extração também contou, e a
+    troca de unidade pelo nome do item ia zerá-la? Devolve o nome do bloco,
+    ou "".
+
+    🩸 13/12/2026: "Soleira de granito — 4 un", fonte "4 INSERTs do bloco
+    SOLEIRA". `_normalize_unit_for_item` troca para `ml` (soleira é palavra
+    de item linear) e `quantidade_apos_troca_de_unidade` zera, porque
+    contagem não é comprimento. As duas regras estão certas sozinhas; juntas
+    tiram da coluna uma contagem que o desenho prova.
+    📏 90 dias, CAD: 402 linhas (soleira 157 em 16 projetos, perfil 73, piso
+    53, eletrocalha 31); em 393 a observação cita o bloco. O cliente editou
+    9 e preencheu as 9.
+
+    🔑 A prova é a de `contagem_de_bloco_citada`: o bloco citado existe na
+    extração E a quantidade é IGUAL à contagem dele. Contar é base legítima
+    de qualquer item físico (`tipo_de_conflito_de_unidade`, 04/09): a linha
+    em `un` contra um serviço em metro recebe o aviso de base de medição.
+    🪤 O piso tátil com a placa escrita na descrição fica de fora: ali a
+    troca já vira conta (peças × placa), que é melhor que a contagem.
+    """
+    if grandeza_da_unidade(de) != "contagem":
+        return ""
+    g_para = grandeza_da_unidade(para)
+    if g_para in (None, "contagem"):
+        return ""
+    if g_para == "area" and placa_de_piso_tatil(descricao):
+        return ""
+    return contagem_de_bloco_citada(obs, quantidade, de, blocos) or ""
 
 
 def unidade_conflita_com_sinapi(unidade_item, unidade_sinapi):

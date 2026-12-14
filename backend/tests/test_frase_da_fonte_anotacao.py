@@ -42,5 +42,31 @@ def test_a_frase_nova_nao_vira_nome_de_layer():
 
 
 def test_o_motor_usa_a_funcao_com_a_unidade_normalizada():
-    assert "_fr_anot(normalized_unit)" in _SRC
+    # 13/12: a quantidade da linha entra junto (linha em branco não diz "medido")
+    assert "_fr_anot(normalized_unit, qty)" in _SRC
+
+
+@pytest.mark.parametrize("q", [0, 0.0, "0", ""])
+def test_em_metro_e_em_branco_nao_diz_que_mediu(q):
+    f = er.frase_da_fonte_anotacao("ml", q)
+    assert f.startswith(er.MARCA_FONTE_ANOTACAO)
+    assert "medido" not in f and "comprimento" not in f
+    assert f.endswith("a linha vem de uma anotação do desenho. Confirme o serviço e a quantidade.")
+
+
+@pytest.mark.parametrize("q", [12.5, 1, "3,2", None])
+def test_CONTROLE_em_metro_com_comprimento_a_frase_e_a_de_antes(q):
+    assert er.frase_da_fonte_anotacao("ml", q) == er.frase_da_fonte_anotacao("ml")
+    assert "o comprimento foi medido" in er.frase_da_fonte_anotacao("ml", q)
+
+
+def test_fora_do_metro_a_quantidade_nao_muda_a_frase():
+    for u in ("un", "m²", "vb"):
+        assert er.frase_da_fonte_anotacao(u, 0) == er.frase_da_fonte_anotacao(u)
+
+
+def test_a_frase_da_linha_em_branco_nao_vira_nome_de_layer():
+    import main as m
+    obs = er.frase_da_fonte_anotacao("ml", 0) + " Fonte: nota no layer G-ANNO-TEXT."
+    assert m._layers_da_obs(obs) == ["G-ANNO-TEXT"], m._layers_da_obs(obs)
     assert "foi medido, mas do desenho da anotação. Confirme o \"" not in _SRC

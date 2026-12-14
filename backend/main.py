@@ -817,6 +817,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:rede-em-linha-dupla",
     # 13/12: o texto da página de PDF que fica além do corte que vai para a IA
     "motor:texto-alem-do-corte",
+    # 13/12: a contagem de bloco que a troca de unidade pelo nome zeraria
+    "motor:contagem-fica-em-unidade",
     # 06/12: o código de 2 caracteres ("J1", "P1") que a seção de textos corta
     "motor:codigo-curto",
     # 06/12: código de peça × linha de quadro/legenda, casado pela posição (o alcance)
@@ -9950,6 +9952,12 @@ def _consolidate_items(items: list, registro: list | None = None) -> list:
                                            _desempate_estavel(x)))
             units = [it.unit for it in fam]
             chosen_unit = _pick_best_unit(units, best.description)
+            # 13/12: a contagem de bloco que ficou em unidade não troca de
+            # unidade na fusão (o número de contagem sairia em metro)
+            from engine_rules import (
+                unidade_da_fusao_com_contagem_mantida as _un_fusao_ct)
+            chosen_unit = _un_fusao_ct(
+                units, [it.observations for it in fam], chosen_unit)
             unit_changed = len(set(units)) > 1
             variant_count = len(fam)
             obs_parts = [best.observations or ""]
@@ -11467,6 +11475,8 @@ _CHAVES_AVALIAVEIS = frozenset({
     "AREA_DA_ETIQUETA_NO_TEXTO",
     # 17/11: a grade só na prancha de layout novo (onde o A/B mostrou ganho)
     "PLANTA_EM_GRADE_NO_LAYOUT_NOVO",
+    # 13/12: contagem de bloco provada não troca de unidade pelo nome do item
+    "CONTAGEM_DE_BLOCO_FICA_EM_UNIDADE",
 })
 _CHAVES_DA_AVALIACAO: dict = {}        # job de avaliação → {chave: "0" | "1"}
 
@@ -19298,6 +19308,36 @@ bloco — só cite os que estão no inventário deste arquivo."""
                                 original_unit = item_data.get("unit", "vb")
                                 normalized_unit, unit_corrected = _normalize_unit_for_item(desc, original_unit)
                                 obs_raw = item_data.get("observations", "Fonte: DXF")
+                                # 🩸 13/12/2026 — A CONTAGEM DE BLOCO QUE A TROCA DE
+                                # UNIDADE ZERAVA ("Soleira — 4 un", 4 INSERTs do
+                                # bloco, virava `ml` e ia a branco). Ver
+                                # `engine_rules.contagem_que_a_troca_de_unidade_zeraria`.
+                                # 🛑 Nasce DESLIGADA: muda unidade e número. Desligada,
+                                # só registra onde teria agido.
+                                if unit_corrected:
+                                    try:
+                                        from engine_rules import (
+                                            contagem_que_a_troca_de_unidade_zeraria as _ct_zeraria)
+                                        _bloco_ct = _ct_zeraria(
+                                            obs_raw, qty, original_unit, normalized_unit,
+                                            _blocos_n, descricao=desc)
+                                        if _bloco_ct:
+                                            _liga_ct = _chave_do_job(
+                                                job_id, "CONTAGEM_DE_BLOCO_FICA_EM_UNIDADE")
+                                            _log_error(
+                                                "motor:contagem-fica-em-unidade",
+                                                "bloco=%s qtd=%s de=%s para=%s ligada=%s desc=%s" % (
+                                                    str(_bloco_ct)[:40], qty, original_unit,
+                                                    normalized_unit, _liga_ct, str(desc)[:60]),
+                                                job_id, severity="info")
+                                            if _liga_ct == "1":
+                                                from engine_rules import (
+                                                    nota_da_contagem_mantida as _nota_ct)
+                                                obs_raw = (_nota_ct(qty, original_unit, normalized_unit)
+                                                           + " " + obs_raw)
+                                                normalized_unit, unit_corrected = original_unit, False
+                                    except Exception as _ect:
+                                        print(f"[contagem-fica-em-unidade] falhou (nao-fatal): {_ect}")
                                 if unit_corrected:
                                     # IA escolheu unidade inconsistente com o tipo — marcar estimado
                                     # pra usuário conferir o número
@@ -19370,7 +19410,9 @@ bloco — só cite os que estão no inventário deste arquivo."""
                                     conf = "estimado"
                                     _rebaixado_pela_fonte = True
                                     from engine_rules import frase_da_fonte_anotacao as _fr_anot
-                                    obs_raw = _fr_anot(normalized_unit) + " " + obs_raw
+                                    # 13/12: com a quantidade em branco a frase não
+                                    # diz que o comprimento foi medido
+                                    obs_raw = _fr_anot(normalized_unit, qty) + " " + obs_raw
 
                                 # 🩸 22/10/2026 — PERÍMETRO DE TERRENO NÃO É PAREDE
                                 # (ver `engine_rules.parede_tirada_do_limite_do_terreno`).
