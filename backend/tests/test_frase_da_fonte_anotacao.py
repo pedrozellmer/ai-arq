@@ -70,3 +70,35 @@ def test_a_frase_da_linha_em_branco_nao_vira_nome_de_layer():
     obs = er.frase_da_fonte_anotacao("ml", 0) + " Fonte: nota no layer G-ANNO-TEXT."
     assert m._layers_da_obs(obs) == ["G-ANNO-TEXT"], m._layers_da_obs(obs)
     assert "foi medido, mas do desenho da anotação. Confirme o \"" not in _SRC
+
+
+# ── 13/12: a linha zerada DEPOIS de a frase nascer ────────────────────────
+_RESTO = " Fonte: comprimento do layer G-ANNO-TEXT. | Comprimento NÃO medido (estimado)."
+
+
+def test_a_linha_zerada_depois_perde_o_foi_medido():
+    antes = er.frase_da_fonte_anotacao("ml") + _RESTO
+    depois = er.frase_da_anotacao_apos_zerar(antes, "ml", 0)
+    assert "o comprimento foi medido" not in depois
+    assert depois == er.frase_da_fonte_anotacao("ml", 0) + _RESTO, "o resto da observação fica"
+
+
+@pytest.mark.parametrize("u, q", [("ml", 12.5), ("m", "3"), ("un", 0), ("m²", 0), ("ml", "x")])
+def test_CONTROLE_com_numero_ou_fora_do_metro_o_texto_nao_muda(u, q):
+    antes = er.frase_da_fonte_anotacao("ml") + _RESTO
+    assert er.frase_da_anotacao_apos_zerar(antes, u, q) == antes
+
+
+def test_CONTROLE_observacao_sem_a_frase_volta_igual():
+    for obs in ("", None, "Fonte: layer A-WALL, 12,5 m.", er.frase_da_fonte_anotacao("un")):
+        assert er.frase_da_anotacao_apos_zerar(obs, "ml", 0) == str(obs or "")
+
+
+def test_a_passada_final_fica_depois_do_selo_sem_medida_e_antes_da_planilha():
+    i = _SRC.index("_sem_medida = _selos_sem_medida(all_items)")
+    j = _SRC.index("_fr_apos_zerar(", i)
+    assert 0 < j - i < 3500, "a troca da frase saiu de perto da última passada"
+    assert "_it.quantity =" not in _SRC[j:j + 700] and "confidence" not in _SRC[j:j + 700], (
+        "a passada só troca texto")
+    k = _SRC.index("_STAGES_DIAGNOSTICO = frozenset({")
+    assert '"motor:frase-da-anotacao-em-branco"' in _SRC[k:_SRC.index("})", k)]

@@ -1940,6 +1940,32 @@ def frase_da_fonte_anotacao(unidade, quantidade=None) -> str:
             "anotação do desenho, não de medição. Confirme o serviço e a quantidade.")
 
 
+def frase_da_anotacao_apos_zerar(obs, unidade, quantidade) -> str:
+    """A observação de uma linha de metro que terminou EM BRANCO, sem a
+    afirmação de que o comprimento foi medido. Devolve o texto (igual, se
+    não há o que trocar).
+
+    🩸 13/12/2026: a frase nasce no laço dos itens, com a quantidade daquele
+    momento. Passadas posteriores zeram a linha (a honestidade do metro
+    linear, por exemplo) e a frase ficava. 📏 Das 323 linhas em branco com a
+    frase em 90 dias, 24 trazem a marca de uma dessas passadas e 128 não
+    trazem marca nenhuma: só a passada final, com a quantidade final, cobre.
+    🚫 Não mexe em número nem em selo.
+    """
+    t = str(obs or "")
+    _com = frase_da_fonte_anotacao("ml")
+    if _com not in t:
+        return t
+    if str(unidade or "").strip().lower() not in ("m", "ml", "m.l."):
+        return t
+    try:
+        if float(quantidade or 0) > 0:
+            return t
+    except (TypeError, ValueError):
+        return t
+    return t.replace(_com, frase_da_fonte_anotacao("ml", 0))
+
+
 def layer_sem_nome(layer_name) -> bool:
     """True se o nome do layer não tem LETRA nenhuma ("250", "218", "0").
 

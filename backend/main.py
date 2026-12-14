@@ -819,6 +819,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:texto-alem-do-corte",
     # 13/12: a contagem de bloco que a troca de unidade pelo nome zeraria
     "motor:contagem-fica-em-unidade",
+    # 13/12: linhas de metro zeradas depois que perderam o "foi medido"
+    "motor:frase-da-anotacao-em-branco",
     # 06/12: o código de 2 caracteres ("J1", "P1") que a seção de textos corta
     "motor:codigo-curto",
     # 06/12: código de peça × linha de quadro/legenda, casado pela posição (o alcance)
@@ -23637,6 +23639,26 @@ bloco — só cite os que estão no inventário deste arquivo."""
         except Exception as _esm:
             print(f"[selo-sem-medida] job={job_id}: checagem falhou: {_esm}")
             _log_error("motor:selo-sem-medida", f"FALHOU: {_esm}", job_id)
+
+        # 🩸 13/12/2026 — linha de metro EM BRANCO não diz "o comprimento foi
+        # medido" (ver `engine_rules.frase_da_anotacao_apos_zerar`). Fica aqui
+        # pelo mesmo motivo do bloco de cima: depois de tudo que zera e antes
+        # da planilha. Só troca texto.
+        try:
+            from engine_rules import frase_da_anotacao_apos_zerar as _fr_apos_zerar
+            _n_fr_anot = 0
+            for _it in all_items:
+                _obs_fr = getattr(_it, "observations", "") or ""
+                _nova_fr = _fr_apos_zerar(
+                    _obs_fr, getattr(_it, "unit", ""), getattr(_it, "quantity", 0))
+                if _nova_fr != _obs_fr:
+                    _it.observations = _nova_fr
+                    _n_fr_anot += 1
+            if _n_fr_anot:
+                _log_error("motor:frase-da-anotacao-em-branco",
+                           "n=%d" % _n_fr_anot, job_id, severity="info")
+        except Exception as _efr:
+            print(f"[frase-da-anotacao] job={job_id}: troca falhou (nao-fatal): {_efr}")
 
         # 🩸 08/11: VERBA não se mede do desenho (`verbas_brancas`). "Alimentador
         # = 1 vb" saía ✓ MEDIDO porque a fonte citava o INSERT da etiqueta.
