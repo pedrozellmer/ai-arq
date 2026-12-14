@@ -2340,10 +2340,21 @@ def eletrodutos_em_face_dupla(walls, unit_factor: float = 1.0) -> dict:
 #: trocar comprimento, aviso nem selo de ninguém.
 _RE_LAYER_DE_CALHA_EM_SOMBRA = re.compile(r"(?<![a-z])(?:tray|perfilad)", re.IGNORECASE)
 _RE_LAYER_DE_ELETRODUTO_EM_SOMBRA = re.compile(r"(?<![a-z])cndt(?![a-z])", re.IGNORECASE)
+#: 📏 14/12/2026 — A VIGA, na mesma sombra. Em planta de fôrma a viga é
+#: desenhada pelas duas faces, e nenhuma régua de linha dupla escolhe layer de
+#: viga: a soma das faces vai para a IA como "comprimento do layer".
+#: 🩸 O caso: um DWG estrutural, 327,68 m no layer das vigas contra ~177 m
+#: pela hachura do mesmo layer (24,81 m² ÷ 14 cm); concreto e fôrma das vigas
+#: saíram com os 327,68.
+#: 📏 90 dias, CAD: 79 linhas de viga em 34 projetos com número tirado do
+#: comprimento de um layer, 21 com selo de medido. Quantas em dobro o banco
+#: não diz: é o que este registro mede, com a régua do leito, sem trocar nada.
+_RE_LAYER_DE_VIGA_EM_SOMBRA = re.compile(r"(?<![a-z])(?:vig(?:as?)?|beams?)(?![a-z])",
+                                         re.IGNORECASE)
 #: o layer IRMÃO que guarda o eixo ("…-CNTR") e o que guarda o rótulo ("…-IDEN")
 _RE_LAYER_DE_EIXO = re.compile(r"(?:^|[-_ .])(?:cntr|center|centre|eixo)$", re.IGNORECASE)
 _RE_LAYER_DE_ROTULO = re.compile(
-    r"(?:^|[-_ .])(?:iden|text|texto|anno|tag|cota|dims?|notes?|nota)s?$", re.IGNORECASE)
+    r"(?:^|[-_ .])(?:iden|ide|text|texto|txt|anno|tag|cota|dims?|notes?|nota)s?$", re.IGNORECASE)
 #: "tray ceiling" é forro rebaixado em bandeja, não eletrocalha ("A-CLNG-TRAY")
 _RE_LAYER_DE_FORRO_COM_TRAY = re.compile(r"(?:^|[-_ .])(?:clng|ceil\w*|forro|teto)(?:$|[-_ .])",
                                          re.IGNORECASE)
@@ -2352,9 +2363,10 @@ _SOMBRA_MAX_LAYERS = 8
 
 @functools.lru_cache(maxsize=4096)
 def _layer_de_rede_em_sombra(layer) -> str:
-    """'calha', 'eletroduto' ou '' — o layer de rede elétrica que NENHUMA régua
-    de linha dupla escolhe hoje pelo nome. Layer de parede ou de arquitetura
-    fica de fora: a forma da polilinha deles já tem dono."""
+    """'calha', 'eletroduto', 'viga' ou '' — o layer de rede elétrica (e, desde
+    14/12, o de viga) que NENHUMA régua de linha dupla escolhe hoje pelo nome.
+    Layer de parede ou de arquitetura fica de fora: a forma da polilinha
+    deles já tem dono."""
     lay = str(layer or "")
     if not lay or lay.upper() in _LAYERS_GENERICOS:
         return ""
@@ -2364,7 +2376,8 @@ def _layer_de_rede_em_sombra(layer) -> str:
             or _RE_LAYER_DE_FORRO_COM_TRAY.search(lay)):
         return ""
     tipo = ("calha" if _RE_LAYER_DE_CALHA_EM_SOMBRA.search(lay)
-            else "eletroduto" if _RE_LAYER_DE_ELETRODUTO_EM_SOMBRA.search(lay) else "")
+            else "eletroduto" if _RE_LAYER_DE_ELETRODUTO_EM_SOMBRA.search(lay)
+            else "viga" if _RE_LAYER_DE_VIGA_EM_SOMBRA.search(lay) else "")
     if not tipo:
         return ""
     try:
@@ -2399,7 +2412,7 @@ def rede_em_linha_dupla_sombra(walls, unit_factor: float = 1.0, ja_corrigidos=()
     """{layer: {'tipo', 'm', 'seg', 'eixo_m', 'pares', 'fracao', 'mm', 'irmao',
     'irmao_m'}} dos layers de `_layer_de_rede_em_sombra`. SÓ REGISTRO.
 
-    'calha': roda `_corrigir_duto_linha_dupla` (a régua do leito) escolhendo só
+    'calha' e 'viga': roda `_corrigir_duto_linha_dupla` (a régua do leito) escolhendo só
     esses layers e JOGA FORA a lista corrigida — fica o que ela diria: `eixo_m`
     e `pares` (None/0 quando não pareou ou estourou o teto de trechos).
     'eletroduto': roda `eletrodutos_em_face_dupla` numa cópia com o nome
@@ -2429,7 +2442,7 @@ def rede_em_linha_dupla_sombra(walls, unit_factor: float = 1.0, ja_corrigidos=()
         nome, m = _eixo_irmao(lay, soma)
         out[lay]["irmao"], out[lay]["irmao_m"] = nome, round(m, 2)
 
-    calhas = {lay for lay in escolhidos if tipos[lay] == "calha"}
+    calhas = {lay for lay in escolhidos if tipos[lay] in ("calha", "viga")}
     if calhas:
         _novos, relato, _ress = _corrigir_duto_linha_dupla(
             walls, uf, escolhe=lambda l: l in calhas)
