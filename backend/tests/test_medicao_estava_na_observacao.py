@@ -182,6 +182,12 @@ def _laco_de_itens_de_producao(items, areas=None, compr=None, extra=None):
         # 19/11: os blocos dinâmicos descartados, a chave e a lista do log
         # (`selo_apos_bloco_descartado`); aqui, nenhum
         "_blocos_descart": {}, "_liga_descart": False, "_linhas_descart": [],
+        # 14/12: os nomes de bloco quando algum é símbolo de indicação, a chave
+        # e a lista do log (`selo_apos_bloco_de_indicacao`); aqui, nenhum
+        "_nomes_ind": set(), "_liga_ind": False, "_linhas_ind": [],
+        # 14/12: o estado da chave CONTAGEM_SOMADA_NAO_E_ANOTACAO
+        # (`contagem_somada_livra_da_anotacao`); aqui desligada e sem grupo
+        "_soma_bl": {"liga": False, "grupos": {}, "achados": [], "outro": 0},
         # 06/12: o dicionário da chave SOMA_POUPA_NOME_E_CONVERSOR
         # (`selo_apos_regra_da_soma`); aqui desligada e sem grupo juntado
         "_poupa_soma": {"liga": False, "grupos": set(), "achados": []},

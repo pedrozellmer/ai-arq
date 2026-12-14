@@ -249,6 +249,49 @@ def test_a_linha_da_ia_sobre_o_arquivo_de_verdade(dxf_do_revit):
     assert e["achados"] == ["total:Bloco Inteiro=9"]
 
 
+# ── o laço de produção ───────────────────────────────────────────────────────
+_MARCA_ANOTACAO = "FONTE = ANOTAÇÃO DO DESENHO"
+
+
+def _no_laco(liga, obs=OBS_SOMA, qty=1130):
+    from test_medicao_estava_na_observacao import _laco_de_itens_de_producao
+    estado = {"liga": liga, "grupos": dict(GRUPOS), "achados": [], "outro": 0}
+    item = {"item_num": "1", "description": "Bloco estrutural 14x19x39", "unit": "un",
+            "quantity": qty, "confidence": "estimado", "observations": obs}
+    itens, _esc, _ = _laco_de_itens_de_producao(
+        [item], areas={}, compr={}, extra={"_soma_bl": estado, "_blocos_n": dict(REAIS)})
+    return itens[0], estado
+
+
+def test_no_laco_desligada_a_marca_segue_e_a_linha_e_anotada():
+    item, estado = _no_laco(False)
+    assert _MARCA_ANOTACAO in item.observations
+    assert estado["achados"] == ["total:Bloco Inteiro=1130"]
+    assert item.quantity == 1130
+
+
+def test_no_laco_ligada_a_linha_provada_sai_sem_a_marca_e_nao_ganha_selo():
+    item, estado = _no_laco(True)
+    assert _MARCA_ANOTACAO not in item.observations, item.observations
+    assert estado["achados"] == ["total:Bloco Inteiro=1130"]
+    assert item.quantity == 1130
+    assert item.confidence.value == "estimado", "a regra não promove"
+
+
+def test_CONTROLE_no_laco_ligada_o_numero_que_nao_bate_segue_marcado():
+    item, estado = _no_laco(True, qty=1131)
+    assert _MARCA_ANOTACAO in item.observations
+    assert estado["achados"] == [] and estado["outro"] == 1
+
+
+def test_CONTROLE_no_laco_ligada_a_linha_so_de_texto_segue_marcada():
+    obs = "Texto 'Bloco de 14x19x39' lido 1.130 vezes na prancha (layer G-ANNO-TEXT)."
+    item, estado = _no_laco(True, obs=obs)
+    assert _MARCA_ANOTACAO in item.observations
+    assert estado["achados"] == []
+
+
+# ── a trava de anotação CHAMA a régua nova, depois da antiga ────────────────
 # ── a trava de anotação CHAMA a régua nova, depois da antiga ────────────────
 _MAIN = os.path.join(os.path.dirname(_AQUI), "main.py")
 

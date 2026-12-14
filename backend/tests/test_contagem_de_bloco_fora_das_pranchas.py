@@ -210,7 +210,9 @@ def _rodar(liga, conf="confirmado", qty=45):
           "conf": conf, "obs_raw": obs, "qty": qty, "normalized_unit": "un",
           "desc": "Porta de madeira",
           # 19/11: a regra vizinha (bloco descartado) mora no mesmo trecho
-          "_blocos_descart": {}, "_liga_descart": False, "_linhas_descart": []}
+          "_blocos_descart": {}, "_liga_descart": False, "_linhas_descart": [],
+          # 14/12: e a do símbolo de indicação, logo depois
+          "_nomes_ind": set(), "_liga_ind": False, "_linhas_ind": []}
     exec(_bloco(), ns)
     return ns
 

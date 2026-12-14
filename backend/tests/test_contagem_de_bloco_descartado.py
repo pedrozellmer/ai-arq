@@ -131,7 +131,9 @@ def _rodar(liga, conf="confirmado", qty=67):
     ns = {"_blocos_descart": dict(_DESC), "_blocos_n": {}, "_liga_descart": liga,
           "_linhas_descart": [], "_rebaixado_pela_fonte": False,
           "conf": conf, "obs_raw": _OBS, "qty": qty, "normalized_unit": "un",
-          "desc": "Janela 1 folha"}
+          "desc": "Janela 1 folha",
+          # 14/12: a regra vizinha (símbolo de indicação) mora no mesmo trecho
+          "_nomes_ind": set(), "_liga_ind": False, "_linhas_ind": []}
     exec(textwrap.dedent(src[i:src.index(_FIM, i)]), ns)
     return ns
 

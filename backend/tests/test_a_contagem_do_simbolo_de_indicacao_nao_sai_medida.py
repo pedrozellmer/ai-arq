@@ -141,6 +141,47 @@ def test_a_marca_nao_colide_com_as_outras():
                    for m in outras)
 
 
+# ── o laço de produção ───────────────────────────────────────────────────────
+def _no_laco(liga, obs=OBS_PCF, qty=122, nomes=NOMES):
+    from test_medicao_estava_na_observacao import _laco_de_itens_de_producao
+    item = {"item_num": "1", "description": "Porta corta-fogo P90", "unit": "un",
+            "quantity": qty, "confidence": "confirmado", "observations": obs}
+    itens, esc, _ = _laco_de_itens_de_producao(
+        [item], areas={}, compr={},
+        extra={"_nomes_ind": set(nomes), "_liga_ind": liga, "_linhas_ind": [],
+               "_blocos_n": {"IND. PCF": 122, "PCF-90": 61}})
+    return itens[0], esc["_linhas_ind"]
+
+
+def test_no_laco_desligada_o_selo_fica_e_a_linha_e_anotada():
+    item, linhas = _no_laco(False)
+    assert item.confidence.value == "confirmado", item.observations
+    assert er.MARCA_BLOCO_DE_INDICACAO not in item.observations
+    assert len(linhas) == 1 and linhas[0].startswith("Porta corta-fogo P90=122")
+
+
+def test_no_laco_ligada_a_linha_perde_o_selo_com_o_motivo():
+    item, linhas = _no_laco(True)
+    assert item.confidence.value == "estimado"
+    assert er.MARCA_BLOCO_DE_INDICACAO in item.observations
+    assert item.quantity == 122
+    assert len(linhas) == 1
+
+
+def test_CONTROLE_no_laco_ligada_a_peca_de_verdade_fica_com_o_selo():
+    obs = "Fonte: 61 INSERTs do bloco 'PCF-90' (CONTAGEM DE BLOCOS)."
+    item, linhas = _no_laco(True, obs=obs, qty=61)
+    assert item.confidence.value == "confirmado", item.observations
+    assert linhas == []
+
+
+def test_CONTROLE_no_laco_sem_bloco_de_indicacao_no_arquivo_nada_roda():
+    item, linhas = _no_laco(True, nomes=())
+    assert item.confidence.value == "confirmado"
+    assert linhas == []
+
+
+# ── o motor chama a regra, com a chave desligada por padrão ──────────────────
 # ── o motor chama a regra, com a chave desligada por padrão ──────────────────
 _MAIN = os.path.join(os.path.dirname(_AQUI), "main.py")
 
