@@ -229,7 +229,10 @@ jobs:
           # 30/10/2026, 16ª vez: 9200 -> 10600. A colheita foi a 12287 e o guarda
           # de 75% cobrou 9215. Mesmo critério: 10600 é 86% dos 12287, aguenta até
           # ~14.130 e pega qualquer queda maior que 14%.
-          PISO: 10600
+          # 13/12/2026, 17ª vez: 10600 -> 12200. A colheita foi a 14180 e o guarda
+          # de 75% cobrou 10635. Mesmo critério: 12200 é 86% dos 14180, aguenta até
+          # ~16.260 e pega qualquer queda maior que 14%.
+          PISO: 12200
         run: |
           N=$(python -m pytest tests/ -q --collect-only 2>/dev/null | tail -1 | grep -oE '^[0-9]+' || echo 0)
           echo "testes colhidos: $N (piso: $PISO)"

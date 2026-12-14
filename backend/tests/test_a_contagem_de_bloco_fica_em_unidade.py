@@ -173,3 +173,15 @@ def test_a_fusao_do_motor_chama_o_guarda_logo_depois_da_escolha():
     assert "chosen_unit = _un_fusao_ct(" in trecho
     assert trecho.index("_un_fusao_ct(") < trecho.index("unit_changed = len(set(units)) > 1")
     assert main.count("= _pick_best_unit(") == 1, "apareceu outra fusão: ela precisa do guarda"
+
+
+def test_o_bloco_da_regra_nao_se_passa_por_ponto_de_troca_de_unidade():
+    """O guarda de 14/09 exige a régua do número em todo `if unit_corrected:`.
+    O bloco desta regra não reescreve a unidade; a condição dele diz isso, e
+    os dois pontos de troca continuam sendo dois."""
+    main = _fonte("main.py")
+    assert main.count("if unit_corrected and _blocos_n:") == 1
+    i = main.index("if unit_corrected and _blocos_n:")
+    j = main.index("quantidade_apos_troca_de_unidade as _qtd_troca", i)
+    assert "if unit_corrected:" in main[i:j], "a régua tem de vir depois, no bloco da troca"
+    assert main.count('_chave_do_job(job_id, "CONTAGEM_DE_BLOCO_FICA_EM_UNIDADE")') == 1

@@ -19316,7 +19316,11 @@ bloco — só cite os que estão no inventário deste arquivo."""
                                 # `engine_rules.contagem_que_a_troca_de_unidade_zeraria`.
                                 # 🛑 Nasce DESLIGADA: muda unidade e número. Desligada,
                                 # só registra onde teria agido.
-                                if unit_corrected:
+                                # 🪤 Este bloco NÃO reescreve a unidade (ele desfaz a
+                                # troca antes de ela valer): a régua do número continua
+                                # no bloco `if unit_corrected:` logo abaixo. Sem bloco
+                                # contado na extração não há o que conferir.
+                                if unit_corrected and _blocos_n:
                                     try:
                                         from engine_rules import (
                                             contagem_que_a_troca_de_unidade_zeraria as _ct_zeraria)
@@ -19324,8 +19328,7 @@ bloco — só cite os que estão no inventário deste arquivo."""
                                             obs_raw, qty, original_unit, normalized_unit,
                                             _blocos_n, descricao=desc)
                                         if _bloco_ct:
-                                            _liga_ct = _chave_do_job(
-                                                job_id, "CONTAGEM_DE_BLOCO_FICA_EM_UNIDADE")
+                                            _liga_ct = _chave_do_job(job_id, "CONTAGEM_DE_BLOCO_FICA_EM_UNIDADE")
                                             _log_error(
                                                 "motor:contagem-fica-em-unidade",
                                                 "bloco=%s qtd=%s de=%s para=%s ligada=%s desc=%s" % (
