@@ -319,6 +319,8 @@ class DXFExtraction:
                                            "so_nas_pranchas", "base_em_plantas_tematicas",
                                            # 30/10: idem (`_linhas_planta_em_bloco`)
                                            "planta_em_bloco",
+                                           # 14/12: registro do log `motor:planta-em-bloco`
+                                           "planta_em_bloco_aberta",
                                            # 17/11: registro da trava do selo da contagem
                                            "blocos_fora_das_pranchas",
                                            # 23/11: registro do log `motor:comprimento-fora-das-pranchas`
@@ -7176,7 +7178,7 @@ _PLANTA_EM_BLOCO_MIN_LAYERS = 20
 _TIPOS_DE_TRACO = ("LINE", "LWPOLYLINE", "POLYLINE", "ARC", "HATCH")
 
 
-def planta_dentro_de_bloco(doc) -> dict:
+def planta_dentro_de_bloco(doc, _entidades=None) -> dict:
     """{bloco, entidades, soltas} quando a planta inteira está dentro de um bloco de
     nome normal e o modelo traz só cotas e textos. Vazio nos outros casos.
 
@@ -7187,10 +7189,12 @@ def planta_dentro_de_bloco(doc) -> dict:
     de linhas visíveis, ar-condicionado, vigas, referência elétrica), e o escopo da
     reforma está solto (62 m de A-CONSTRUIR): abrir mediria o prédio no lugar da obra.
     Por isso só AVISA. Nunca levanta.
+    14/12: quem abre é `abrir_planta_em_bloco`, com chave própria (nasce 0). Ela
+    passa em `_entidades` o modelo como ficaria depois de abrir um nível.
     """
     try:
-        msp = doc.modelspace()
-        soltas = sum(1 for e in msp if e.dxftype() in _TIPOS_DE_TRACO)
+        ents = list(doc.modelspace()) if _entidades is None else _entidades
+        soltas = sum(1 for e in ents if e.dxftype() in _TIPOS_DE_TRACO)
         memo: dict = {}             # bloco → (entidades, layers), abrindo os de dentro
 
         def _fundo(nome):
@@ -7214,7 +7218,7 @@ def planta_dentro_de_bloco(doc) -> dict:
             return memo[nome]
 
         maior, nome_maior, n_layers = 0, "", 0
-        for ins in msp.query("INSERT"):
+        for ins in (e for e in ents if e.dxftype() == "INSERT"):
             nome = str(ins.dxf.get("name", "") or "")
             n, camadas = _fundo(nome)
             if n > maior and len(camadas) >= _PLANTA_EM_BLOCO_MIN_LAYERS:
@@ -7224,6 +7228,144 @@ def planta_dentro_de_bloco(doc) -> dict:
     except Exception as e:
         logger.warning("planta_dentro_de_bloco: %s", e)
     return {}
+
+
+#: Planta dentro de planta: a prancha guarda as cotas e os textos num bloco e a
+#: arquitetura em outro, dentro dele. O caso real tinha 2 níveis.
+_PLANTA_EM_BLOCO_NIVEIS = 4
+#: O nome que o AutoCAD dá ao que veio de uma referência externa incorporada ao
+#: arquivo (XREF → Bind): "arquivo$0$nome". Vale pra bloco e pra layer.
+_RE_PREFIXO_DE_REFERENCIA = re.compile(r"^.*\$\d+\$")
+
+
+def nome_sem_prefixo_de_referencia(nome) -> str:
+    """`arquivo$0$P80` → `P80`. '' quando não há prefixo de referência, ou quando
+    o que sobra ainda é nome de máquina (vazio, com `$`, ou começando por `*`)."""
+    s = str(nome or "")
+    m = _RE_PREFIXO_DE_REFERENCIA.match(s)
+    if not m:
+        return ""
+    resto = s[m.end():].strip()
+    if not resto or "$" in resto or resto.startswith("*"):
+        return ""
+    return resto
+
+
+def _e_insercao_de(e, nome) -> bool:
+    return e.dxftype() == "INSERT" and str(e.dxf.get("name", "") or "") == nome
+
+
+def abrir_planta_em_bloco(doc) -> dict:
+    """Abre no modelspace, nível por nível, o bloco que `planta_dentro_de_bloco`
+    aponta como "a planta inteira". Com a chave em 0 só faz a conta.
+
+    🩸 14/12/2026 (cliente novo, 1º projeto, 16 DWG): em 16 de 16 arquivos o
+    desenho inteiro estava num bloco só, uma referência externa incorporada ao
+    arquivo. Solto no modelo: 2 a 4 INSERT e 16 textos. Saíram 202 de 230 linhas
+    em branco. Aberto à mão num dos arquivos: o 1º nível traz 1.435 cotas e os
+    textos, e AINDA sobra um bloco de 15.575 entidades com a arquitetura; no 2º
+    nível o motor mede 33 layers com comprimento e prova a unidade por 1.356 cotas.
+    📏 90 d: o aviso saiu em 5 de 253 projetos de CAD, de 5 clientes; 3 com perda
+    grande (202/230, 358/888, 66/110 linhas em branco) e só 1 reenviou.
+
+    🚫 O CUIDADO DE 30/10 CONTINUA VALENDO, e por isso a chave nasce em 0: lá o
+    bloco era a BASE do prédio, repetida em toda prancha, e a obra estava solta.
+    Abrir mede o que está no bloco. Dois freios aqui: só abre o que a régua de
+    `planta_dentro_de_bloco` aceita (o bloco tem de ser ≥ 50× o desenho solto,
+    então base + obra solta não abre), e o registro guarda `base` e `fundo` de
+    cada arquivo, que é como o `main` vê a MESMA base em mais de uma prancha.
+    Antes de ligar: ler o log `motor:planta-em-bloco` e avaliar num filhote.
+
+    🔑 Chave ABRIR_PLANTA_EM_BLOCO (nasce 0). Devolve {} quando não há o caso.
+    {liga, niveis, insercoes, entidades, abertos, falhas, soltas, base, fundo,
+    layers, blocos_de_referencia, teto}: `entidades` é o que vem pro modelo,
+    `base`/`fundo`/`layers` são do último bloco aberto, `blocos_de_referencia`
+    conta as inserções `arquivo$0$nome` que passam a estar soltas (com a chave
+    ligada elas contam pelo nome, ver o laço de blocos do `extract_dxf`).
+    Nunca levanta.
+    """
+    try:
+        primeiro = planta_dentro_de_bloco(doc)
+        if not primeiro:
+            return {}
+        info = {"liga": 0, "niveis": 0, "insercoes": 0, "entidades": 0, "abertos": 0,
+                "falhas": 0, "soltas": int(primeiro.get("soltas") or 0), "base": "",
+                "fundo": 0, "layers": 0, "blocos_de_referencia": 0, "teto": False}
+        msp = doc.modelspace()
+
+        def _cabe(nome, vezes):
+            try:
+                bloco = doc.blocks.get(nome)
+            except Exception:
+                bloco = None
+            dentro = list(bloco) if bloco is not None else []
+            if info["entidades"] + len(dentro) * vezes > _MAX_ENTIDADES_COLADAS:
+                info["teto"] = True
+                return None
+            return dentro
+
+        def _anota(r, vezes, vieram):
+            info["niveis"] += 1
+            info["insercoes"] += vezes
+            info["entidades"] += vieram
+            info["base"] = str(r.get("bloco") or "")
+            info["fundo"] = int(r.get("entidades") or 0)
+            info["layers"] = int(r.get("layers") or 0)
+
+        if os.environ.get("ABRIR_PLANTA_EM_BLOCO", "0").strip() != "1":
+            # só a conta: o modelo como ficaria, sem tocar no desenho
+            ents = list(msp)
+            for _ in range(_PLANTA_EM_BLOCO_NIVEIS):
+                r = planta_dentro_de_bloco(doc, _entidades=ents)
+                if not r:
+                    break
+                nome = r["bloco"]
+                vezes = sum(1 for e in ents if _e_insercao_de(e, nome))
+                dentro = _cabe(nome, vezes) if vezes else None
+                if not dentro:
+                    break
+                ents = [e for e in ents if not _e_insercao_de(e, nome)] + dentro * vezes
+                _anota(r, vezes, len(dentro) * vezes)
+            info["blocos_de_referencia"] = sum(
+                1 for e in ents if e.dxftype() == "INSERT"
+                and nome_sem_prefixo_de_referencia(e.dxf.get("name", "")))
+            return info
+
+        info["liga"] = 1
+        _ezlog = logging.getLogger("ezdxf")
+        _ez_prev = _ezlog.level
+        _ezlog.setLevel(max(_ez_prev or logging.WARNING, logging.ERROR))
+        try:
+            for _ in range(_PLANTA_EM_BLOCO_NIVEIS):
+                r = planta_dentro_de_bloco(doc)
+                if not r:
+                    break
+                nome = r["bloco"]
+                alvos = [e for e in msp.query("INSERT") if _e_insercao_de(e, nome)]
+                if not alvos or _cabe(nome, len(alvos)) is None:
+                    break
+                vieram, antes = 0, info["abertos"]
+                for ins in alvos:
+                    try:
+                        vieram += len(ins.explode())
+                        info["abertos"] += 1
+                    except Exception:
+                        # o ezdxf não abriu esta inserção (escala não uniforme
+                        # em entidade que não aceita): fica como estava
+                        info["falhas"] += 1
+                if info["abertos"] > antes:
+                    _anota(r, info["abertos"] - antes, vieram)
+                if info["abertos"] - antes < len(alvos):
+                    break               # sobrou inserção fechada: não insiste
+        finally:
+            _ezlog.setLevel(_ez_prev)
+        info["blocos_de_referencia"] = sum(
+            1 for e in msp.query("INSERT")
+            if nome_sem_prefixo_de_referencia(e.dxf.get("name", "")))
+        return info
+    except Exception as e:
+        logger.warning("abrir_planta_em_bloco: %s", e)
+        return {}
 
 
 def abrir_blocos_colados(doc) -> dict:
@@ -11419,6 +11561,8 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
     _colados = abrir_blocos_colados(doc)
     # 🩸 09/11: o ArchiCAD que guarda cada parede num bloco `Parede_N` (chave 0)
     _elem_archicad = abrir_elementos_do_archicad(doc)
+    # 🩸 14/12: a planta inteira num bloco só (referência incorporada) — chave 0
+    _planta_aberta = abrir_planta_em_bloco(doc)
     _planta_em_bloco = planta_dentro_de_bloco(doc)
     msp = doc.modelspace()
     unit_factor = _detect_unit_factor(doc)
@@ -11601,6 +11745,10 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
     metadata: dict = {}
     if _planta_em_bloco:
         metadata["planta_em_bloco"] = _planta_em_bloco
+    if _planta_aberta:
+        # 📏 14/12: registro do log `motor:planta-em-bloco` (fora do prompt) —
+        # a conta sai com a chave em 0
+        metadata["planta_em_bloco_aberta"] = _planta_aberta
     try:
         metadata["versão_dxf"] = doc.dxfversion
     except Exception:
@@ -11960,6 +12108,8 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
     # atributos são a mesma peça: conta uma.
     _ja_inserido = set()
     _amostra_anonimo = []
+    # 🩸 14/12: só no arquivo em que `abrir_planta_em_bloco` ABRIU (chave ligada)
+    _conta_sem_prefixo = bool((_planta_aberta or {}).get("abertos"))
     # 📏 27/09 (estudo, item 5): SÓ registro — nada aqui muda contagem.
     _anon_classe: dict = {}               # classe → inserções descartadas
     _dinamico_de: dict = {}               # '*U12' → nome do dinâmico (cache)
@@ -12070,6 +12220,12 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
         # inserção mora na definição dela (o *U esticado), mesmo quando o TIPO
         # passa a ser o nome do dinâmico (ver abaixo).
         _def_geo = bname
+        # 🩸 14/12: o bloco que veio de dentro da planta aberta traz o nome da
+        # referência na frente ("arquivo$0$P80") e cairia como anônimo: conta
+        # pelo nome dele. Com a planta fechada era assim que a IA o via, na
+        # lista de aninhados.
+        if _conta_sem_prefixo and "$" in bname and not bname.startswith("*"):
+            bname = nome_sem_prefixo_de_referencia(bname) or bname
         # Skip anonymous / internal blocks (names starting with * or contendo $)
         # Blocos dinâmicos do AutoCAD têm sufixos tipo "A$C6BFD6B53" — filtrar.
         if bname.startswith("*") or "$" in bname:

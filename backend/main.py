@@ -815,6 +815,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:corte-entre-arquivos",
     # 13/12: eletrocalha e eletroduto com layer em inglês abreviado, em sombra
     "motor:rede-em-linha-dupla",
+    # 14/12: a planta inteira num bloco só — o que abrir traria (chave em 0)
+    "motor:planta-em-bloco",
     # 13/12: o texto da página de PDF que fica além do corte que vai para a IA
     "motor:texto-alem-do-corte",
     # 13/12: a contagem de bloco que a troca de unidade pelo nome zeraria
@@ -11383,6 +11385,8 @@ _CHAVES_AVALIAVEIS = frozenset({
     "EMPATE_FISICO_TROCA_UNIDADE",
     # 09/11: o ArchiCAD que guarda cada parede num bloco Parede_N → abre
     "ABRIR_ELEMENTO_ARCHICAD",
+    # 14/12: a planta inteira num bloco só (referência incorporada) → abre
+    "ABRIR_PLANTA_EM_BLOCO",
     # 18/11: o bloco dinâmico (*U) conta pelo nome do dinâmico
     "CONTAR_BLOCO_DINAMICO",
     # 04/12: a área dentro de perspectiva não é medida (não é verdadeira grandeza)
@@ -16019,6 +16023,61 @@ def _linhas_planta_em_bloco(arqs: list) -> list:
             "e envie de novo." % (MARCA_PLANTA_EM_BLOCO, len(nomes), len(arqs), _lista)]
 
 
+#: 14/12/2026: o começo do aviso de quando o bloco foi ABERTO (chave ligada).
+MARCA_PLANTA_EM_BLOCO_ABERTA = "ℹ A PLANTA ESTAVA DENTRO DE UM BLOCO"
+
+
+def _resumo_planta_em_bloco_aberta(arqs: list) -> dict:
+    """O que `abrir_planta_em_bloco` contou (chave em 0) ou abriu (chave em 1), no
+    projeto inteiro. Vazio quando nenhum arquivo tem o caso.
+
+    `repetidas` é o que o extrator não tem como ver, porque lê um arquivo por
+    vez: em quantas pranchas o MESMO bloco de fundo aparece (mesmo nome e mesmo
+    número de entidades). É o cuidado de 30/10: a base do prédio repetida em
+    toda prancha, aberta, entra na medida uma vez por prancha.
+    """
+    com = [(str(a.get("nome") or "prancha"), a["planta_em_bloco_aberta"])
+           for a in (arqs or [])
+           if isinstance(a, dict) and isinstance(a.get("planta_em_bloco_aberta"), dict)]
+    if not com:
+        return {}
+    bases: dict = {}
+    for nome, d in com:
+        bases.setdefault((str(d.get("base") or ""), int(d.get("fundo") or 0)), []).append(nome)
+    return {
+        "arquivos": len(arqs), "com_bloco": len(com),
+        "liga": max(int(d.get("liga") or 0) for _, d in com),
+        "abertas": [nome for nome, d in com if int(d.get("abertos") or 0) > 0],
+        "niveis": max(int(d.get("niveis") or 0) for _, d in com),
+        "entidades": sum(int(d.get("entidades") or 0) for _, d in com),
+        "falhas": sum(int(d.get("falhas") or 0) for _, d in com),
+        "soltas_max": max(int(d.get("soltas") or 0) for _, d in com),
+        "bases": len(bases),
+        "repetidas": sum(len(v) for v in bases.values() if len(v) > 1),
+        "blocos_de_referencia": sum(int(d.get("blocos_de_referencia") or 0) for _, d in com),
+        "teto": any(bool(d.get("teto")) for _, d in com),
+        "nomes_das_bases": ["%s×%d" % (k[0][:40], len(v)) for k, v in list(bases.items())[:6]],
+    }
+
+
+def _linhas_planta_em_bloco_aberta(arqs: list) -> list:
+    """Uma linha de atenção por projeto quando o bloco da planta foi ABERTO pra
+    medir (chave ABRIR_PLANTA_EM_BLOCO ligada). Com a chave em 0 não há linha."""
+    r = _resumo_planta_em_bloco_aberta(arqs)
+    nomes = r.get("abertas") or []
+    if not nomes:
+        return []
+    _lista = ", ".join(nomes[:4]) + (" e mais %d" % (len(nomes) - 4) if len(nomes) > 4 else "")
+    linha = ("%s — em %d de %d prancha(s) (%s), quase todo o desenho estava num bloco só, e o "
+             "AI.arq abriu esse bloco para medir. Se o bloco for a base do prédio inteiro e a "
+             "obra for só uma parte dele, as medidas incluem o prédio: confira antes de usar."
+             % (MARCA_PLANTA_EM_BLOCO_ABERTA, len(nomes), len(arqs), _lista))
+    if r.get("repetidas", 0) > 1:
+        linha += (" O mesmo bloco aparece em %d pranchas: o que está nele pode ter entrado "
+                  "na medida mais de uma vez." % r["repetidas"])
+    return [linha]
+
+
 def _linhas_fora_das_pranchas(arqs: list) -> list:
     """Uma linha de atenção por projeto: quanto do que entrou na conta está no
     modelo FORA de toda janela das pranchas (`fora_das_pranchas` do extrator).
@@ -18037,6 +18096,9 @@ def process_job(job_id: str, file_paths: list[str], work_dir: str,
                             # 30/10: a planta inteira num bloco só
                             if _md_u.get("planta_em_bloco"):
                                 _res_esc["planta_em_bloco"] = _md_u["planta_em_bloco"]
+                            # 14/12: o que abrir esse bloco traria (ou trouxe, com a chave)
+                            if _md_u.get("planta_em_bloco_aberta"):
+                                _res_esc["planta_em_bloco_aberta"] = _md_u["planta_em_bloco_aberta"]
                             # 18/10: a base copiada em plantas temáticas contou 1× (chave)
                             if _md_u.get("base_em_plantas_tematicas"):
                                 _res_esc["base_em_plantas_tematicas"] = _md_u["base_em_plantas_tematicas"]
@@ -22451,6 +22513,26 @@ bloco — só cite os que estão no inventário deste arquivo."""
                 _linhas_esc += _linhas_planta_em_bloco(_escala_arqs)
             except Exception as _epb:
                 print(f"[planta-em-bloco] nao-fatal: {_epb}")
+            # 📏 14/12/2026 — O BLOCO DA PLANTA, ABERTO. Com a chave em 0 só sai o
+            # registro (o que abrir traria); com ela ligada, também a linha que
+            # diz ao cliente que o bloco foi aberto. Try próprio.
+            try:
+                _linhas_esc += _linhas_planta_em_bloco_aberta(_escala_arqs)
+                _rpb = _resumo_planta_em_bloco_aberta(_escala_arqs)
+                if _rpb:
+                    _log_error(
+                        "motor:planta-em-bloco",
+                        "arquivos=%d com_bloco=%d liga=%d abertas=%d niveis=%d entidades=%d "
+                        "falhas=%d soltas_max=%d bases=%d repetidas=%d blocos_de_referencia=%d "
+                        "teto=%s base=[%s]" % (
+                            _rpb["arquivos"], _rpb["com_bloco"], _rpb["liga"],
+                            len(_rpb["abertas"]), _rpb["niveis"], _rpb["entidades"],
+                            _rpb["falhas"], _rpb["soltas_max"], _rpb["bases"],
+                            _rpb["repetidas"], _rpb["blocos_de_referencia"], _rpb["teto"],
+                            "; ".join(_rpb["nomes_das_bases"])),
+                        job_id, severity="info")
+            except Exception as _epa:
+                print(f"[planta-em-bloco-aberta] nao-fatal: {_epa}")
         except NameError:
             _linhas_esc = []            # job sem CAD (só PDF): nada a dizer
         except Exception as _ele:
