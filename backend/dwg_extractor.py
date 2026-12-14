@@ -321,6 +321,8 @@ class DXFExtraction:
                                            "planta_em_bloco",
                                            # 14/12: registro do log `motor:planta-em-bloco`
                                            "planta_em_bloco_aberta",
+                                           # 14/12: registro do log `motor:etiqueta-entre-desenhos`
+                                           "etiquetas_entre_desenhos",
                                            # 17/11: registro da trava do selo da contagem
                                            "blocos_fora_das_pranchas",
                                            # 23/11: registro do log `motor:comprimento-fora-das-pranchas`
@@ -9351,6 +9353,106 @@ def _marcar_textos_repetidos_da_planta(texts, mapa) -> int:
         return 0
 
 
+#: Etiqueta de peça: curta e com número ("P1", "14x60", "BL130", "ø30").
+_ETIQUETA_MAX_CHARS = 20
+
+
+def _desenhos_distintos(folhas) -> list:
+    """As regiões do modelo que os desenhos mostram: [[x0, y0, x1, y1, {tipos}]].
+    Duas janelas que mostram a MESMA região (a interseção cobre mais da metade
+    da menor) são um desenho só."""
+    regs = []
+    for f in folhas or []:
+        cx = (f or {}).get("caixa")
+        if not cx or len(cx) < 4:
+            continue
+        x0, y0, x1, y1 = (float(v) for v in cx[:4])
+        if x1 <= x0 or y1 <= y0:
+            continue
+        tipo = str(f.get("tipo") or "")
+        for g in regs:
+            ix = min(x1, g[2]) - max(x0, g[0])
+            iy = min(y1, g[3]) - max(y0, g[1])
+            if ix > 0 and iy > 0 and ix * iy > 0.5 * min(
+                    (x1 - x0) * (y1 - y0), (g[2] - g[0]) * (g[3] - g[1])):
+                g[0], g[1] = min(g[0], x0), min(g[1], y0)
+                g[2], g[3] = max(g[2], x1), max(g[3], y1)
+                g[4].add(tipo)
+                break
+        else:
+            regs.append([x0, y0, x1, y1, {tipo}])
+    return regs
+
+
+def etiquetas_repetidas_entre_desenhos(texts, mapa) -> dict:
+    """A etiqueta de peça que a IA lê como "×N" e que está em MAIS DE UM desenho
+    do mesmo arquivo — SÓ REGISTRO, não tira texto de conta nenhuma.
+
+    🩸 14/12/2026 (estrutural, cliente novo): o arquivo tinha 12 desenhos, 9 deles
+    sem título. A seção de cada pilar estava escrita em três plantas, a IA leu
+    "14x60 ×12, 60x14 ×9, 53x14 ×3" e a planilha saiu com 24 pilares; o desenho
+    tem 8. `_marcar_textos_repetidos_da_planta` só age quando o título diz que
+    o desenho é corte ou detalhe: desenho sem título fica inteiro na conta.
+    📏 90 d: 344 linhas de 73 projetos têm quantidade contada por ocorrência de
+    texto; 221 delas (40 projetos) em arquivo com 3 ou mais desenhos. Isso é
+    teto, não a medida do erro, e é o que este registro vem medir.
+
+    🪤 O número de UM desenho só não é "o certo": três plantas podem ser três
+    pavimentos, e aí a soma vale. `iguais_em_todos` (a etiqueta aparece o mesmo
+    tanto em cada desenho) e `tipos` são as pistas de que é o mesmo desenho de
+    novo. Por isso é registro, e não regra.
+
+    Conta a etiqueta curta e com número, que não saiu da contagem nem é
+    etiqueta solta, pelo ponto dela dentro da região do desenho. Devolve {} com
+    menos de 2 desenhos ou sem etiqueta repetida entre eles; senão {desenhos,
+    tipos, textos, ocorrencias, maior_num_desenho, iguais_em_todos, origem, ex:
+    ["texto:total/desenhos/maior"]}. `ocorrencias` é o ×N que a IA lê (inclui a
+    etiqueta fora de todo desenho). Nunca levanta.
+    """
+    try:
+        regs = _desenhos_distintos((mapa or {}).get("folhas"))
+        if len(regs) < 2:
+            return {}
+        onde_esta: dict = {}                    # (layer, texto) → Counter(desenho)
+        for t in texts or []:
+            if getattr(t, "fora_da_contagem", False) or getattr(t, "de_attdef", False):
+                continue
+            s = " ".join(str(getattr(t, "text", "") or "").split())
+            if not s or len(s) > _ETIQUETA_MAX_CHARS or not any(ch.isdigit() for ch in s):
+                continue
+            p = getattr(t, "position", None)
+            if not p or len(p) < 2 or tuple(p[:2]) == (0, 0):
+                continue
+            i = next((k for k, g in enumerate(regs)
+                      if g[0] <= p[0] <= g[2] and g[1] <= p[1] <= g[3]), -1)
+            onde_esta.setdefault((str(getattr(t, "layer", "") or ""), s.lower()),
+                                 Counter())[i] += 1
+        textos = ocorrencias = maior = iguais = 0
+        ex = []
+        for (_lay, s), c in onde_esta.items():
+            dentro = [v for k, v in c.items() if k >= 0]
+            if len(dentro) < 2:
+                continue
+            total, mx = sum(c.values()), max(dentro)
+            textos += 1
+            ocorrencias += total
+            maior += mx
+            if len(set(dentro)) == 1:
+                iguais += 1
+            ex.append((total - mx, "%s:%d/%d/%d" % (s[:16], total, len(dentro), mx)))
+        if not textos:
+            return {}
+        ex.sort(key=lambda z: (-z[0], z[1]))
+        tipos = Counter("+".join(sorted(x for x in g[4] if x)) or "sem tipo" for g in regs)
+        return {"desenhos": len(regs), "tipos": dict(tipos), "textos": textos,
+                "ocorrencias": ocorrencias, "maior_num_desenho": maior,
+                "iguais_em_todos": iguais, "origem": str((mapa or {}).get("origem") or ""),
+                "ex": [e[1] for e in ex[:8]]}
+    except Exception as e:                       # nunca derruba a extração
+        logger.warning("etiquetas_repetidas_entre_desenhos: %s", e)
+        return {}
+
+
 # 🩸 11/10/2026 — O REVIT ESCREVE A VISTA NO NOME DO BLOCO. Cada vista exportada
 # ganha os SEUS blocos: "<família - tipo>-<id>-<vista>", "…-V<n>-<vista>" ou
 # "…-<id>-V<n>-<vista>". A geladeira da planta é "…-3878392-LAYOUT TERREO" e a
@@ -13883,6 +13985,16 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
                 metadata["rede_em_linha_dupla_sombra"] = _rds
         except Exception as _erds:
             logger.warning("[rede-em-linha-dupla-sombra] falhou (não-fatal): %s", _erds)
+    # 📏 14/12: a etiqueta de peça que está em mais de um desenho do arquivo e
+    # a IA soma (ver `etiquetas_repetidas_entre_desenhos`) — SÓ registro, fora
+    # do prompt. 🪤 Desligar: ETIQUETA_ENTRE_DESENHOS_SOMBRA=0.
+    if os.environ.get("ETIQUETA_ENTRE_DESENHOS_SOMBRA", "1") != "0":
+        try:
+            _eed = etiquetas_repetidas_entre_desenhos(texts, _mapa_amb)
+            if _eed:
+                metadata["etiquetas_entre_desenhos"] = _eed
+        except Exception as _eeed:
+            logger.warning("[etiqueta-entre-desenhos] falhou (não-fatal): %s", _eeed)
 
     # 🩸 06/12/2026: o código de 2 caracteres entre os TEXTOS do prompt (ver
     # `codigos_curtos_dos_textos`). A chave é lida AQUI, no filho, e viaja nos

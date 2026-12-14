@@ -817,6 +817,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:rede-em-linha-dupla",
     # 14/12: a planta inteira num bloco só — o que abrir traria (chave em 0)
     "motor:planta-em-bloco",
+    # 14/12: a etiqueta de peça repetida em mais de um desenho do arquivo, em sombra
+    "motor:etiqueta-entre-desenhos",
     # 13/12: o texto da página de PDF que fica além do corte que vai para a IA
     "motor:texto-alem-do-corte",
     # 13/12: a contagem de bloco que a troca de unidade pelo nome zeraria
@@ -18304,6 +18306,27 @@ def process_job(job_id: str, file_paths: list[str], work_dir: str,
                                     job_id, severity="info")
                         except Exception as _erd:
                             print(f"[rede-em-linha-dupla] log falhou (nao-fatal): {_erd}")
+                        # 14/12: a etiqueta de peça que está em mais de um desenho
+                        # do arquivo e a IA lê como "×N" somado — só registro.
+                        # Try próprio.
+                        try:
+                            _ed = dict((extraction.metadata or {}).get(
+                                "etiquetas_entre_desenhos") or {})
+                            if _ed:
+                                _log_error(
+                                    "motor:etiqueta-entre-desenhos",
+                                    ("arq=%s desenhos=%s tipos=[%s] textos=%s ocorrencias=%s "
+                                     "maior_num_desenho=%s iguais=%s origem=%s ex=[%s]" % (
+                                         os.path.basename(dxf_path), _ed.get("desenhos"),
+                                         "; ".join("%s=%s" % (str(_k)[:20], _v) for _k, _v in
+                                                   list((_ed.get("tipos") or {}).items())[:6]),
+                                         _ed.get("textos"), _ed.get("ocorrencias"),
+                                         _ed.get("maior_num_desenho"), _ed.get("iguais_em_todos"),
+                                         str(_ed.get("origem") or "-")[:30],
+                                         "; ".join(str(_x)[:40] for _x in (_ed.get("ex") or [])[:8])))[:900],
+                                    job_id, severity="info")
+                        except Exception as _eed:
+                            print(f"[etiqueta-entre-desenhos] log falhou (nao-fatal): {_eed}")
                         # 06/12: o código de 2 caracteres ("J1", "P1") que a seção
                         # TEXTOS do prompt corta — o alcance da chave
                         # CODIGO_CURTO_NOS_TEXTOS. Try próprio.
