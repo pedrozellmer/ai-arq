@@ -877,6 +877,65 @@ def area_informada_nao_e_desta_linha(descricao, observacao, total) -> str:
     return ""
 
 
+# ── A conta que ficou na observação da linha em branco (15/12/2026) ─────────
+# 🩸 15/12/2026 (job f16acc83): a alvenaria e o reboco saíram em branco, mas a
+# observação trazia a conta pronta a partir de "194,0m de paredes medido
+# vetorialmente". Quem revisou copiou os dois resultados pra coluna de
+# quantidade. O comprimento era o do terreno inteiro (muro incluído), não o da
+# casa: o motor tinha recusado publicar, e a frase da leitura seguiu na linha.
+# 📏 90 dias: 25 linhas em 18 projetos citam a medição vetorial na observação;
+# 20 delas em branco.
+# 🚫 SÓ CONTA. Não muda linha nenhuma: é o alcance, antes de qualquer regra.
+_RE_CONTA_COM_RESULTADO = _re.compile(
+    r"(?:=|≈|\badotad[oa]s?\b)\s*~?\s*[0-9]{1,3}(?:\.[0-9]{3})*(?:[.,][0-9]+)?"
+    r"\s*(?:m²|m2|ml|m)\b", _re.IGNORECASE)
+_UNIDADES_DE_MEDIDA_CONTINUA = ("m²", "m2", "m", "ml")
+
+
+def conta_em_linha_em_branco(observacao, unidade, quantidade) -> str:
+    """O que a observação de uma linha EM BRANCO de área ou comprimento oferece
+    pra ser copiado: 'vetor' (cita a medição vetorial com número), 'conta' (traz
+    o resultado de uma conta) ou '' (nada, ou a linha não está em branco)."""
+    try:
+        if float(quantidade or 0) > 0:
+            return ""
+    except (TypeError, ValueError):
+        return ""
+    if str(unidade or "").strip().lower() not in _UNIDADES_DE_MEDIDA_CONTINUA:
+        return ""
+    o = str(observacao or "")
+    if "vetorial" in o.lower() and _RX_NUM_COM_UNIDADE.search(o):
+        return "vetor"
+    if _RE_CONTA_COM_RESULTADO.search(o):
+        return "conta"
+    return ""
+
+
+def contas_em_linhas_em_branco(itens) -> dict:
+    """Retrato das linhas em branco de área e comprimento cuja observação traz
+    número pronto. `com_conta` inclui as de `cita_vetor`."""
+    r = {"brancas": 0, "com_conta": 0, "cita_vetor": 0, "exemplos": []}
+    for it in (itens or []):
+        un = str(getattr(it, "unit", "") or "").strip().lower()
+        try:
+            q = float(getattr(it, "quantity", 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        if q > 0 or un not in _UNIDADES_DE_MEDIDA_CONTINUA:
+            continue
+        r["brancas"] += 1
+        tipo = conta_em_linha_em_branco(getattr(it, "observations", ""), un, q)
+        if not tipo:
+            continue
+        r["com_conta"] += 1
+        if tipo == "vetor":
+            r["cita_vetor"] += 1
+        if len(r["exemplos"]) < 4:
+            r["exemplos"].append("%s (%s)" % (
+                str(getattr(it, "description", "") or "")[:40], tipo))
+    return r
+
+
 # ── Camada de base × ACABAMENTO (16/09/2026) ────────────────────────────────
 # O passo 7 do `_apply_area_honesty` dá a área medida da prancha pra UMA linha
 # zerada de cada família (piso, forro). A pergunta que faltava: quando OUTRA

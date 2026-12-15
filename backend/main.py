@@ -905,6 +905,11 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:area-informada-cobre",
     # 03/11: linhas que recusariam a área informada (com a chave em 0, contadas)
     "motor:area-informada-recusada",
+    # 15/12: área informada posta onde outro acabamento do mesmo tipo já tem
+    # número (com a chave em 0, contadas)
+    "motor:area-informada-vaga-ocupada",
+    # 15/12: linha em branco cuja observação traz a conta pronta (só conta)
+    "motor:conta-em-linha-em-branco",
     # 03/11: blocos de esquadria desenhados em planta (com a chave em 0, contados)
     "motor:janela-em-planta",
     # 04/11: DWG convertido na hora de ler, pra não encher o /tmp
@@ -9493,6 +9498,22 @@ def _colhe_area_em_campo_vizinho(job_id, pd, area_readings, reg_area, origem, sf
                    severity="warning")
 
 
+def _registra_vaga_da_informada(job_id, vaga):
+    """Linhas que receberam a área informada com outro acabamento do mesmo tipo
+    já preenchido. 🔑 AREA_INFORMADA_RESPEITA_VAGA_OCUPADA=1 desfaz; com 0 só
+    conta. `vaga` é o `ultimo_vaga_da_informada` da chamada que acabou de rodar."""
+    try:
+        vistas, liga = vaga
+        if vistas:
+            _log_error("motor:area-informada-vaga-ocupada",
+                       "linhas=%d liga=%d | %s" % (len(vistas), int(liga),
+                                                   " · ".join(vistas[:6])),
+                       job_id, severity="info")
+    except Exception as _evi:
+        _log_error("motor:area-informada-vaga-ocupada", "FALHOU: %s" % _evi, job_id,
+                   severity="warning")
+
+
 def _registra_recusa_da_informada(job_id, recusa):
     """Linhas que não são a superfície do imóvel e a área informada iria preencher.
     🔑 AREA_INFORMADA_SO_SUPERFICIE_GERAL=1 recusa; com 0 só conta.
@@ -11495,6 +11516,8 @@ _CHAVES_AVALIAVEIS = frozenset({
     # 14/12: a contagem da família de blocos (um grupo ou a soma deles) não
     # sai marcada como anotação por citar o layer do texto da especificação
     "CONTAGEM_SOMADA_NAO_E_ANOTACAO",
+    # 15/12: a área informada não entra onde outro acabamento já tem número
+    "AREA_INFORMADA_RESPEITA_VAGA_OCUPADA",
 })
 _CHAVES_DA_AVALIACAO: dict = {}        # job de avaliação → {chave: "0" | "1"}
 
@@ -13922,6 +13945,9 @@ def _apply_area_honesty(items, total_area: float = 0, total_area_source: str = "
     # horizontais não pode passar do total declarado — 6 itens com 400 m²
     # num imóvel de 400 m² são 2.400 m² de piso e forro.
     _usou_area_informada = {}
+    #: 15/12: id(item) → (família, observação de antes) de quem recebeu a área
+    #: informada, pra conferir depois do laço se a vaga já estava ocupada
+    _inf_feitos = {}
     # 🎯 31/08/2026 — PASSO 7: a medição da PRÓPRIA prancha do item.
     # O caso cliente-14 mostrou 6 pranchas medidas (80,5 · 107,7 · 166,1 · 77,1 ·
     # 112,0 · 198,4 m²) e 32 linhas de área saindo ZERADAS. A medição existia,
@@ -14681,6 +14707,7 @@ def _apply_area_honesty(items, total_area: float = 0, total_area_source: str = "
             # a linha diz qual item ficou com a cota, então quando o número
             # aparecer no item "errado" dá pra ver por quê em vez de deduzir.
             _usou_area_informada[_fam] = _usou_area_informada.get(_fam, 0) + 1
+            _inf_feitos[id(it)] = (_fam, it.observations or "")
             print(f"[honestidade-m2] área informada ({total_area} m²) foi pro item "
                   f"'{(getattr(it, 'description', '') or '')[:60]}' "
                   f"(família {_fam}) — 1º da lista nessa família")
@@ -15213,6 +15240,68 @@ def _apply_area_honesty(items, total_area: float = 0, total_area_source: str = "
             criados_prancha -= 1
             p7_desfeitos += 1
     _apply_area_honesty.ultimo_p7_desfeitos = p7_desfeitos
+    # 🩸 15/12/2026 (job f16acc83): a área informada da casa foi inteira pro piso
+    # de UM cômodo, com os outros nove pisos já preenchidos por ambiente. O
+    # passo 7 tem essa trava pra área MEDIDA (decisão de 15/09: outro acabamento
+    # com número ocupa a vaga, camada não ocupa); a área INFORMADA não tinha.
+    # 📏 90 dias: 14 linhas herdaram a área informada em 9 projetos; em 8 delas
+    # já havia outra linha do mesmo serviço com número (indicador pela 1ª
+    # palavra da descrição, não prova linha a linha).
+    # 🪤 Depois do laço, como o passo 7: número que o laço zerou não ocupa vaga.
+    # 🛑 NASCE DESLIGADA: AREA_INFORMADA_RESPEITA_VAGA_OCUPADA=1 desfaz; com 0
+    # só conta.
+    try:
+        _vaga_inf_liga = _chave_do_job(job_id, "AREA_INFORMADA_RESPEITA_VAGA_OCUPADA") == "1"
+    except NameError:
+        import os as _os_vi
+        _vaga_inf_liga = _os_vi.environ.get(
+            "AREA_INFORMADA_RESPEITA_VAGA_OCUPADA", "0") == "1"
+    _vaga_inf_vistas = []
+    if _inf_feitos:
+        # 🪤 import DENTRO do ramo: a fatia de teste não tem os nomes do módulo
+        from engine_rules import e_acabamento_de_superficie as _acab_vi
+        from engine_rules import MARCA_EM_BRANCO_DE_PROPOSITO as _marca_vi
+        _donos_vi = {}
+        for _it_v in items:
+            if id(_it_v) in _inf_feitos:
+                continue
+            try:
+                if float(getattr(_it_v, "quantity", 0) or 0) <= 0:
+                    continue
+            except (TypeError, ValueError):
+                continue
+            if (getattr(_it_v, "unit", "") or "").strip().lower() not in _FLOOR_M2_UNITS:
+                continue
+            _d_v = getattr(_it_v, "description", "") or ""
+            if not _acab_vi(_d_v):
+                continue        # camada e pintura NÃO ocupam (decisão de 15/09)
+            _donos_vi.setdefault(_familia_da_superficie(_d_v), _d_v)
+        for _it_v in items:
+            _feito_v = _inf_feitos.get(id(_it_v))
+            if not _feito_v:
+                continue
+            _fam_v, _obs_v = _feito_v
+            _dono_v = _donos_vi.get(_fam_v)
+            if not _dono_v:
+                continue
+            _vaga_inf_vistas.append("%s (já tem número: %s)" % (
+                (getattr(_it_v, "description", "") or "")[:40], str(_dono_v)[:40]))
+            if not _vaga_inf_liga:
+                continue
+            _it_v.quantity = 0
+            filled -= 1
+            if _marca_vi in _obs_v:
+                # reprocesso: a linha já traz o aviso, não repetir
+                _it_v.observations = _obs_v
+                continue
+            _it_v.observations = (
+                _obs_v + " | ⚠ Deixamos esta linha EM BRANCO de propósito: "
+                "outra linha de acabamento do mesmo tipo (%s) já traz quantidade, "
+                "então pôr aqui a área total informada (%.2f m²) seria contar a "
+                "mesma área duas vezes. Preencha na revisão."
+                % (str(_dono_v)[:60], float(total_area or 0))).strip(" |")
+    _apply_area_honesty.ultimo_vaga_da_informada = (list(_vaga_inf_vistas),
+                                                    bool(_vaga_inf_liga))
     if p7_desfeitos:
         print(f"[honestidade-m2] passo 7: DESFIZ {p7_desfeitos} preenchimento(s) "
               f"— a vaga da prancha já tinha outro acabamento com número")
@@ -23172,6 +23261,8 @@ bloco — só cite os que estão no inventário deste arquivo."""
             pass
         _registra_recusa_da_informada(
             job_id, getattr(_apply_area_honesty, "ultimo_recusa_informada", ([], False)))
+        _registra_vaga_da_informada(
+            job_id, getattr(_apply_area_honesty, "ultimo_vaga_da_informada", ([], False)))
         # 🩸 01/09 — 25 LINHAS EM BRANCO SEM EXPLICAÇÃO PARECEM MOTOR QUEBRADO.
         # No job 144c1f04 os 25 itens lineares (100% deles) voltaram zerados. A
         # observação de cada linha já diz o porquê, mas quem abre a planilha vê
@@ -24297,6 +24388,23 @@ bloco — só cite os que estão no inventário deste arquivo."""
                            job_id, severity="info")
         except Exception as _ecb:
             print(f"[contagem-com-bloco-citado] nao-fatal: {_ecb}")
+
+        # ── A CONTA NA OBSERVAÇÃO DA LINHA EM BRANCO (instrumento) ──────────
+        # 🩸 15/12/2026 (job f16acc83): linha em branco com a conta pronta na
+        # observação; quem revisou copiou o resultado. Ver
+        # `engine_rules.conta_em_linha_em_branco`.
+        # 🚫 SÓ LOGA, no estado que o cliente vai ler. Try próprio.
+        try:
+            from engine_rules import contas_em_linhas_em_branco as _contas_br
+            _cbr = _contas_br(all_items)
+            if _cbr["com_conta"]:
+                _log_error("motor:conta-em-linha-em-branco",
+                           "brancas=%d com_conta=%d cita_vetor=%d | %s"
+                           % (_cbr["brancas"], _cbr["com_conta"], _cbr["cita_vetor"],
+                              " · ".join(_cbr["exemplos"])),
+                           job_id, severity="info")
+        except Exception as _ecbr:
+            print(f"[conta-em-linha-em-branco] nao-fatal: {_ecbr}")
 
         # ── RETRATO DO SELO (instrumento, não conserto) ─────────────────────
         # 🩸 04/09/2026 — MEDIDO: 53% dos projetos concluídos não têm UMA linha
@@ -37187,6 +37295,7 @@ def inform_project_area(job_id: str, payload: InformAreaPayload, request: Reques
         pe_direito=_pd_efetivo,
         apenas_preencher=True, job_id=job_id)
     _registra_recusa_da_informada(job_id, _apply_area_honesty.ultimo_recusa_informada)
+    _registra_vaga_da_informada(job_id, _apply_area_honesty.ultimo_vaga_da_informada)
     # 🎯 26/08 — E A PINTURA DE PAREDE, que a área NUNCA preenche (a docstring
     # desta rota sempre disse: "itens que não escalam com piso NÃO são
     # preenchidos"). Σ(comprimento medido) × pé-direito × 2 faces, lido dos
