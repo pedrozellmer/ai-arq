@@ -15257,49 +15257,53 @@ def _apply_area_honesty(items, total_area: float = 0, total_area_source: str = "
         _vaga_inf_liga = _os_vi.environ.get(
             "AREA_INFORMADA_RESPEITA_VAGA_OCUPADA", "0") == "1"
     _vaga_inf_vistas = []
-    if _inf_feitos:
-        # 🪤 import DENTRO do ramo: a fatia de teste não tem os nomes do módulo
-        from engine_rules import e_acabamento_de_superficie as _acab_vi
-        from engine_rules import MARCA_EM_BRANCO_DE_PROPOSITO as _marca_vi
-        _donos_vi = {}
-        for _it_v in items:
-            if id(_it_v) in _inf_feitos:
-                continue
-            try:
-                if float(getattr(_it_v, "quantity", 0) or 0) <= 0:
+    try:
+        if _inf_feitos:
+            # 🪤 import DENTRO do ramo: a fatia de teste não tem os nomes do módulo
+            from engine_rules import e_acabamento_de_superficie as _acab_vi
+            from engine_rules import MARCA_EM_BRANCO_DE_PROPOSITO as _marca_vi
+            _donos_vi = {}
+            for _it_v in items:
+                if id(_it_v) in _inf_feitos:
                     continue
-            except (TypeError, ValueError):
-                continue
-            if (getattr(_it_v, "unit", "") or "").strip().lower() not in _FLOOR_M2_UNITS:
-                continue
-            _d_v = getattr(_it_v, "description", "") or ""
-            if not _acab_vi(_d_v):
-                continue        # camada e pintura NÃO ocupam (decisão de 15/09)
-            _donos_vi.setdefault(_familia_da_superficie(_d_v), _d_v)
-        for _it_v in items:
-            _feito_v = _inf_feitos.get(id(_it_v))
-            if not _feito_v:
-                continue
-            _fam_v, _obs_v = _feito_v
-            _dono_v = _donos_vi.get(_fam_v)
-            if not _dono_v:
-                continue
-            _vaga_inf_vistas.append("%s (já tem número: %s)" % (
-                (getattr(_it_v, "description", "") or "")[:40], str(_dono_v)[:40]))
-            if not _vaga_inf_liga:
-                continue
-            _it_v.quantity = 0
-            filled -= 1
-            if _marca_vi in _obs_v:
-                # reprocesso: a linha já traz o aviso, não repetir
-                _it_v.observations = _obs_v
-                continue
-            _it_v.observations = (
-                _obs_v + " | ⚠ Deixamos esta linha EM BRANCO de propósito: "
-                "outra linha de acabamento do mesmo tipo (%s) já traz quantidade, "
-                "então pôr aqui a área total informada (%.2f m²) seria contar a "
-                "mesma área duas vezes. Preencha na revisão."
-                % (str(_dono_v)[:60], float(total_area or 0))).strip(" |")
+                try:
+                    if float(getattr(_it_v, "quantity", 0) or 0) <= 0:
+                        continue
+                except (TypeError, ValueError):
+                    continue
+                if (getattr(_it_v, "unit", "") or "").strip().lower() not in _FLOOR_M2_UNITS:
+                    continue
+                _d_v = getattr(_it_v, "description", "") or ""
+                if not _acab_vi(_d_v):
+                    continue        # camada e pintura NÃO ocupam (decisão de 15/09)
+                _donos_vi.setdefault(_familia_da_superficie(_d_v), _d_v)
+            for _it_v in items:
+                _feito_v = _inf_feitos.get(id(_it_v))
+                if not _feito_v:
+                    continue
+                _fam_v, _obs_v = _feito_v
+                _dono_v = _donos_vi.get(_fam_v)
+                if not _dono_v:
+                    continue
+                _vaga_inf_vistas.append("%s (já tem número: %s)" % (
+                    (getattr(_it_v, "description", "") or "")[:40], str(_dono_v)[:40]))
+                if not _vaga_inf_liga:
+                    continue
+                _it_v.quantity = 0
+                filled -= 1
+                if _marca_vi in _obs_v:
+                    # reprocesso: a linha já traz o aviso, não repetir
+                    _it_v.observations = _obs_v
+                    continue
+                _it_v.observations = (
+                    _obs_v + " | ⚠ Deixamos esta linha EM BRANCO de propósito: "
+                    "outra linha de acabamento do mesmo tipo (%s) já traz quantidade, "
+                    "então pôr aqui a área total informada (%.2f m²) seria contar a "
+                    "mesma área duas vezes. Preencha na revisão."
+                    % (str(_dono_v)[:60], float(total_area or 0))).strip(" |")
+    except Exception as _evo:
+        # 🪤 conferência nova: se falhar, o preenchimento fica como estava
+        print(f"[honestidade-m2] vaga da área informada: nao-fatal: {_evo}")
     _apply_area_honesty.ultimo_vaga_da_informada = (list(_vaga_inf_vistas),
                                                     bool(_vaga_inf_liga))
     if p7_desfeitos:

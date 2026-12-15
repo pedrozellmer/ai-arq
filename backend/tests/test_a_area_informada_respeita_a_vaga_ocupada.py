@@ -164,6 +164,18 @@ def test_sem_area_informada_nada_e_visto(monkeypatch):
     assert coz.quantity == 0 and coz.observations == _NAO_MEDIDA
 
 
+@pytest.mark.parametrize("chave", ["0", "1"])
+def test_falha_da_conferencia_nao_derruba_e_o_preenchimento_fica(monkeypatch, chave):
+    monkeypatch.setenv(_CHAVE, chave)
+
+    def _quebra(_desc):
+        raise RuntimeError("régua fora do ar")
+    monkeypatch.setattr(er, "e_acabamento_de_superficie", _quebra)
+    sala, dorm, coz = _casa()
+    cheios, (vistas, _) = _roda([sala, dorm, coz])
+    assert coz.quantity == 145.7 and cheios == 1 and vistas == []
+
+
 def _prepara_log(monkeypatch):
     logs = []
     monkeypatch.setattr(main, "_log_error", lambda *a, **k: logs.append(a))
