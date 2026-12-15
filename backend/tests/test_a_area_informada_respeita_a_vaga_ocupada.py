@@ -71,6 +71,14 @@ def test_com_a_chave_em_1_a_linha_volta_a_ficar_em_branco_com_o_aviso(monkeypatc
     assert "assumido = área total do projeto" not in coz.observations
 
 
+def test_sem_a_variavel_no_ambiente_a_regra_fica_desligada(monkeypatch):
+    """Nasce desligada: sem a chave no servidor, preenche como antes e só conta."""
+    monkeypatch.delenv(_CHAVE, raising=False)
+    sala, dorm, coz = _casa()
+    cheios, (vistas, liga) = _roda([sala, dorm, coz])
+    assert coz.quantity == 145.7 and cheios == 1 and liga is False and len(vistas) == 1
+
+
 def test_rodar_de_novo_nao_repete_o_aviso(monkeypatch):
     monkeypatch.setenv(_CHAVE, "1")
     sala, dorm, coz = _casa()

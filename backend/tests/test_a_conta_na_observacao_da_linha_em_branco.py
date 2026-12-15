@@ -54,6 +54,8 @@ def test_a_observacao_oferece_numero_pronto(obs, un, tipo):
     ("Área NÃO medida (lida de PDF por IA, não da geometria) — preencha a metragem.", "m²", 0),
     ("Medição vetorial indisponível nesta prancha.", "m²", 0),
     ("Cotas 305 e 300 visíveis na planta.", "m²", 0),
+    # número com unidade, mas sem resultado de conta
+    ("Barra de 6 m cortada na obra; pé-direito de 2,70m.", "m", 0),
     ("Peça de 60x60 cm = 4 peças por m.", "m²", 0),
     ("", "m²", 0),
     (None, "m²", 0),
