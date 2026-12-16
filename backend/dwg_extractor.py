@@ -7936,7 +7936,7 @@ def chamadas_de_detalhe(titulos) -> str:
 # 🔑 Título de desenho diz o que o desenho É; a marca diz ONDE o corte está
 # desenhado. Só vale quando TODOS os títulos de atributo da janela são de vista
 # (corte, elevação, fachada), CADA UM vem de um símbolo que cita uma folha
-# ("FL. 1206", "FOLHA 12", "PR-05") e a janela tem `_AMBIENTES_QUE_FAZEM_PLANTA`
+# ("FL. 0907", "FOLHA 12", "PR-05") e a janela tem `_AMBIENTES_QUE_FAZEM_PLANTA`
 # nomes de ambiente ou mais. O título de corte que NÃO cita folha fica como
 # está (nome de ambiente sozinho não separa: o corte também os etiqueta) e só
 # vai pro registro, pra medir quantos são.
@@ -7948,7 +7948,7 @@ _RE_FOLHA_CITADA = re.compile(
 
 
 def folha_citada(valor) -> str:
-    """O valor de atributo que cita uma folha ("FL. 1206"), limpo; senão ""."""
+    """O valor de atributo que cita uma folha ("FL. 0907"), limpo; senão ""."""
     v = " ".join(str(valor or "").split())
     return v if _RE_FOLHA_CITADA.match(v) else ""
 

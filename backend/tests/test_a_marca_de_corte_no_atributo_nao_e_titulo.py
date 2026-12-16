@@ -78,7 +78,7 @@ def test_vazio_nao_quebra():
     assert marca_de_corte_no_atributo(None, 9) == ("", False)
 
 
-@pytest.mark.parametrize("valor", ["FL. 0907", "fl 1112D", "FLS. 31", "FOLHA 12", "Folha A-03", "PRANCHA 7",
+@pytest.mark.parametrize("valor", ["FL. 0907", "fl 0431D", "FLS. 31", "FOLHA 12", "Folha A-03", "PRANCHA 7",
                                    "PR-05", "PR.12", "FOLHA 03/10", "  FL.   0907  "])
 def test_as_formas_de_citar_folha(valor):
     assert folha_citada(valor) == " ".join(valor.split()), valor
