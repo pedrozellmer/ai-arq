@@ -913,6 +913,10 @@ _STAGES_DIAGNOSTICO = frozenset({
     # 16/12: peça de referência colada com a mesma contagem em 2+ arquivos do
     # envio (com a chave em 0, contadas)
     "motor:base-de-referencia-repetida",
+    # 16/12: conjuntos (cj) que a passada 3 junta só por terem o mesmo primeiro
+    # substantivo, sem a mesma abertura nem marca de legenda (com a chave em 0,
+    # contados)
+    "motor:conjunto-sem-reforco",
     # 03/11: blocos de esquadria desenhados em planta (com a chave em 0, contados)
     "motor:janela-em-planta",
     # 04/11: DWG convertido na hora de ler, pra não encher o /tmp
@@ -9733,11 +9737,35 @@ def _quantidade_de_grupo(unidade, quantidades) -> tuple:
     return round(sum(qs), 2), "soma"
 
 
-def _consolidate_items(items: list, registro: list | None = None) -> list:
+def _resumo_de_conjuntos_sem_reforco(soltos, liga: bool) -> str:
+    """Uma linha pro log `motor:conjunto-sem-reforco`: quantos grupos de
+    conjunto a passada 3 juntou (ou, com a chave ligada, deixou de juntar) sem
+    reforço, e a abertura de cada parte dos seis maiores."""
+    if not soltos:
+        return ""
+    linhas = sum(int(r.get("n", 0)) for r in soltos)
+    piores = sorted(soltos, key=lambda r: (-int(r.get("n", 0)), str(r.get("coisa", ""))))[:6]
+    detalhe = " · ".join(
+        "%s[%s] n=%d q=%g: %s" % (
+            r.get("coisa") or "?", r.get("disciplina") or "?", int(r.get("n", 0)),
+            float(r.get("qty", 0) or 0), " / ".join(r.get("aberturas") or []))
+        for r in piores)
+    return "liga=%d grupos=%d linhas=%d separados=%d | %s" % (
+        1 if liga else 0, len(soltos), linhas, len(soltos) if liga else 0, detalhe)
+
+
+def _consolidate_items(items: list, registro: list | None = None,
+                       conjunto_pede_reforco: bool = False,
+                       conjuntos_sem_reforco: list | None = None) -> list:
     """Consolida itens redundantes em múltiplas passadas:
 
     `registro`, quando é uma lista, recebe o que cada passada fundiu — é o que
     alimenta o log `motor:fusao-calada`. Não muda nada do que o cliente recebe.
+
+    `conjuntos_sem_reforco`, quando é uma lista, recebe os grupos de conjunto
+    (cj) que a passada 3 junta só pelo primeiro substantivo — alimenta o log
+    `motor:conjunto-sem-reforco`. `conjunto_pede_reforco=True` (chave
+    CONJUNTO_SO_FUNDE_COM_REFORCO) deixa esses grupos como vieram.
 
     PASSADA 1 — por (chave_normalizada, unidade, atributos de compra):
     - Mesma chave + mesma qty + mesma unidade → separa em famílias do MESMO
@@ -10113,6 +10141,7 @@ def _consolidate_items(items: list, registro: list | None = None) -> list:
         #   - ml + mesmo noun (rodapé de cozinha ≠ rodapé do banheiro)
         #   - un com só 2 itens (pode ser 2 portas distintas legítimas)
         should_merge = False
+        _cj_sem_reforco = False
         if unit == "vb" and len(group) >= 2:
             should_merge = True  # vb duplicado é sempre erro
         elif unit == "un" and len(group) >= 3 and (
@@ -10128,6 +10157,18 @@ def _consolidate_items(items: list, registro: list | None = None) -> list:
             should_merge = True
         elif unit == "cj" and len(group) >= 2:
             should_merge = True  # conjuntos duplicados
+            # 🩸 16/12/2026 (job 3da2ce58): "Conjunto de mangueira de incêndio" e
+            # "Conjunto motobomba de incêndio" viraram "Conjunto motobomba — 2
+            # variantes consolidadas, 2 cj". O balde é o primeiro substantivo, e
+            # em "Conjunto de X" o substantivo é a palavra "conjunto"; a unidade
+            # (un) pede 3+ linhas E reforço, o conjunto fundia com 2 e sem nada.
+            # 📏 Banco, 90 dias, projetos de cliente: 31 linhas assim em 22
+            # projetos; pela descrição das partes, cerca de 12 juntam coisas
+            # diferentes (seis fan coils de modelos diferentes, três câmaras
+            # frias, módulo inferior + superior).
+            # 🛑 Nasce em registro: sem a chave a fusão segue igual e o grupo
+            # sem reforço só é contado (`motor:conjunto-sem-reforco`).
+            _cj_sem_reforco = not (_is_legend_variant(descs) or _same_opening(descs, 3))
         elif len(group) >= 3 and (_is_legend_variant(descs) or _same_opening(descs, 3)):
             should_merge = True  # ml/etc só com reforço
         elif len(group) >= 2 and _is_legend_variant(descs):
@@ -10174,6 +10215,31 @@ def _consolidate_items(items: list, registro: list | None = None) -> list:
             _recusados_p3.update(id(_x) for _x in group)
             pass3.extend(group)
             continue
+
+        if _cj_sem_reforco:
+            # só depois do guarda de atributo: grupo que ele já separou não é
+            # fusão desta regra
+            if conjuntos_sem_reforco is not None:
+                try:
+                    conjuntos_sem_reforco.append({
+                        "coisa": (noun or "")[:24],
+                        "disciplina": (disc or "")[:20],
+                        "n": len(group),
+                        "qty": _quantidade_de_grupo(
+                            unit, [it.quantity for it in group])[0],
+                        "aberturas": sorted({
+                            " ".join(_normalize_description_key(_d or "").split()[:3])
+                            for _d in descs})[:4],
+                    })
+                except Exception as _e:   # registro NUNCA derruba a consolidação
+                    print(f"[conjunto-sem-reforco] registro falhou (nao-fatal): {_e}")
+            if conjunto_pede_reforco:
+                # 🪤 Cada conjunto volta a ter 1 cj; com "a definir" no texto a
+                # passada 5 o trocaria por "Itens a especificar" (a soma, 2 cj,
+                # escapava desse corte) — mesma proteção do guarda de atributo.
+                _recusados_p3.update(id(_x) for _x in group)
+                pass3.extend(group)
+                continue
 
         if not should_merge:
             pass3.extend(group)
@@ -11524,6 +11590,9 @@ _CHAVES_AVALIAVEIS = frozenset({
     # 16/12: a peça da referência colada, repetida de prancha em prancha, não
     # sai medida e leva o aviso
     "BASE_DE_REFERENCIA_REPETIDA_REBAIXA",
+    # 16/12: conjunto (cj) só funde por família com o reforço que a unidade já
+    # pede (mesma abertura ou variante de legenda)
+    "CONJUNTO_SO_FUNDE_COM_REFORCO",
 })
 _CHAVES_DA_AVALIACAO: dict = {}        # job de avaliação → {chave: "0" | "1"}
 
@@ -21446,7 +21515,13 @@ bloco — só cite os que estão no inventário deste arquivo."""
                            severity="info")
         _n0 = len(all_items)
         _fusoes: list = []
-        all_items = _consolidate_items(all_items, registro=_fusoes)
+        # 16/12: conjunto (cj) junto só pelo primeiro substantivo — contado; com
+        # a chave ligada, fica como veio (ver a passada 3)
+        _cj_soltos: list = []
+        _liga_cj = _chave_do_job(job_id, "CONJUNTO_SO_FUNDE_COM_REFORCO") == "1"
+        all_items = _consolidate_items(all_items, registro=_fusoes,
+                                       conjunto_pede_reforco=_liga_cj,
+                                       conjuntos_sem_reforco=_cj_soltos)
         _n1 = len(all_items)
         all_items, _fund_bloco = _dedupe_by_block(all_items)  # mesmo bloco CAD, MESMA prancha
         _n2 = len(all_items)
@@ -21466,6 +21541,13 @@ bloco — só cite os que estão no inventário deste arquivo."""
                            job_id, severity="info")
         except Exception as _efu:
             print(f"[fusao-calada] log falhou (nao-fatal): {_efu}")
+        try:
+            if _cj_soltos:
+                _log_error("motor:conjunto-sem-reforco",
+                           _resumo_de_conjuntos_sem_reforco(_cj_soltos, _liga_cj),
+                           job_id, severity="info")
+        except Exception as _ecj:
+            print(f"[conjunto-sem-reforco] log falhou (nao-fatal): {_ecj}")
         # ── SELO BRANCO NÃO VAI EM ITEM QUE A GENTE NÃO SABE O QUE É ────────
         # 🩸 04/09/2026, olhando o 1º projeto da cliente-22: a planilha
         # dela trazia "Equipamento não identificado — bloco CAD '1258C37_v'",
