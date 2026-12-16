@@ -92,22 +92,26 @@ def test_CONTROLE_o_que_nao_cita_folha(valor):
 
 # ── na janela ─────────────────────────────────────────────────────────────────
 
-def _doc(marcas=(_MARCA,), ambientes=_AMBIENTES):
+def _doc(marcas=(_MARCA,), ambientes=_AMBIENTES, y_dos_ambientes=4, escala=""):
     """Uma folha com UMA janela (0..20 × 0..15): a planta, com duas paredes de
     18 m, seis peças e os nomes dos ambientes. Cada marca é um símbolo com o
-    nome do corte num tag de título e, quando há, a folha citada em outro."""
+    nome do corte num tag de título e, quando há, a folha citada em outro.
+    `escala` = um terceiro atributo no símbolo, que NÃO cita folha."""
     doc = ezdxf.new("R2018")
     doc.header["$INSUNITS"] = 6
     msp = doc.modelspace()
     for i, t in enumerate(ambientes):
-        msp.add_text(t, dxfattribs={"height": 0.25, "insert": (1 + 3.5 * i, 4)})
+        msp.add_text(t, dxfattribs={"height": 0.25, "insert": (1 + 3.5 * i, y_dos_ambientes)})
     simbolo = doc.blocks.new("MARCA")
     simbolo.add_circle((0, 0), 0.4)
+    simbolo.add_attdef("ESCALA", (0, 0.5), dxfattribs={"height": 0.2})
     simbolo.add_attdef("FOLHA", (0, 0.2), dxfattribs={"height": 0.2})
     simbolo.add_attdef("TITULO-DA-MARCA", (0, -0.2), dxfattribs={"height": 0.2})
     for k, (nome, folha) in enumerate(marcas):
         y = 8 + 1.5 * k
         ref = msp.add_blockref("MARCA", (15, y), dxfattribs={"layer": "SIMBOLO"})
+        if escala:
+            ref.add_attrib("ESCALA", escala, (15, y + 0.5))
         if folha:
             ref.add_attrib("FOLHA", folha, (15, y + 0.2))
         ref.add_attrib("TITULO-DA-MARCA", nome, (15, y - 0.2))
@@ -167,6 +171,43 @@ def test_CONTROLE_marca_junto_de_titulo_que_nao_cita_folha_segue_vista_com_a_cha
 def test_CONTROLE_corte_sem_ambientes_segue_vista_com_a_chave_e_nem_anota():
     f = _folha(True, ambientes=("HALL", "COPA"))
     assert f["tipo"] == "vista" and not f.get("marca_no_atributo"), f
+
+
+def test_CONTROLE_ambiente_fora_da_janela_nao_conta():
+    # 🧬 mutante vivo em 16/12: contava os ambientes do arquivo inteiro. Os
+    # cinco nomes existem, mas acima da janela (ela vai de 0 a 15).
+    f = _folha(True, y_dos_ambientes=40)
+    assert f["tipo"] == "vista" and not f.get("marca_no_atributo"), f
+
+
+def test_CONTROLE_outro_atributo_do_simbolo_que_nao_cita_folha_nao_vale_por_folha():
+    # 🧬 mutante vivo em 16/12: qualquer outro atributo do símbolo valia por
+    # folha. O título de corte com a ESCALA ao lado segue sendo título.
+    f = _folha(True, marcas=(_CORTE_DE_VERDADE,), escala="ESC. 1:50")
+    assert f["tipo"] == "vista" and not f.get("marca_aplicada"), f
+    assert f["marca_no_atributo"] == "liga=1 nao-aplica CORTE AA (sem folha) · 5 ambientes", f
+    # 🧪 e o MESMO símbolo com a folha DEPOIS da escala é marca
+    g = _folha(True, escala="ESC. 1:50")
+    assert g["tipo"] == "" and g.get("marca_aplicada"), g
+    assert g["marca_no_atributo"] == "liga=1 " + _RESUMO, g
+
+
+def test_com_a_chave_a_janela_cai_na_busca_pelo_titulo_como_a_que_nao_tem_titulo(monkeypatch):
+    # A busca pelo título no modelo só lê TEXTO: não reencontra a marca, que é
+    # atributo. Por isso (ao contrário da chamada de detalhe) ela NÃO é pulada:
+    # a janela fica igual à que nunca teve título de atributo.
+    vezes = []
+
+    def _espia(msp, caixa=None):
+        vezes.append(caixa)
+        return []
+
+    monkeypatch.setattr(dx, "_desenhos_no_modelo", _espia)
+    (f,) = dx.mapa_de_folhas(_doc(), False, True)["folhas"]
+    assert len(vezes) == 1 and f["tipo"] == "", (vezes, f)
+    # 🧪 CONTROLE do espião: com a chave em 0 a janela tem título e não se procura
+    dx.mapa_de_folhas(_doc(), False, False)
+    assert len(vezes) == 1, vezes
 
 
 @pytest.mark.parametrize("titulo,tipo", [("PLANTA BAIXA 5º PAVIMENTO", "planta"), ("DETALHE DA BANCADA", "fora")])
