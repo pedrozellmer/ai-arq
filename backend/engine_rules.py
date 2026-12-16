@@ -8457,9 +8457,11 @@ MARCA_BLOCO_FORA_DAS_PRANCHAS = "⚠ PEÇA FORA DAS PRANCHAS"
 MARCA_BLOCO_DESCARTADO = "⚠ BLOCO QUE O MOTOR NÃO CONTOU"
 #: 🩸 14/12/2026 — ver `selo_apos_bloco_de_indicacao`.
 MARCA_BLOCO_DE_INDICACAO = "⚠ SÍMBOLO DE INDICAÇÃO"
+#: 🩸 16/12/2026 — ver `linha_da_base_de_referencia_repetida`.
+MARCA_BASE_DE_REFERENCIA_REPETIDA = "⚠ MESMA BASE EM OUTRA PRANCHA"
 MARCAS_DE_REBAIXAMENTO = (MARCA_NUMERO_DO_QUADRO, MARCA_LAYER_DESLIGADO,
                           MARCA_BLOCO_FORA_DAS_PRANCHAS, MARCA_BLOCO_DESCARTADO,
-                          MARCA_BLOCO_DE_INDICACAO,
+                          MARCA_BLOCO_DE_INDICACAO, MARCA_BASE_DE_REFERENCIA_REPETIDA,
                           MARCA_PECA_SEM_BLOCO, MARCA_LAYER_SEM_NOME, MARCA_TUBO_FACE_DUPLA,
                           MARCA_CONTORNO_DE_PECA, MARCA_MOLDURA_OU_LIMITE,
                           MARCA_TRAVESSA_DE_ESTEIRA, MARCA_PAREDE_ESPESSA, MARCA_GRADE_DE_TABELA,
@@ -9693,6 +9695,126 @@ def selo_apos_bloco_de_indicacao(conf, obs, quantity, unit, nomes):
              "desenho, não de peça. Uma peça pode ter mais de uma marca, ou nenhuma: "
              "confira a quantidade. " % (MARCA_BLOCO_DE_INDICACAO, str(fonte)[:40]))
     return "estimado", aviso + t, True
+
+
+# ── A PEÇA DA REFERÊNCIA COLADA, REPETIDA DE PRANCHA EM PRANCHA (16/12/2026) ──
+# 🩸 job e33d2e6f: três pranchas com a mesma base colada como referência; a peça
+# de dentro dela saiu em três linhas (236, 236 e 708 = 3 inserções da base), uma
+# com selo. O extrator lê um arquivo por vez e mostra à IA as peças de dentro
+# dos blocos (`procedencia_blocos.aninhados`): cada prancha conta a base de novo.
+# 📏 90 dias, 247 projetos com CAD, pelo texto da observação: peça de bloco
+# aninhado citada em 2+ pranchas do mesmo projeto = 32 blocos em 9 projetos. Em
+# 21 deles (3 projetos, 3 clientes, 65 linhas, 39 com selo) o nome tem "$0$" (o
+# que o AutoCAD põe na peça de uma referência colada) e a quantidade se repete
+# igual entre as pranchas. Nos outros 11 (6 projetos) não há "$0$" e a
+# quantidade muda de prancha pra prancha (640 e 650; 21, 24, 35 e 74): são
+# pranchas diferentes, não repetição. Por isso a régua pede os DOIS sinais.
+# 🛑 NASCE DESLIGADA: BASE_DE_REFERENCIA_REPETIDA_REBAIXA=1 tira o selo e
+# avisa; com 0 só conta (`motor:base-de-referencia-repetida`).
+_SEPARADOR_DE_REFERENCIA_COLADA = "$0$"
+_SUFIXO_DE_LAYER_DESLIGADO = " (desl)"
+
+
+def pecas_de_referencia_repetidas(arqs) -> dict:
+    """As peças de dentro de referência colada que aparecem com a MESMA
+    contagem em 2+ arquivos do envio: {nome minúsculo: {"nome", "contagens",
+    "arquivos", "iguais"}}.
+
+    `arqs` = um dict por arquivo, com `aninhados` = {bloco pai: {peça: n}} (o
+    `procedencia_blocos.aninhados` do extrator). `contagens` traz uma por
+    arquivo em que a peça aparece; `iguais` = em quantos arquivos a contagem
+    mais comum se repete. 🪤 O nome vem cortado em 30 caracteres pelo
+    extrator, que é como a IA o lê e o cita.
+    """
+    por_peca = {}
+    for a in (arqs or []):
+        an = a.get("aninhados") if isinstance(a, dict) else None
+        if not isinstance(an, dict):
+            continue
+        do_arquivo = {}
+        for filhos in an.values():
+            if not isinstance(filhos, dict):
+                continue
+            for filho, n in filhos.items():
+                nome = str(filho or "")
+                if nome.endswith(_SUFIXO_DE_LAYER_DESLIGADO):
+                    nome = nome[:-len(_SUFIXO_DE_LAYER_DESLIGADO)]
+                nome = nome.strip()
+                if _SEPARADOR_DE_REFERENCIA_COLADA not in nome:
+                    continue
+                try:
+                    n = int(n)
+                except (TypeError, ValueError):
+                    continue
+                if n > 0:
+                    do_arquivo[nome] = do_arquivo.get(nome, 0) + n
+        for nome, n in do_arquivo.items():
+            por_peca.setdefault(nome.lower(), {"nome": nome, "contagens": []})[
+                "contagens"].append(n)
+    repetidas = {}
+    for chave, d in por_peca.items():
+        c = d["contagens"]
+        iguais = max(c.count(v) for v in set(c))
+        if iguais >= 2:
+            repetidas[chave] = {"nome": d["nome"], "contagens": sorted(c),
+                                "arquivos": len(c), "iguais": iguais}
+    return repetidas
+
+
+def nomes_das_pecas_aninhadas(arqs) -> list:
+    """Todas as peças de dentro de bloco que a IA leu no envio (repetidas ou
+    não), sem o sufixo de layer desligado. É a lista em que
+    `bloco_fonte_da_linha` procura a fonte: com a lista curta, a peça citada de
+    passagem virava a fonte (armadilha de 29/09)."""
+    nomes = set()
+    for a in (arqs or []):
+        an = a.get("aninhados") if isinstance(a, dict) else None
+        for filhos in (an.values() if isinstance(an, dict) else ()):
+            for filho in (filhos if isinstance(filhos, dict) else ()):
+                nome = str(filho or "")
+                if nome.endswith(_SUFIXO_DE_LAYER_DESLIGADO):
+                    nome = nome[:-len(_SUFIXO_DE_LAYER_DESLIGADO)]
+                if nome.strip():
+                    nomes.add(nome.strip())
+    return sorted(nomes)
+
+
+def linha_da_base_de_referencia_repetida(obs, quantity, unit, repetidas, nomes=None) -> str:
+    """A linha é a contagem de uma peça de `pecas_de_referencia_repetidas`?
+    Devolve o aviso pro cliente, ou "".
+
+    Só a peça FONTE da linha decide (`bloco_fonte_da_linha`, entre `nomes` =
+    `nomes_das_pecas_aninhadas`), e só com o número de uma das pranchas ou a
+    soma de todas: a peça citada de passagem não conta.
+    🔑 O aviso não manda descontar: a mesma quantidade em pranchas diferentes
+    também acontece em pavimento tipo. Quem conhece o projeto decide.
+    O essencial vai nos primeiros 110 caracteres (é o que a revisão mostra).
+    """
+    if not repetidas:
+        return ""
+    if str(unit or "").strip().lower() not in _UNIDADES_DE_BLOCO:
+        return ""
+    try:
+        q = float(quantity)
+    except (TypeError, ValueError):
+        return ""
+    if q <= 0 or abs(q - round(q)) > 1e-6:
+        return ""
+    fonte = bloco_fonte_da_linha(
+        obs, list(nomes or ()) + [d["nome"] for d in repetidas.values()])
+    d = repetidas.get(str(fonte).lower()) if fonte else None
+    if not d:
+        return ""
+    q = int(round(q))
+    c = d["contagens"]
+    if q not in c and q != sum(c):
+        return ""
+    # o número da própria linha, quando é ele que se repete; senão o mais comum
+    n = q if c.count(q) >= 2 else max(sorted(set(c)), key=c.count)
+    return ("%s: a peça '%s' aparece com %d un em %d arquivos deste envio. Ela está "
+            "dentro de um arquivo de referência colado no desenho, então pode ser a "
+            "mesma base repetida em cada prancha: confira antes de somar as linhas. "
+            % (MARCA_BASE_DE_REFERENCIA_REPETIDA, d["nome"][:40], n, c.count(n)))
 
 
 def selo_apos_bloco_fora_das_pranchas(conf, obs, quantity, unit, fora, blocos):

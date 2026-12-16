@@ -910,6 +910,9 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:area-informada-vaga-ocupada",
     # 15/12: linha em branco cuja observação traz a conta pronta (só conta)
     "motor:conta-em-linha-em-branco",
+    # 16/12: peça de referência colada com a mesma contagem em 2+ arquivos do
+    # envio (com a chave em 0, contadas)
+    "motor:base-de-referencia-repetida",
     # 03/11: blocos de esquadria desenhados em planta (com a chave em 0, contados)
     "motor:janela-em-planta",
     # 04/11: DWG convertido na hora de ler, pra não encher o /tmp
@@ -11518,6 +11521,9 @@ _CHAVES_AVALIAVEIS = frozenset({
     "CONTAGEM_SOMADA_NAO_E_ANOTACAO",
     # 15/12: a área informada não entra onde outro acabamento já tem número
     "AREA_INFORMADA_RESPEITA_VAGA_OCUPADA",
+    # 16/12: a peça da referência colada, repetida de prancha em prancha, não
+    # sai medida e leva o aviso
+    "BASE_DE_REFERENCIA_REPETIDA_REBAIXA",
 })
 _CHAVES_DA_AVALIACAO: dict = {}        # job de avaliação → {chave: "0" | "1"}
 
@@ -16183,6 +16189,57 @@ def _linhas_planta_em_bloco_aberta(arqs: list) -> list:
     return [linha]
 
 
+def _registra_base_de_referencia_repetida(job_id, itens, arqs):
+    """A peça de dentro de referência colada com a mesma contagem em 2+ arquivos
+    do envio (`engine_rules.pecas_de_referencia_repetidas`) e as linhas que a
+    contam. O extrator lê um arquivo por vez; só aqui o projeto inteiro existe.
+    🔑 BASE_DE_REFERENCIA_REPETIDA_REBAIXA=1 tira o selo e avisa na linha; com 0
+    só conta. Não mexe na quantidade. 🪤 A chave só é lida quando o caso existe.
+    """
+    etapa = "motor:base-de-referencia-repetida"
+    try:
+        from engine_rules import (MARCA_BASE_DE_REFERENCIA_REPETIDA as _marca_rr,
+                                  linha_da_base_de_referencia_repetida as _linha_rr,
+                                  nomes_das_pecas_aninhadas as _nomes_rr,
+                                  pecas_de_referencia_repetidas as _pecas_rr)
+        rep = _pecas_rr(arqs)
+        if not rep:
+            return
+        liga = _chave_do_job(job_id, "BASE_DE_REFERENCIA_REPETIDA_REBAIXA") == "1"
+        nomes = _nomes_rr(arqs)
+        vistas, com_selo, rebaixadas = [], 0, 0
+        for it in (itens or []):
+            obs = str(getattr(it, "observations", "") or "")
+            aviso = _linha_rr(obs, getattr(it, "quantity", 0), getattr(it, "unit", ""),
+                              rep, nomes)
+            if not aviso:
+                continue
+            conf = getattr(it, "confidence", "")
+            medido = str(getattr(conf, "value", conf) or "") == "confirmado"
+            com_selo += int(medido)
+            vistas.append("%s=%g" % (str(getattr(it, "description", "") or "")[:34],
+                                     float(getattr(it, "quantity", 0) or 0)))
+            if not liga:
+                continue
+            if _marca_rr not in obs:
+                it.observations = _observacao_que_cabe(aviso + obs)
+            if medido:
+                from models import Confidence as _CfRR
+                it.confidence = _CfRR.ESTIMADO
+                rebaixadas += 1
+        _log_error(
+            etapa,
+            "liga=%d arquivos=%d pecas=%d linhas=%d com_selo=%d rebaixadas=%d | pecas: %s | "
+            "linhas: %s" % (
+                int(liga), len(arqs or []), len(rep), len(vistas), com_selo, rebaixadas,
+                "; ".join("%s=%s" % (d["nome"][:40], "+".join(str(n) for n in d["contagens"][:6]))
+                          for d in list(rep.values())[:6]),
+                " · ".join(vistas[:6]) or "-"),
+            job_id, severity="info")
+    except Exception as _errr:
+        _log_error(etapa, "FALHOU: %s" % _errr, job_id, severity="warning")
+
+
 def _linhas_fora_das_pranchas(arqs: list) -> list:
     """Uma linha de atenção por projeto: quanto do que entrou na conta está no
     modelo FORA de toda janela das pranchas (`fora_das_pranchas` do extrator).
@@ -18204,6 +18261,11 @@ def process_job(job_id: str, file_paths: list[str], work_dir: str,
                             # 14/12: o que abrir esse bloco traria (ou trouxe, com a chave)
                             if _md_u.get("planta_em_bloco_aberta"):
                                 _res_esc["planta_em_bloco_aberta"] = _md_u["planta_em_bloco_aberta"]
+                            # 16/12: as peças de dentro dos blocos deste arquivo, pra
+                            # ver no fim a base de referência repetida entre pranchas
+                            _an_u = (_md_u.get("procedencia_blocos") or {}).get("aninhados")
+                            if _an_u:
+                                _res_esc["aninhados"] = _an_u
                             # 18/10: a base copiada em plantas temáticas contou 1× (chave)
                             if _md_u.get("base_em_plantas_tematicas"):
                                 _res_esc["base_em_plantas_tematicas"] = _md_u["base_em_plantas_tematicas"]
@@ -22297,6 +22359,12 @@ bloco — só cite os que estão no inventário deste arquivo."""
         # do arquivo confere ganha a frase que esta rede reconhece.
         try:
             _selo_do_pilar_conferido(all_items, _pilares_por_folha, job_id)
+        except NameError:
+            pass                                    # job sem CAD (só PDF)
+        # 🩸 16/12/2026 (job e33d2e6f): a peça da referência colada, contada de
+        # novo em cada prancha. Ver `_registra_base_de_referencia_repetida`.
+        try:
+            _registra_base_de_referencia_repetida(job_id, all_items, _escala_arqs)
         except NameError:
             pass                                    # job sem CAD (só PDF)
         try:
