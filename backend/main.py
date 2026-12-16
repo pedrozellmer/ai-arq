@@ -1493,6 +1493,14 @@ def _leitura_por_folha_resumo(extraction) -> str:
                      for x in ds if x.get("chamada"))[:240]
     if _cham:
         peso += f" chamada_de_detalhe=[{_cham}]"
+    # 16/12: a janela cujo título veio do atributo de uma MARCA de corte sobre a
+    # planta. Na frente o tipo que a janela TEVE: "vista:liga=0 …" é a planta
+    # que perdeu o comprimento (o alcance da chave); "nao-aplica" é o título de
+    # corte cujo símbolo não cita folha (fica como está; só se conta).
+    _marc = "|".join("%s:%s" % (x.get("tipo") or "-", str(x.get("marca"))[:120])
+                     for x in ds if x.get("marca"))[:260]
+    if _marc:
+        peso += f" marca_no_atributo=[{_marc}]"
     if not f.get("aplicada"):
         return (f"aplicada=nao motivo='{f.get('motivo', '')}' desenhos={len(ds)} "
                 f"gerais={f.get('janelas_gerais', 0)} sem_janela={f.get('sem_janela', 0)}"
@@ -11593,6 +11601,9 @@ _CHAVES_AVALIAVEIS = frozenset({
     # 16/12: conjunto (cj) só funde por família com o reforço que a unidade já
     # pede (mesma abertura ou variante de legenda)
     "CONJUNTO_SO_FUNDE_COM_REFORCO",
+    # 16/12: o título que veio do atributo de uma MARCA de corte sobre a planta
+    # não é o título da janela — a planta não perde o comprimento como corte
+    "MARCA_DE_CORTE_NO_ATRIBUTO_NAO_E_TITULO",
 })
 _CHAVES_DA_AVALIACAO: dict = {}        # job de avaliação → {chave: "0" | "1"}
 

@@ -7923,6 +7923,53 @@ def chamadas_de_detalhe(titulos) -> str:
     if max(cont.values()) < _CHAMADAS_QUE_FAZEM_PLANTA:
         return ""
     return " | ".join("%s×%d" % (t, n) for t, n in cont.most_common(6))
+
+
+# 🩸 16/12/2026 — a MARCA de corte que traz o nome do corte num ATRIBUTO virou o
+# título da planta. O símbolo que diz "por aqui passa o corte parcial, que está
+# desenhado em tal folha" tinha dois atributos: a folha citada e o nome do
+# corte, este num TAG que casa `_RE_TAG_TITULO`. A janela da planta inteira
+# ficou com o nome do corte como título, virou 'vista' e TODO o comprimento
+# dela saiu da conta (de 32.545 m de linha sobraram 129 m; nenhuma parede).
+# 🪤 A trava da marca de corte na planta (acima) não segura: só olha o título
+# que veio do TEXTO do modelo, e só a marca curta ("CORTE AA").
+# 🔑 Título de desenho diz o que o desenho É; a marca diz ONDE o corte está
+# desenhado. Só vale quando TODOS os títulos de atributo da janela são de vista
+# (corte, elevação, fachada), CADA UM vem de um símbolo que cita uma folha
+# ("FL. 1206", "FOLHA 12", "PR-05") e a janela tem `_AMBIENTES_QUE_FAZEM_PLANTA`
+# nomes de ambiente ou mais. O título de corte que NÃO cita folha fica como
+# está (nome de ambiente sozinho não separa: o corte também os etiqueta) e só
+# vai pro registro, pra medir quantos são.
+# 🛑 NASCE DESLIGADA: MARCA_DE_CORTE_NO_ATRIBUTO_NAO_E_TITULO=1 liga. Com 0 só
+# anota (`marca_no_atributo` no desenho → log `motor:leitura-por-folha`).
+_RE_FOLHA_CITADA = re.compile(
+    r"^\s*(?:fls?|folha|pr|prancha)\s*[.:\-]?\s*[a-z]{0,2}[.\-]?\d[\w./\-]{0,11}\s*$",
+    re.IGNORECASE)
+
+
+def folha_citada(valor) -> str:
+    """O valor de atributo que cita uma folha ("FL. 1206"), limpo; senão ""."""
+    v = " ".join(str(valor or "").split())
+    return v if _RE_FOLHA_CITADA.match(v) else ""
+
+
+def marca_de_corte_no_atributo(candidatos, n_ambientes) -> tuple:
+    """(resumo, e_marca) dos títulos de ATRIBUTO de uma janela.
+
+    `candidatos` = [(título, folha citada pelo mesmo símbolo ou "")], todos os
+    da janela. resumo "" = não é o caso (algum título não é de vista, ou a
+    janela tem poucos ambientes). `e_marca` só quando TODOS citam folha; sem
+    isso o resumo serve ao registro e o título fica."""
+    from engine_rules import tipo_do_desenho
+    cands = [(" ".join(str(t or "").split()), " ".join(str(f or "").split()))
+             for t, f in candidatos or []]
+    if not cands or n_ambientes < _AMBIENTES_QUE_FAZEM_PLANTA:
+        return "", False
+    if not all(tipo_do_desenho(t) == "vista" for t, _f in cands):
+        return "", False
+    e_marca = all(f for _t, f in cands)
+    resumo = " | ".join("%s (%s)" % (t[:40], f[:16] or "sem folha") for t, f in cands[:4])
+    return "%s · %d ambientes" % (resumo, n_ambientes), e_marca
 #: 12/10: tantos nomes de ambiente dentro das janelas 'fora' de um arquivo que
 #: sairia ZERADO = é a obra, não o detalhe — ver o fim de `aplicar_leitura_por_folha`
 _AMBIENTES_QUE_NAO_SAO_DETALHE = 10
@@ -8214,7 +8261,8 @@ def rotulo_em_vista_fora(texts, polygon_areas, hatches) -> dict:
         return {"pares": 0, "m2": 0.0}
 
 
-def mapa_de_folhas(doc, chamada_nao_e_titulo: bool = False) -> dict:
+def mapa_de_folhas(doc, chamada_nao_e_titulo: bool = False,
+                   marca_no_atributo_nao_e_titulo: bool = False) -> dict:
     """Os desenhos do modelspace, pelas folhas: [{folha, titulo, tipo, andares, caixa}].
 
     tipo 'fora' = não entra na soma (esquema, detalhe, corte…); 'planta' = entra,
@@ -8223,6 +8271,10 @@ def mapa_de_folhas(doc, chamada_nao_e_titulo: bool = False) -> dict:
     janela cujos títulos são só chamadas de detalhe repetidas fica como a que
     não tem título no modelo (o papel ainda pode dizer o que é; sem ele, sem
     tipo); desligada, só anota `chamada_de_detalhe` no desenho.
+    `marca_no_atributo_nao_e_titulo` (16/12, chave
+    MARCA_DE_CORTE_NO_ATRIBUTO_NAO_E_TITULO): o título que veio do atributo de
+    uma marca de corte sobre a planta sai, e a janela segue pro título de texto
+    e pro papel; desligada, só anota `marca_no_atributo` no desenho.
     """
     from engine_rules import andares_do_titulo, parece_titulo_de_desenho, tipo_do_desenho
     out = {"folhas": [], "gerais": 0, "sem_janela": 0}
@@ -8278,11 +8330,17 @@ def mapa_de_folhas(doc, chamada_nao_e_titulo: bool = False) -> dict:
         msp = doc.modelspace()
         for ins in msp.query("INSERT"):
             try:
+                # 16/12: a folha que o MESMO símbolo cita num outro atributo
+                # (ver `marca_de_corte_no_atributo`)
+                _fc = ""
+                for a in ins.attribs:
+                    if not _RE_TAG_TITULO.search(a.dxf.tag or ""):
+                        _fc = _fc or folha_citada(_texto_do_text(a))
                 for a in ins.attribs:
                     _ta = _texto_do_text(a)
                     if _RE_TAG_TITULO.search(a.dxf.tag or "") and _ta:
                         p = a.dxf.insert
-                        attrs.append((" ".join(_ta.split()), p[0], p[1]))
+                        attrs.append((" ".join(_ta.split()), p[0], p[1], _fc))
             except Exception:
                 continue
         alturas = []                     # (x, y, altura) de TODO texto
@@ -8312,9 +8370,26 @@ def mapa_de_folhas(doc, chamada_nao_e_titulo: bool = False) -> dict:
             x0, y0, x1, y1 = j["caixa"]
             m = 0.12 * (y1 - y0)                 # título costuma ficar logo abaixo
             larga = (x0, y0 - m, x1, y1)
-            tits = [a[0] for a in attrs if _dentro((a[1], a[2]), j["caixa"])]
-            if not tits:
-                tits = [a[0] for a in attrs if _dentro((a[1], a[2]), larga)]
+            _atr = [a for a in attrs if _dentro((a[1], a[2]), j["caixa"])]
+            if not _atr:
+                _atr = [a for a in attrs if _dentro((a[1], a[2]), larga)]
+            tits = [a[0] for a in _atr]
+            if tits:
+                # 🩸 16/12: a marca de corte com atributo não é o título da
+                # planta (ver `marca_de_corte_no_atributo`). Anota sempre; só
+                # tira o título com a chave ligada e quando todo símbolo cita
+                # folha. Tira e SÓ, como a chamada de detalhe: a janela segue
+                # pro título de texto e pro papel, abaixo.
+                _marca, _e_marca = marca_de_corte_no_atributo(
+                    [(a[0], a[3]) for a in _atr],
+                    sum(1 for a in ambientes if _dentro(a, j["caixa"])))
+                if _marca:
+                    j["marca_no_atributo"] = "liga=%d %s%s" % (
+                        int(bool(marca_no_atributo_nao_e_titulo)),
+                        "" if _e_marca else "nao-aplica ", _marca)
+                    if _e_marca and marca_no_atributo_nao_e_titulo:
+                        tits = []
+                        j["marca_aplicada"] = True
             if not tits:
                 # 🩸 Título é a LETRA GRANDE da janela. No acervo, o marcador
                 # "DET.XX" (altura 0,1, numa legenda cuja maior letra é 0,3)
@@ -13673,7 +13748,10 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
             # 08/12: a chamada de detalhe repetida sobre a planta não é o
             # título dela. Chave CHAMADA_DE_DETALHE_NAO_E_TITULO, nasce em 0.
             _mapa = mapa_de_folhas(
-                doc, os.environ.get("CHAMADA_DE_DETALHE_NAO_E_TITULO", "0") == "1")
+                doc, os.environ.get("CHAMADA_DE_DETALHE_NAO_E_TITULO", "0") == "1",
+                # 16/12: a marca de corte com atributo também não. Chave
+                # MARCA_DE_CORTE_NO_ATRIBUTO_NAO_E_TITULO, nasce em 0.
+                os.environ.get("MARCA_DE_CORTE_NO_ATRIBUTO_NAO_E_TITULO", "0") == "1")
             # 13/10: o arquivo que é só VISTA, dito pelo prefixo dos layers do
             # ArchiCAD (ver `vista_pelo_prefixo_dos_layers`). Só quando nenhum
             # desenho do mapa tem tipo: título ou janela que diga o que o desenho
@@ -13751,7 +13829,10 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
                      **dict(({"nao_e_detalhe": f["nao_e_detalhe"]} if f.get("nao_e_detalhe") else {}),
                             # 08/12: as chamadas de detalhe que eram (ou seriam) o título
                             **({"chamada": f["chamada_de_detalhe"][:120]}
-                               if f.get("chamada_de_detalhe") else {})))
+                               if f.get("chamada_de_detalhe") else {}),
+                            # 16/12: a marca de corte com atributo que era (ou seria) o título
+                            **({"marca": f["marca_no_atributo"][:140]}
+                               if f.get("marca_no_atributo") else {})))
                 for f in _mapa.get("folhas", [])]
             _folhas["janelas_gerais"] = _mapa.get("gerais", 0)
             # 25/09: "modelo" = desenhos achados pelo título dentro do modelspace
