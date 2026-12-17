@@ -112,6 +112,13 @@ def test_decide_por_tipo_e_pela_maioria():
     assert caso(2, 3)["tipos"]["SPOT"] == (2, 3)
 
 
+def test_quem_encosta_sem_chegar_a_metade_so_conta_na_minoria():
+    # 3 spots e 3 sensores, UM par colado: nenhum dos dois tipos sai
+    ins = [_ins("SPOT", 5 * k, 0, 0.07, 0.07) for k in range(3)]
+    ins += [_ins("SENSOR", 5 * k + (0.07 if k == 0 else 1), 0, 0.03, 0.03) for k in range(3)]
+    assert pecas_de_montagem(ins, 1.0) == {"tipos": {}, "minoria": 2}
+
+
 def test_a_folga_do_encosto_e_de_1_cm():
     def par(vao):
         return [_ins("A", 0, 0, 0.04, 0.04), _ins("B", 0.04 + vao, 0, 0.04, 0.04)]
@@ -254,6 +261,26 @@ def test_CONTROLE_arquivo_sem_conjunto_nao_muda_nem_ganha_registro(tmp_path, mon
         assert "montagem" not in ex.blocos_descartados, valor
 
 
+def test_so_minoria_o_registro_sai_e_nada_e_tirado(tmp_path, monkeypatch):
+    def doc():
+        d = _doc(com_conjunto=False)
+        _bloco_retangulo(d, "SENSOR", 0.03, 0.03)
+        # um sensor colado no 1º dos 4 ralos, outros dois soltos
+        for x, y in ((3.075, 9), (15, 5), (17, 5)):
+            d.modelspace().add_blockref("SENSOR", (x, y), dxfattribs={"layer": "ELETRICA"})
+        return d
+
+    for valor in ("0", "1"):
+        monkeypatch.setenv(CHAVE, valor)
+        caminho = os.path.join(str(tmp_path), "minoria.dxf")
+        doc().saveas(caminho)
+        ex = dx.extract_dxf(caminho)
+        assert _contagem(ex) == {"RALO": 4, "CUBA": 3, "SENSOR": 3}, valor
+        assert ex.metadata["pecas_de_montagem"] == {
+            "liga": int(valor), "tipos": 0, "insercoes": 0, "minoria": 2, "ex": []}, valor
+        assert "montagem" not in ex.blocos_descartados, valor
+
+
 def test_o_registro_nao_vai_cru_pro_prompt(tmp_path, monkeypatch):
     for valor in ("0", "1"):
         ex = _extrai(tmp_path, monkeypatch, valor)
@@ -293,4 +320,8 @@ def test_a_chave_nasce_desligada_e_e_avaliavel_e_a_etapa_e_diagnostico():
     import main
     assert CHAVE in main._CHAVES_AVALIAVEIS
     assert "motor:peca-de-montagem" in main._STAGES_DIAGNOSTICO
+    with open(os.path.join(os.path.dirname(_AQUI), "main.py"), encoding="utf-8") as f:
+        fonte = f.read()
+    assert fonte.count('"motor:peca-de-montagem",') == 2, "um no conjunto de stages, um no log"
+    assert fonte.count("_peca_de_montagem_resumo(extraction)") == 2, "a função e a chamada no log"
     assert os.environ.get(CHAVE, "0") in ("0", "")

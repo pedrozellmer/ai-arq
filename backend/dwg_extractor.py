@@ -7194,9 +7194,7 @@ def pecas_de_montagem(insercoes, fator) -> dict:
     """
     vazio = {"tipos": {}, "minoria": 0}
     try:
-        f = float(fator or 0)
-        if f <= 0:
-            return vazio
+        f = float(fator or 0)      # fator 0 ou negativo: nenhuma caixa fica miúda
         total: dict = {}
         miudas = []                       # (nome, x0, y0, x1, y1), em metros
         for nome, cx, _pos in insercoes:
@@ -12613,7 +12611,6 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
                     # e dos registros de procedência, que o prompt lê pelo nome
                     for _reg in (_dinamicos_contados, _espelhados):
                         _reg.pop(_n, None)
-                _insercoes_caixa = [_t for _t in _insercoes_caixa if _t[0] not in _pm_tipos]
     except Exception as _epm:
         logger.warning("[peca-de-montagem] falhou (não-fatal): %s", _epm)
 
