@@ -112,6 +112,17 @@ def test_decide_por_tipo_e_pela_maioria():
     assert caso(2, 3)["tipos"]["SPOT"] == (2, 3)
 
 
+def test_a_maioria_e_sobre_todas_as_insercoes_do_tipo_nao_so_as_miudas():
+    # o mesmo bloco em dois tamanhos: 2 pequenos com um sensor colado, 3 grandes soltos
+    ins = [_ins("SPOT", 5 * k, 0, 0.07, 0.07) for k in range(2)]
+    ins += [_ins("SENSOR", 5 * k + 0.07, 0, 0.03, 0.03) for k in range(2)]
+    ins += [_ins("SPOT", 5 * k, 9, 0.50, 0.50) for k in range(3)]
+    r = pecas_de_montagem(ins, 1.0)
+    assert "SPOT" not in r["tipos"] and r["minoria"] == 1, r
+    # 🧪 CONTROLE: com um grande só, os 2 pequenos são a maioria de 3
+    assert pecas_de_montagem(ins[:5], 1.0)["tipos"]["SPOT"] == (2, 3)
+
+
 def test_quem_encosta_sem_chegar_a_metade_so_conta_na_minoria():
     # 3 spots e 3 sensores, UM par colado: nenhum dos dois tipos sai
     ins = [_ins("SPOT", 5 * k, 0, 0.07, 0.07) for k in range(3)]
