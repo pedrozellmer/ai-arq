@@ -820,6 +820,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:planta-em-bloco",
     # 14/12: a etiqueta de peça repetida em mais de um desenho do arquivo, em sombra
     "motor:etiqueta-entre-desenhos",
+    # 16/12: perfil e parafuso de caixilho contados como peça (com a chave em 0, contados)
+    "motor:peca-de-montagem",
     # 13/12: o texto da página de PDF que fica além do corte que vai para a IA
     "motor:texto-alem-do-corte",
     # 13/12: a contagem de bloco que a troca de unidade pelo nome zeraria
@@ -1324,6 +1326,27 @@ def _descarte_de_blocos(extraction) -> str:
     if amostra:
         txt += " amostra=" + "|".join(str(a)[:28] for a in amostra[:3])
     return txt
+
+
+def _peca_de_montagem_resumo(extraction) -> str:
+    """O corpo do log `motor:peca-de-montagem`, ou '' quando o arquivo não tem
+    peça miúda encostada em peça miúda de outro tipo.
+
+    16/12/2026: os tipos de bloco que são perfil, guarnição e parafuso de
+    caixilho desenhados em tamanho real (`dwg_extractor.pecas_de_montagem`).
+    Com PECA_DE_MONTAGEM_NAO_CONTA em 0 eles seguem contados e é aqui que se lê
+    o alcance: `tipos` e `insercoes` são o que a chave tiraria, `minoria` os
+    tipos que encostam em alguma peça sem chegar à metade (ficam), `ex` traz
+    nome=encostadas/inserções."""
+    try:
+        pm = dict((getattr(extraction, "metadata", None) or {}).get("pecas_de_montagem") or {})
+    except Exception:
+        return ""
+    if not pm:
+        return ""
+    return ("liga=%s tipos=%s insercoes=%s minoria=%s ex=[%s]" % (
+        pm.get("liga"), pm.get("tipos"), pm.get("insercoes"), pm.get("minoria"),
+        "; ".join(str(_x)[:40] for _x in (pm.get("ex") or [])[:8])))[:600]
 
 
 def _procedencia_dos_blocos(extraction) -> str:
@@ -11604,6 +11627,9 @@ _CHAVES_AVALIAVEIS = frozenset({
     # 16/12: o título que veio do atributo de uma MARCA de corte sobre a planta
     # não é o título da janela — a planta não perde o comprimento como corte
     "MARCA_DE_CORTE_NO_ATRIBUTO_NAO_E_TITULO",
+    # 16/12: perfil, guarnição e parafuso de caixilho desenhados em tamanho
+    # real, uma peça encostada na outra, não entram na contagem de blocos
+    "PECA_DE_MONTAGEM_NAO_CONTA",
 })
 _CHAVES_DA_AVALIACAO: dict = {}        # job de avaliação → {chave: "0" | "1"}
 
@@ -18572,6 +18598,18 @@ def process_job(job_id: str, file_paths: list[str], work_dir: str,
                                     job_id, severity="info")
                         except Exception as _eed:
                             print(f"[etiqueta-entre-desenhos] log falhou (nao-fatal): {_eed}")
+                        # 16/12: perfil e parafuso de caixilho contados como peça —
+                        # com a chave em 0 é aqui que se lê o que ela tiraria.
+                        # Try próprio.
+                        try:
+                            _pm_txt = _peca_de_montagem_resumo(extraction)
+                            if _pm_txt:
+                                _log_error(
+                                    "motor:peca-de-montagem",
+                                    "arq=%s %s" % (os.path.basename(dxf_path), _pm_txt),
+                                    job_id, severity="info")
+                        except Exception as _epm:
+                            print(f"[peca-de-montagem] log falhou (nao-fatal): {_epm}")
                         # 06/12: o código de 2 caracteres ("J1", "P1") que a seção
                         # TEXTOS do prompt corta — o alcance da chave
                         # CODIGO_CURTO_NOS_TEXTOS. Try próprio.

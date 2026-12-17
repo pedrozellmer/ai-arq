@@ -321,6 +321,8 @@ class DXFExtraction:
                                            "planta_em_bloco",
                                            # 14/12: registro do log `motor:planta-em-bloco`
                                            "planta_em_bloco_aberta",
+                                           # 16/12: registro do log `motor:peca-de-montagem`
+                                           "pecas_de_montagem",
                                            # 14/12: registro do log `motor:etiqueta-entre-desenhos`
                                            "etiquetas_entre_desenhos",
                                            # 17/11: registro da trava do selo da contagem
@@ -7158,6 +7160,73 @@ def _sementes_pela_forma(todas, tx, tx_s) -> dict:
     return sem
 
 
+#: Peça que cabe na mão: o maior lado da caixa da inserção, em metros.
+_PECA_DE_MONTAGEM_MAX_M = 0.10
+#: Folga pra duas caixas se encostarem (o perfil desenhado com respiro).
+_PECA_DE_MONTAGEM_FOLGA_M = 0.01
+
+
+def pecas_de_montagem(insercoes, fator) -> dict:
+    """Os tipos de bloco que são PEÇA DE MONTAGEM: o perfil, a guarnição e o
+    parafuso do caixilho desenhados em tamanho real, uma peça em cima da outra.
+
+    `insercoes` = [(nome, (x0, y0, x1, y1) da inserção, pos)], as mesmas de
+    `amostras_de_legenda`; `fator` = metros por unidade do desenho. Devolve
+    {"tipos": {nome: (encostadas, inserções)}, "minoria": n}. `tipos` são os
+    blocos em que MAIS DA METADE das inserções é miúda (maior lado < 10 cm) e
+    encosta em inserção miúda de OUTRO tipo. `minoria` conta os tipos que
+    encostam em alguma sem chegar à metade: esses ficam como estão.
+
+    🩸 16/12/2026 (56d3d113, planta de pavimento de projeto executivo, aberta de
+    dentro do bloco): o caixilho veio desenhado peça por peça. 11 tipos, 280
+    inserções de 1,3 a 8,6 cm, TODAS encostadas em peça de outro tipo. Saíram
+    na planilha um "parafuso estrutural, 24 un" e uma porta de 1,3 cm, com selo
+    de confirmado.
+    📏 Na mesma planta, a peça de obra não encosta: ralo de 75 e de 127 mm (0
+    de 7), montante (0 de 28). No acervo local (10 arquivos, cerca de 2.700
+    inserções), luminária de 9,8 cm, dicroica de 10 cm e fechadura: 0 encostam.
+    🔑 Tamanho sozinho não separa (o ralo de 75 mm é menor que o perfil de
+    86 mm). Quem separa é o ENCOSTO: a peça de obra fica solta no desenho, a de
+    montagem só existe junto das outras. Decide por TIPO e pela maioria, pra
+    não tirar 1 de 50 por coincidência.
+    🪤 Depende da unidade: num desenho lido 10× menor a louça vira "miúda".
+    Nunca levanta.
+    """
+    vazio = {"tipos": {}, "minoria": 0}
+    try:
+        f = float(fator or 0)
+        if f <= 0:
+            return vazio
+        total: dict = {}
+        miudas = []                       # (nome, x0, y0, x1, y1), em metros
+        for nome, cx, _pos in insercoes:
+            total[nome] = total.get(nome, 0) + 1
+            x0, y0, x1, y1 = (float(v) * f for v in cx[:4])
+            if 0 < max(x1 - x0, y1 - y0) < _PECA_DE_MONTAGEM_MAX_M:
+                miudas.append((nome, x0, y0, x1, y1))
+        if len({m[0] for m in miudas}) < 2:
+            return vazio
+        # grade de 2× o tamanho da peça: quem encosta está na célula ou na vizinha
+        passo = 2 * _PECA_DE_MONTAGEM_MAX_M
+        grade: dict = {}
+        for i, m in enumerate(miudas):
+            grade.setdefault((int(m[1] // passo), int(m[2] // passo)), []).append(i)
+        g = _PECA_DE_MONTAGEM_FOLGA_M
+        encostadas: dict = {}
+        for nome, x0, y0, x1, y1 in miudas:
+            gx, gy = int(x0 // passo), int(y0 // passo)
+            if any(o[0] != nome and x0 - g <= o[3] and o[1] <= x1 + g
+                   and y0 - g <= o[4] and o[2] <= y1 + g
+                   for ix in (gx - 1, gx, gx + 1) for iy in (gy - 1, gy, gy + 1)
+                   for o in (miudas[j] for j in grade.get((ix, iy), ()))):
+                encostadas[nome] = encostadas.get(nome, 0) + 1
+        tipos = {n: (e, total[n]) for n, e in encostadas.items() if 2 * e > total[n]}
+        return {"tipos": tipos, "minoria": len(encostadas) - len(tipos)}
+    except Exception as e:
+        logger.warning("pecas_de_montagem: %s", e)
+        return vazio
+
+
 #: Nome que o AutoCAD dá ao bloco criado por "Colar como bloco" (PASTEBLOCK):
 #: "A$C" + hexadecimal. Não é bloco de biblioteca (porta, louça): é um pedaço
 #: do DESENHO que alguém colou. O nome não diz nada — o conteúdo diz tudo.
@@ -12520,6 +12589,33 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
                         block_counter[bname]["heights"].append(h_m)
                 except Exception:
                     pass
+
+    # 16/12: a peça miúda encostada em peça miúda de outro tipo — o perfil e o
+    # parafuso do caixilho desenhados em tamanho real (ver `pecas_de_montagem`).
+    # 🔑 PECA_DE_MONTAGEM_NAO_CONTA (nasce 0): em 0 só anota, pro log
+    # `motor:peca-de-montagem`; em 1 o tipo sai da contagem.
+    try:
+        _pm = pecas_de_montagem(_insercoes_caixa, unit_factor)
+        if _pm.get("tipos") or _pm.get("minoria"):
+            _pm_liga = os.environ.get("PECA_DE_MONTAGEM_NAO_CONTA", "0").strip() == "1"
+            _pm_tipos = {_n: _v for _n, _v in _pm["tipos"].items() if _n in block_counter}
+            metadata["pecas_de_montagem"] = {
+                "liga": int(_pm_liga), "tipos": len(_pm_tipos),
+                "insercoes": sum(int(block_counter[_n]["count"]) for _n in _pm_tipos),
+                "minoria": int(_pm.get("minoria") or 0),
+                "ex": ["%s=%d/%d" % (str(_n)[:24], _v[0], _v[1]) for _n, _v in
+                       sorted(_pm_tipos.items(), key=lambda kv: (-kv[1][1], kv[0]))[:8]],
+            }
+            if _pm_liga and _pm_tipos:
+                _desc["montagem"] = metadata["pecas_de_montagem"]["insercoes"]
+                for _n in _pm_tipos:
+                    block_counter.pop(_n, None)
+                    # e dos registros de procedência, que o prompt lê pelo nome
+                    for _reg in (_dinamicos_contados, _espelhados):
+                        _reg.pop(_n, None)
+                _insercoes_caixa = [_t for _t in _insercoes_caixa if _t[0] not in _pm_tipos]
+    except Exception as _epm:
+        logger.warning("[peca-de-montagem] falhou (não-fatal): %s", _epm)
 
     def _median(xs: list) -> float:
         if not xs:
