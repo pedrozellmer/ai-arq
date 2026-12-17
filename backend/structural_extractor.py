@@ -1483,6 +1483,15 @@ def extract_structural_measurements(extraction) -> dict:
             _papel = (getattr(extraction, "metadata", None) or {}).get("escala_por_vista")
             if _papel:
                 pil["escala_de_papel"] = str(_papel)
+            # 🩸 17/12/2026 — job ec5a085b: planta e detalhes em escalas diferentes
+            # no mesmo modelo, unidade sem prova (`dwg_extractor.escalas_misturadas`).
+            # O pilar de 20×40 saiu "102x203 cm" como medido, e a contagem juntou
+            # retângulo de detalhe e perdeu pilar no filtro de tamanho. A chave
+            # PILAR_EM_ESCALA_MISTURADA_NAO_E_MEDIDO já vem decidida no registro
+            # (`liga`): em 0 esta linha não existe e o prompt é o de antes.
+            _mist = (getattr(extraction, "metadata", None) or {}).get("escalas_misturadas")
+            if not _papel and isinstance(_mist, dict) and _mist.get("liga") and _mist.get("texto"):
+                pil["escalas_misturadas"] = str(_mist["texto"])
             result["pilares"] = pil
     except Exception:
         pass
@@ -1604,10 +1613,14 @@ def structural_prompt_section(struct: dict) -> str:
             # dos retângulos (fora_de_escala) usa o fator da prancha, e numa folha
             # lida em mm (a 0001 do caso) ele descarta todos. Pré-existente.
             _papel = pil.get("escala_de_papel")
-            L.append(f"  {'[REFERÊNCIA]' if _rep else '[MEDIDO]'} {pil['rects_qtd']} pilares contados")
+            # 17/12: desenhos em escalas diferentes no mesmo modelo e unidade sem
+            # prova — nem a seção nem a contagem são medidas (o filtro de tamanho
+            # dos retângulos usa o mesmo fator, e planta e detalhe se somam).
+            _mist = pil.get("escalas_misturadas")
+            L.append(f"  {'[REFERÊNCIA]' if (_rep or _mist) else '[MEDIDO]'} {pil['rects_qtd']} pilares contados")
             for s in pil.get("por_secao", []):
                 nomes = f" ({', '.join(s['nomes'])})" if s.get("nomes") else ""
-                _sec = (f"desenho ≈ {s['secao_cm']} (seção NÃO medida)" if _papel
+                _sec = (f"desenho ≈ {s['secao_cm']} (seção NÃO medida)" if (_papel or _mist)
                         else f"seção {s['secao_cm']}")
                 if s.get("repetidos"):
                     L.append(f"  [REFERÊNCIA] {_sec}: {s['qtd']} desenhos de pilar{nomes}"
@@ -1616,6 +1629,8 @@ def structural_prompt_section(struct: dict) -> str:
                              f" em 2 plantas/níveis da folha (não soma) ou pilares diferentes com o"
                              f" mesmo nome (soma). Gere o item com {s['qtd']}, confidence=\"estimado\","
                              f" e escreva na observação os dois números e os nomes repetidos.")
+                elif _mist:
+                    L.append(f"  [REFERÊNCIA] {_sec}: {s['qtd']} desenhos de pilar{nomes}")
                 else:
                     L.append(f"  [MEDIDO] {_sec}: {s['qtd']} un{nomes}")
             if _papel:
@@ -1625,11 +1640,20 @@ def structural_prompt_section(struct: dict) -> str:
                 # condição plantada — sem seção escrita, a IA copiava o do exemplo.
                 L.append("    item é a ESCRITA na prancha (ex.: '(AxB)' junto do pilar ou na tabela),")
                 L.append("    dita na observação; sem ela, escreva 'seção a confirmar'. NUNCA a do '≈'.")
+            if _mist:
+                L.append("  ⚠ As cotas deste arquivo mostram desenhos em ESCALAS DIFERENTES no mesmo")
+                L.append(f"    modelo (fatores de cota: {_mist}) e a unidade não foi provada: o '≈' acima")
+                L.append("    é o tamanho do DESENHO, não o do pilar, e a contagem pode trazer o mesmo")
+                L.append("    pilar na planta e no detalhe. A seção do item é a ESCRITA na prancha (ex.:")
+                L.append("    '(AxB)' junto do pilar ou na tabela), dita na observação; sem ela, escreva")
+                L.append("    'seção a confirmar'. NUNCA a do '≈'.")
             L.append("  → Gere um item por seção: \"Pilar de concreto — seção <s>\", unidade un,")
             # 🔑 A regra geral não pode desdizer a linha [REFERÊNCIA] logo acima.
-            L.append("    quantidade literal, " + ("[MEDIDO] = confirmado e [REFERÊNCIA] = estimado."
+            L.append("    quantidade literal, " + ("SEMPRE confidence=\"estimado\"." if _mist
+                                                  else "[MEDIDO] = confirmado e [REFERÊNCIA] = estimado."
                                                   if _rep else "confirmado.")
-                     + (" A CONTAGEM veio da geometria; a seção, do texto da prancha." if _papel
+                     + (" A contagem é de DESENHOS de pilar; a seção, do texto da prancha." if _mist
+                        else " A CONTAGEM veio da geometria; a seção, do texto da prancha." if _papel
                         else " A seção veio da geometria (medida)."))
             L.append("  → O comprimento do layer de pilar em 'COMPRIMENTOS POR LAYER' é o PERÍMETRO")
             L.append("    desses retângulos — NÃO vire item.")

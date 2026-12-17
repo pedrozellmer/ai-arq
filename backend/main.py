@@ -822,6 +822,9 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:etiqueta-entre-desenhos",
     # 16/12: perfil e parafuso de caixilho contados como peça (com a chave em 0, contados)
     "motor:peca-de-montagem",
+    # 17/12: cotas com fatores diferentes no mesmo modelo e unidade sem prova
+    # (com a chave em 0, só anota)
+    "motor:escalas-misturadas",
     # 13/12: o texto da página de PDF que fica além do corte que vai para a IA
     "motor:texto-alem-do-corte",
     # 13/12: a contagem de bloco que a troca de unidade pelo nome zeraria
@@ -1349,6 +1352,25 @@ def _peca_de_montagem_resumo(extraction) -> str:
         "; ".join(str(_x)[:40] for _x in (pm.get("ex") or [])[:8])))[:600]
 
 
+def _escalas_misturadas_resumo(extraction) -> str:
+    """O corpo do log `motor:escalas-misturadas`, ou '' quando as cotas do
+    arquivo não mostram desenhos em escalas diferentes.
+
+    17/12/2026: dois ou mais fatores de cota no mesmo modelo e a unidade sem
+    prova (`dwg_extractor.escalas_misturadas`). Com
+    PILAR_EM_ESCALA_MISTURADA_NAO_E_MEDIDO em 0 nada muda na planilha e é aqui
+    que se lê o alcance: `pilares` é a contagem que deixaria de sair medida."""
+    try:
+        em = dict((getattr(extraction, "metadata", None) or {}).get("escalas_misturadas") or {})
+    except Exception:
+        return ""
+    if not em:
+        return ""
+    return ("liga=%s regua=%s pilares=%d fatores=[%s]" % (
+        em.get("liga"), em.get("regua"), _pilares_contados(extraction),
+        str(em.get("texto") or "")[:200]))[:400]
+
+
 def _procedencia_dos_blocos(extraction) -> str:
     """Sufixo do log de geometria: de onde vieram (e pra onde foram) os blocos.
 
@@ -1623,6 +1645,11 @@ def _pilares_por_secao(extraction) -> dict:
     "Ø25 cm" — as chaves de `count_pillars`). {} quando não achou ou falhou."""
     try:
         from structural_extractor import count_pillars as _cp
+        # 17/12: com escalas misturadas e a chave ligada, a contagem não é
+        # medida — não serve de prova pro selo da linha de pilar
+        _em = (getattr(extraction, "metadata", None) or {}).get("escalas_misturadas")
+        if isinstance(_em, dict) and _em.get("liga"):
+            return {}
         return {str(d["secao_cm"]): int(d["qtd"])
                 for d in ((_cp(extraction) or {}).get("por_secao") or [])}
     except Exception:
@@ -11630,6 +11657,9 @@ _CHAVES_AVALIAVEIS = frozenset({
     # 16/12: perfil, guarnição e parafuso de caixilho desenhados em tamanho
     # real, uma peça encostada na outra, não entram na contagem de blocos
     "PECA_DE_MONTAGEM_NAO_CONTA",
+    # 17/12: com planta e detalhes em escalas diferentes no mesmo modelo e a
+    # unidade sem prova, a contagem e a seção do pilar não saem como medidas
+    "PILAR_EM_ESCALA_MISTURADA_NAO_E_MEDIDO",
 })
 _CHAVES_DA_AVALIACAO: dict = {}        # job de avaliação → {chave: "0" | "1"}
 
@@ -18610,6 +18640,18 @@ def process_job(job_id: str, file_paths: list[str], work_dir: str,
                                     job_id, severity="info")
                         except Exception as _epm:
                             print(f"[peca-de-montagem] log falhou (nao-fatal): {_epm}")
+                        # 17/12: planta e detalhes em escalas diferentes no mesmo
+                        # modelo, unidade sem prova — com a chave em 0 é aqui que
+                        # se lê o que ela rebaixaria. Try próprio.
+                        try:
+                            _em_txt = _escalas_misturadas_resumo(extraction)
+                            if _em_txt:
+                                _log_error(
+                                    "motor:escalas-misturadas",
+                                    "arq=%s %s" % (os.path.basename(dxf_path), _em_txt),
+                                    job_id, severity="info")
+                        except Exception as _eem:
+                            print(f"[escalas-misturadas] log falhou (nao-fatal): {_eem}")
                         # 06/12: o código de 2 caracteres ("J1", "P1") que a seção
                         # TEXTOS do prompt corta — o alcance da chave
                         # CODIGO_CURTO_NOS_TEXTOS. Try próprio.

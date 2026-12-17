@@ -323,6 +323,8 @@ class DXFExtraction:
                                            "planta_em_bloco_aberta",
                                            # 16/12: registro do log `motor:peca-de-montagem`
                                            "pecas_de_montagem",
+                                           # 17/12: registro do log `motor:escalas-misturadas`
+                                           "escalas_misturadas",
                                            # 14/12: registro do log `motor:etiqueta-entre-desenhos`
                                            "etiquetas_entre_desenhos",
                                            # 17/11: registro da trava do selo da contagem
@@ -11633,6 +11635,58 @@ def folha_de_papel_no_modelo(doc):
         return None
 
 
+# ══════════════════════════════════════════════════════════════════════
+#  ESCALAS MISTURADAS NO MODELO — as cotas dizem, a unidade não foi provada
+# ══════════════════════════════════════════════════════════════════════
+# 🩸 17/12/2026 — job ec5a085b (estrutura de galpão num DWG só). O cabeçalho
+# declara polegada, a nota da prancha diz centímetro, e o modelo junta a
+# planta de fôrma em 1:50 com os detalhes desenhados no DOBRO do tamanho: 218
+# cotas com DIMLFAC 0,5 e 26 com 1. A régua das cotas não decidiu, ficou a
+# polegada, e a contagem de pilares saiu "[MEDIDO] seção 102x203 cm: 23 un" —
+# o pilar de 20×40 (40×80 no desenho × 2,54). Os de 35×35 (70×70 no desenho)
+# caíram no filtro de tamanho e não foram contados.
+# 🔑 Dois ou mais fatores de cota, cada um com cotas que bastem, são desenhos
+# em escalas diferentes no mesmo modelo: nenhum fator único dá a seção. Só
+# marca quando NADA provou a unidade (`_REGUA_QUE_PROVA`: cota ou rótulo de
+# área) — com a unidade provada, a planta principal mede certo e o selo dela
+# não se perde por um detalhe.
+# 📏 Alcance (log `motor:unidade`, 90 dias até 17/12): 99 de 567 pranchas com
+# cota têm 2+ fatores; com pilar contado e sem prova de unidade, 3 projetos
+# de cliente. A folha de papel de 26/09 (`folha_de_papel_no_modelo`) é outro
+# caso: milímetro de papel e extensão de folha ISO.
+_MISTURA_MIN_COTAS = 3
+_MISTURA_TOL = 0.03
+
+
+def escalas_misturadas(hist, status) -> dict:
+    """As cotas mostram desenhos em escalas diferentes e a unidade não foi provada?
+
+    `hist` é o de `histograma_dimlfac`; `status` é o da régua da unidade.
+    Devolve {} ou {"fatores": [(fator, nº de cotas), …], "texto": "0,5 (218
+    cotas), 1 (26 cotas)"}, do fator mais comum pro menos. Pura; nunca levanta.
+    """
+    try:
+        if str(status or "") in _REGUA_QUE_PROVA:
+            return {}
+        fortes = []
+        for f, n in sorted((hist or {}).items(), key=lambda kv: (-kv[1], kv[0])):
+            f, n = float(f), int(n)
+            if n < _MISTURA_MIN_COTAS or f <= 0:
+                continue
+            # o mesmo fator escrito com outro arredondamento não é outra escala
+            if any(abs(f / g - 1.0) <= _MISTURA_TOL for g, _ in fortes):
+                continue
+            fortes.append((f, n))
+        if len(fortes) < 2:
+            return {}
+        return {"fatores": fortes,
+                "texto": ", ".join("%s (%d cotas)" % (("%g" % f).replace(".", ","), n)
+                                   for f, n in fortes[:6])}
+    except Exception as exc:
+        logger.warning("[escalas-misturadas] falhou (ignorado): %s", exc)
+        return {}
+
+
 def _classe_do_anonimo(nome: str) -> str:
     """Classe do bloco que o filtro de nome joga fora — SÓ pro log.
 
@@ -12112,6 +12166,18 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
         metadata["escala_por_vista"] = _folha_papel["texto"]
     if _lfac_hist:
         metadata["lfac_por_cota"] = lfac_para_log(_lfac_hist)
+    # 17/12: as cotas mostram desenhos em escalas diferentes e a unidade não
+    # foi provada (ver `escalas_misturadas`).
+    # 🔑 PILAR_EM_ESCALA_MISTURADA_NAO_E_MEDIDO (nasce 0): em 0 só anota, pro
+    # log `motor:escalas-misturadas`; em 1 a contagem e a seção do pilar desta
+    # prancha deixam de sair como medidas (`structural_extractor`).
+    _mistura = escalas_misturadas(_lfac_hist, dim_check.get("status"))
+    if _mistura:
+        metadata["escalas_misturadas"] = {
+            "liga": int(os.environ.get("PILAR_EM_ESCALA_MISTURADA_NAO_E_MEDIDO", "0").strip() == "1"),
+            "texto": _mistura["texto"],
+            "regua": str(dim_check.get("status") or "nao-decidiu"),
+        }
 
     # ---- Layers -----------------------------------------------------------
     layer_names = [layer.dxf.name for layer in doc.layers]
@@ -13757,6 +13823,10 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
                        "unidade_contradita_pela_parede"):
                 if metadata.get(_k):
                     metadata[f"{_k}_superada_por_rotulo"] = metadata.pop(_k)
+            # 17/12: a marca das escalas misturadas só vale com a unidade SEM
+            # prova. O registro fica, pro log, com a régua que provou.
+            if isinstance(metadata.get("escalas_misturadas"), dict):
+                metadata["escalas_misturadas"].update(liga=0, regua="provada_por_rotulo")
             logger.info("[unit-rotulo] %s", metadata["unidade_provada_por_rotulo"])
         elif _v5.get("n_rotulos_area"):
             metadata["rotulos_area_sem_prova"] = (
