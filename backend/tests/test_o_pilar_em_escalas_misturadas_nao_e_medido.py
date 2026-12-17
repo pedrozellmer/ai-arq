@@ -262,7 +262,7 @@ def test_chave_em_0_o_pilar_segue_medido_e_o_registro_diz(tmp_path, monkeypatch,
     ex = _extrai(tmp_path, monkeypatch, valor)
     reg = ex.metadata["escalas_misturadas"]
     assert reg["liga"] == 0 and reg["texto"] == "0,5 (6 cotas), 1 (4 cotas)", reg
-    assert reg["regua"] not in dx._REGUA_QUE_PROVA, reg
+    assert reg["regua"] == "nao-decidiu" and reg["regua"] not in dx._REGUA_QUE_PROVA, reg
     p = ex.to_structured_prompt()
     assert "[MEDIDO] seção 102x203 cm: 5 un" in p and "ESCALAS DIFERENTES" not in p, p
 
@@ -286,6 +286,15 @@ def test_CONTROLE_arquivo_de_um_fator_so_nao_muda_nem_ganha_registro(tmp_path, m
     assert "escalas_misturadas" not in a.metadata and "escalas_misturadas" not in b.metadata
     assert a.to_structured_prompt() == b.to_structured_prompt()
     assert "[MEDIDO] seção" in b.to_structured_prompt()
+
+
+def test_CONTROLE_com_a_unidade_provada_pelas_cotas_o_arquivo_nao_ganha_registro(tmp_path, monkeypatch):
+    monkeypatch.setattr(dx, "_validate_unit_by_dimensions", lambda doc, uf: {
+        "status": "validada", "n_cotas": 30, "unidade_nome": "polegada"})
+    ex = _extrai(tmp_path, monkeypatch, "1")
+    assert ex.metadata.get("regua_cotas_status") == "validada", ex.metadata.get("regua_cotas_status")
+    assert "escalas_misturadas" not in ex.metadata
+    assert "[MEDIDO] seção 102x203 cm: 5 un" in ex.to_structured_prompt()
 
 
 def test_CONTROLE_o_rotulo_de_area_que_prova_a_unidade_desliga_a_marca(tmp_path, monkeypatch):
@@ -338,3 +347,8 @@ def test_a_chave_nasce_desligada_e_e_avaliavel_e_a_etapa_e_diagnostico():
         fonte = f.read()
     assert fonte.count('os.environ.get("%s", "0").strip() == "1"' % CHAVE) == 1
     assert fonte.count(CHAVE) == 2            # a leitura e o comentário que a explica
+    with open(os.path.join(os.path.dirname(_AQUI), "main.py"), encoding="utf-8") as f:
+        fonte = f.read()
+    assert fonte.count('"motor:escalas-misturadas",') == 2, "um no conjunto de stages, um no log"
+    assert fonte.count("_escalas_misturadas_resumo(extraction)") == 2, "a função e a chamada no log"
+    assert os.environ.get(CHAVE, "0") in ("0", "")
