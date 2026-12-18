@@ -39787,6 +39787,36 @@ def _pergunta_unidade_do_log(mensagens) -> dict:
     return {"perguntar": True, "palpite": _nome, "n_pranchas": len(palp)}
 
 
+#: o registro que a rota de reprocesso grava NO PROJETO DE ORIGEM quando o
+#: cliente confirma a unidade (a resposta em si roda no job novo)
+_STAGE_DA_RESPOSTA_DE_UNIDADE = "motor:unidade-do-cliente"
+
+
+def _pergunta_unidade_das_linhas(linhas) -> dict:
+    """Das linhas de log (`stage`, `message`) de UM projeto: a tela pergunta a
+    unidade?
+
+    🩸 18/12/2026 — a pergunta voltava depois de respondida. A resposta roda num
+    job NOVO (o reprocesso), e `_pergunta_unidade_do_log` só olha o
+    `cliente=fator=` do log de pranchas DESTE job: o projeto de origem nunca o
+    ganha, continua na lista do cliente e continua perguntando. Um cliente
+    respondeu "metros" às 17:20, abriu o projeto de origem às 20:21, viu a mesma
+    pergunta e respondeu de novo: três processamentos dos mesmos 7 arquivos, o
+    segundo com 1h09, planilhas quase iguais (244 × 248 linhas).
+    O rastro já existia: a rota de reprocesso grava no projeto de ORIGEM a
+    etapa `motor:unidade-do-cliente`. Quem tem essa linha já respondeu.
+    🪤 Fica sem caminho na tela quem respondeu a unidade ERRADA (a origem deixa
+    de perguntar e o job novo nunca perguntou): é o preço de não refazer em
+    laço; 3 respostas em 2 projetos até hoje, todas "m" sobre palpite "m".
+    """
+    regs = [l for l in (linhas or []) if isinstance(l, dict)]
+    if any(str(l.get("stage") or "") == _STAGE_DA_RESPOSTA_DE_UNIDADE for l in regs):
+        return {"perguntar": False, "respondida": True}
+    return _pergunta_unidade_do_log(
+        [l.get("message") for l in regs
+         if str(l.get("stage") or "motor:unidade") == "motor:unidade"])
+
+
 @app.get("/api/project/{job_id}/unidade-a-confirmar")
 async def unidade_a_confirmar(job_id: str, request: Request):
     """🔑 04/12/2026 — a tela do projeto pergunta "em que unidade você
@@ -39799,15 +39829,18 @@ async def unidade_a_confirmar(job_id: str, request: Request):
     if os.environ.get("PERGUNTA_UNIDADE_NA_TELA", "0").strip() != "1":
         return {"perguntar": False}
     try:
+        # `order=stage.desc`: a resposta ("motor:unidade-do-cliente") vem antes
+        # das pranchas ("motor:unidade") — o limite nunca a corta.
         st, linhas = await run_in_threadpool(
             _supa_rest_service, "GET", "error_log",
-            params={"job_id": f"eq.{job_id}", "stage": "eq.motor:unidade",
-                    "select": "message", "limit": "300"})
+            params={"job_id": f"eq.{job_id}",
+                    "stage": 'in.("motor:unidade","%s")' % _STAGE_DA_RESPOSTA_DE_UNIDADE,
+                    "select": "stage,message", "order": "stage.desc", "limit": "300"})
     except Exception:
         return {"perguntar": False}
     if st != 200:
         return {"perguntar": False}
-    return _pergunta_unidade_do_log([l.get("message") for l in (linhas or [])])
+    return _pergunta_unidade_das_linhas(linhas)
 
 
 @app.post("/api/project/{job_id}/reprocess")
@@ -40042,7 +40075,7 @@ async def reprocess_project(job_id: str, request: Request):
         # ANTES do thread: a 1ª prancha já sai com a resposta do cliente
         _UNIDADE_DO_CLIENTE_DO_JOB[new_job_id] = _UNIDADES_DA_TELA[_unidade_pedida]
         try:
-            _log_error("motor:unidade-do-cliente",
+            _log_error(_STAGE_DA_RESPOSTA_DE_UNIDADE,
                        f"cliente confirmou a unidade '{_unidade_pedida}' "
                        f"(fator {_UNIDADES_DA_TELA[_unidade_pedida]}) -> novo job {new_job_id}",
                        job_id, severity="info")
