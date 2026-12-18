@@ -1546,6 +1546,16 @@ def _leitura_por_folha_resumo(extraction) -> str:
                      for x in ds if x.get("marca"))[:260]
     if _marc:
         peso += f" marca_no_atributo=[{_marc}]"
+    # 18/12: a janela que tem o nome do desenho num atributo de bloco do PAPEL
+    # (ArchiCAD). Na frente o tipo que a janela TEVE: "planta:liga=0 vista …" e
+    # "-:liga=0 vista …" são o corte/elevação que ficou na conta (o alcance da
+    # chave); "n/m" = nomes casados com janela / nomes que a folha tem.
+    _atrp = "|".join("%s:%s" % (x.get("tipo") or "-", str(x.get("atributo"))[:90])
+                     for x in ds if x.get("atributo"))[:300]
+    _natr = f.get("atributos_do_papel") or {}
+    if _atrp or _natr.get("n"):
+        peso += " atributo_do_papel=%s/%s[%s]" % (
+            _natr.get("casados", 0), _natr.get("n", 0), _atrp)
     if not f.get("aplicada"):
         return (f"aplicada=nao motivo='{f.get('motivo', '')}' desenhos={len(ds)} "
                 f"gerais={f.get('janelas_gerais', 0)} sem_janela={f.get('sem_janela', 0)}"
@@ -11654,6 +11664,9 @@ _CHAVES_AVALIAVEIS = frozenset({
     # 16/12: o título que veio do atributo de uma MARCA de corte sobre a planta
     # não é o título da janela — a planta não perde o comprimento como corte
     "MARCA_DE_CORTE_NO_ATRIBUTO_NAO_E_TITULO",
+    # 18/12: o nome do desenho que o ArchiCAD escreve num atributo de bloco do
+    # PAPEL, abaixo da janela, diz que ela é corte/elevação (ou fica fora)
+    "TITULO_NO_ATRIBUTO_DO_PAPEL",
     # 16/12: perfil, guarnição e parafuso de caixilho desenhados em tamanho
     # real, uma peça encostada na outra, não entram na contagem de blocos
     "PECA_DE_MONTAGEM_NAO_CONTA",

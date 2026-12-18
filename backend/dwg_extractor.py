@@ -8330,8 +8330,103 @@ def rotulo_em_vista_fora(texts, polygon_areas, hatches) -> dict:
         return {"pares": 0, "m2": 0.0}
 
 
+# 🩸 18/12/2026 — O TÍTULO NO ATRIBUTO DE BLOCO DO PAPEL. Um edifício exportado
+# do ArchiCAD, 42 pranchas: as de corte e de elevação passaram como planta e 14
+# linhas saíram MEDIDAS somando o traço do desenho em vista (22.570 m, 53% do
+# comprimento medido do projeto; "guarda-corpo 7.316 m" numa elevação).
+# O título de cada desenho existia, mas não onde se procurava: o ArchiCAD põe o
+# nome do desenho no PAPEL, num bloco com o atributo de tag `AC_DrawingName`,
+# ancorado logo abaixo da janela. `mapa_de_folhas` lia do papel só TEXT/MTEXT
+# (o Revit) e, de atributo, só o tag de título do MODELO. Sem título, a janela
+# do corte ficava com o nome do andar escrito no desenho ("TÉRREO") → 'planta'.
+# 📏 Medido em 2 pranchas (9 atributos, 7 janelas): o atributo é alinhado à
+# direita na borda direita da janela e fica de 0,25 a 1,2 altura de letra
+# abaixo dela. Simulado com a função do motor: a elevação cai de 34.210 m pra
+# 10.093 m; o corte, de 28.009 m pra 18.242 m.
+# 🔑 Só o nome que diz que o desenho NÃO é planta muda a janela ('vista' ou
+# 'fora'). O nome que diz 'planta' só vai pro registro: aplicá-lo ligaria a
+# multiplicação por andares numa janela que hoje conta uma vez, e isso não foi
+# medido.
+# 🪤 O que isto NÃO resolve (medido no mesmo arquivo): a janela de continuação
+# do corte, que não tem nome embaixo, e o desenho que nenhuma janela mostra.
+# 🛑 NASCE DESLIGADA: TITULO_NO_ATRIBUTO_DO_PAPEL=1 liga. Com 0 só anota
+# (`atributo_do_papel` no desenho → log `motor:leitura-por-folha`).
+_RE_TAG_NOME_DO_DESENHO = re.compile(r"^AC_DrawingName$", re.IGNORECASE)
+#: até quantas alturas de letra ABAIXO da borda de baixo da janela a âncora do
+#: nome pode estar. Medido: 0,25 a 1,2 (âncora no topo da letra); 4 dá a folga
+#: de uma letra inteira pro nome ancorado pela base.
+_ATRIBUTO_DO_PAPEL_ABAIXO = 4.0
+#: e quanto pode entrar na janela (a âncora encostada na borda, do lado de dentro)
+_ATRIBUTO_DO_PAPEL_DENTRO = 0.5
+
+
+def _ponto_de_ancoragem_do_atributo(e) -> tuple:
+    """(x, y) do ponto que o desenhista posicionou num TEXT/ATTRIB: o 2º ponto
+    de alinhamento quando o texto é alinhado (à direita, centrado, pelo topo…),
+    senão o ponto de inserção. No texto alinhado o `insert` é só o canto
+    calculado da letra — o nome alinhado à direita 'começa' no meio da janela."""
+    try:
+        if ((int(e.dxf.get("halign", 0) or 0) or int(e.dxf.get("valign", 0) or 0))
+                and e.dxf.hasattr("align_point")):
+            p = e.dxf.align_point
+            return float(p[0]), float(p[1])
+    except Exception:
+        pass
+    p = e.dxf.insert
+    return float(p[0]), float(p[1])
+
+
+def titulos_no_atributo_do_papel(janelas, atributos) -> dict:
+    """{índice da janela: nome do desenho} — o nome escrito no atributo de bloco
+    do PAPEL, logo abaixo de cada janela.
+
+    `janelas`: a caixa de cada janela NO PAPEL, (x0, y0, x1, y1) ou None.
+    `atributos`: [(texto, x, y, altura)] com a âncora de cada nome.
+    O nome vale pra janela quando a âncora cai na largura dela (2% de folga) e
+    na faixa logo abaixo da borda de baixo. Cada nome serve a UMA janela — a
+    de borda mais próxima; empatando, a mais estreita. Dois nomes diferentes à
+    mesma distância da mesma janela não decidem: ela fica sem nome.
+    """
+    por_janela = {}
+    for at in atributos or []:
+        try:
+            texto, x, y, alt = at[0], float(at[1]), float(at[2]), float(at[3] or 0)
+        except Exception:
+            continue
+        texto = " ".join(str(texto or "").split())
+        if (not texto or len(texto) > 90 or _RE_SO_ESCALA.match(texto)
+                or _RE_SO_NUMERO_DA_VISTA.match(texto)):
+            continue
+        cand = []
+        for i, p in enumerate(janelas or []):
+            if not p:
+                continue
+            x0, y0, x1, y1 = p
+            w, h = (x1 - x0), (y1 - y0)
+            if w <= 0 or h <= 0:
+                continue
+            a = alt if alt > 0 else 0.01 * h
+            if not (x0 - 0.02 * w <= x <= x1 + 0.02 * w):
+                continue
+            if not (y0 - _ATRIBUTO_DO_PAPEL_ABAIXO * a <= y <= y0 + _ATRIBUTO_DO_PAPEL_DENTRO * a):
+                continue
+            cand.append((abs(y - y0), w, i))
+        if not cand:
+            continue
+        dist, _w, i = min(cand)
+        por_janela.setdefault(i, []).append((dist, texto))
+    out = {}
+    for i, nomes in por_janela.items():
+        nomes.sort()
+        if len(nomes) > 1 and abs(nomes[0][0] - nomes[1][0]) <= 1e-9 and nomes[0][1] != nomes[1][1]:
+            continue
+        out[i] = nomes[0][1]
+    return out
+
+
 def mapa_de_folhas(doc, chamada_nao_e_titulo: bool = False,
-                   marca_no_atributo_nao_e_titulo: bool = False) -> dict:
+                   marca_no_atributo_nao_e_titulo: bool = False,
+                   titulo_no_atributo_do_papel: bool = False) -> dict:
     """Os desenhos do modelspace, pelas folhas: [{folha, titulo, tipo, andares, caixa}].
 
     tipo 'fora' = não entra na soma (esquema, detalhe, corte…); 'planta' = entra,
@@ -8344,12 +8439,18 @@ def mapa_de_folhas(doc, chamada_nao_e_titulo: bool = False,
     MARCA_DE_CORTE_NO_ATRIBUTO_NAO_E_TITULO): o título que veio do atributo de
     uma marca de corte sobre a planta sai, e a janela segue pro título de texto
     e pro papel; desligada, só anota `marca_no_atributo` no desenho.
+    `titulo_no_atributo_do_papel` (18/12, chave TITULO_NO_ATRIBUTO_DO_PAPEL): o
+    nome do desenho no atributo de bloco do papel, logo abaixo da janela, vence
+    o título do modelo quando diz que o desenho é vista ou fica fora da soma;
+    desligada, só anota `atributo_do_papel` no desenho (ver
+    `titulos_no_atributo_do_papel`).
     """
     from engine_rules import andares_do_titulo, parece_titulo_de_desenho, tipo_do_desenho
     out = {"folhas": [], "gerais": 0, "sem_janela": 0}
     try:
         janelas = []
         textos_papel = {}                # folha → [(texto, x, y, altura)] do PAPEL
+        atributos_papel = {}             # folha → [(nome do desenho, x, y, altura)] (18/12)
         for lay in doc.layouts:
             if lay.name.lower() == "model":
                 continue
@@ -8374,6 +8475,19 @@ def mapa_de_folhas(doc, chamada_nao_e_titulo: bool = False,
                 except Exception:
                     continue
             textos_papel[lay.name] = tp
+            ap = []
+            for ins in lay.query("INSERT"):
+                try:
+                    for a in ins.attribs:
+                        if not _RE_TAG_NOME_DO_DESENHO.match(a.dxf.tag or ""):
+                            continue
+                        s = " ".join((_texto_do_text(a) or "").split())
+                        if s:
+                            ax, ay = _ponto_de_ancoragem_do_atributo(a)
+                            ap.append((s, ax, ay, float(a.dxf.get("height", 0) or 0)))
+                except Exception:
+                    continue
+            atributos_papel[lay.name] = ap
         if not janelas:
             # 🩸 30/09 (H61): sem janela nenhuma, a folha só de elevações
             # nunca era lida por desenho (ver `_so_vistas_no_modelo`)
@@ -8434,6 +8548,17 @@ def mapa_de_folhas(doc, chamada_nao_e_titulo: bool = False,
                                        tipo_do_desenho)
                 for f in {j["folha"] for j in uteis}}
         out["convencao"] = {f: c for f, c in conv.items() if c}   # pro log e pra medir
+        # 18/12: o nome do desenho no atributo de bloco do papel (ArchiCAD)
+        _nome_no_atributo = {}
+        for _f in {j["folha"] for j in uteis}:
+            _da_folha = [j for j in uteis if j["folha"] == _f]
+            _achados = titulos_no_atributo_do_papel(
+                [j.get("papel") for j in _da_folha], atributos_papel.get(_f, []))
+            for _i, _nome in _achados.items():
+                _nome_no_atributo[id(_da_folha[_i])] = _nome
+        _n_atr = sum(len(v) for v in atributos_papel.values())
+        if _n_atr:
+            out["atributos_do_papel"] = {"n": _n_atr, "casados": len(_nome_no_atributo)}
         n_plantas_na_folha = {}
         for j in uteis:
             x0, y0, x1, y1 = j["caixa"]
@@ -8510,6 +8635,23 @@ def mapa_de_folhas(doc, chamada_nao_e_titulo: bool = False,
                 if _tp:
                     tits = [_tp]
                     j["titulo_no_papel"] = True
+            # 🩸 18/12: o nome do desenho no atributo de bloco do papel (ver
+            # `titulos_no_atributo_do_papel`). Anota sempre; com a chave, só o
+            # nome que diz 'vista' ou 'fora' muda a janela, e só quando ela não
+            # tinha esse tipo. A planta com marca de corte fica como está.
+            _na = _nome_no_atributo.get(id(j), "")
+            if _na:
+                _tna = tipo_do_desenho(_na)
+                j["atributo_do_papel"] = "liga=%d %s %s" % (
+                    int(bool(titulo_no_atributo_do_papel)), _tna or "-", _na[:70])
+                if (titulo_no_atributo_do_papel and _tna in ("vista", "fora")
+                        and not j.get("sem_titulo_de_proposito")
+                        and ({tipo_do_desenho(t) for t in tits} - {""}) != {_tna}):
+                    if tits:
+                        j["papel_venceu_modelo"] = " | ".join(tits)[:80]
+                    tits = [_na]
+                    j["titulo_no_papel"] = True
+                    j["atributo_aplicado"] = True
             tipos = {tipo_do_desenho(t) for t in tits} - {""}
             j["titulo"] = " | ".join(dict.fromkeys(tits))[:160]
             j["tipo"] = tipos.pop() if len(tipos) == 1 else ""
@@ -13914,7 +14056,10 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
                 doc, os.environ.get("CHAMADA_DE_DETALHE_NAO_E_TITULO", "0") == "1",
                 # 16/12: a marca de corte com atributo também não. Chave
                 # MARCA_DE_CORTE_NO_ATRIBUTO_NAO_E_TITULO, nasce em 0.
-                os.environ.get("MARCA_DE_CORTE_NO_ATRIBUTO_NAO_E_TITULO", "0") == "1")
+                os.environ.get("MARCA_DE_CORTE_NO_ATRIBUTO_NAO_E_TITULO", "0") == "1",
+                # 18/12: o nome do desenho no atributo de bloco do papel. Chave
+                # TITULO_NO_ATRIBUTO_DO_PAPEL, nasce em 0.
+                os.environ.get("TITULO_NO_ATRIBUTO_DO_PAPEL", "0") == "1")
             # 13/10: o arquivo que é só VISTA, dito pelo prefixo dos layers do
             # ArchiCAD (ver `vista_pelo_prefixo_dos_layers`). Só quando nenhum
             # desenho do mapa tem tipo: título ou janela que diga o que o desenho
@@ -13995,8 +14140,13 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
                                if f.get("chamada_de_detalhe") else {}),
                             # 16/12: a marca de corte com atributo que era (ou seria) o título
                             **({"marca": f["marca_no_atributo"][:140]}
-                               if f.get("marca_no_atributo") else {})))
+                               if f.get("marca_no_atributo") else {}),
+                            # 18/12: o nome do desenho no atributo de bloco do papel
+                            **({"atributo": f["atributo_do_papel"][:90]}
+                               if f.get("atributo_do_papel") else {})))
                 for f in _mapa.get("folhas", [])]
+            if _mapa.get("atributos_do_papel"):
+                _folhas["atributos_do_papel"] = dict(_mapa["atributos_do_papel"])
             _folhas["janelas_gerais"] = _mapa.get("gerais", 0)
             # 25/09: "modelo" = desenhos achados pelo título dentro do modelspace
             _folhas["origem"] = _mapa.get("origem", "")
