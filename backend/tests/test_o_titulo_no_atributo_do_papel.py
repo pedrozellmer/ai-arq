@@ -246,6 +246,17 @@ def test_CONTROLE_o_nome_que_diz_planta_so_vai_pro_registro():
         assert not f.get("atributo_aplicado"), (liga, f)
 
 
+def test_CONTROLE_o_nome_que_diz_planta_nao_da_tipo_nem_andares_a_janela_sem_titulo():
+    # 🧬 mutante vivo em 18/12: com o nome 'planta' aplicando, a janela que hoje
+    # conta UMA vez passaria a valer por quatro andares. Isso não foi medido.
+    nome = "PLANTA BAIXA 2º AO 5º PAVIMENTO"
+    for liga in (False, True):
+        f = _folha(liga, nome=nome, no_modelo="")
+        assert f["tipo"] == "" and f["titulo"] == "" and f["andares"] == 1, (liga, f)
+        assert f["atributo_do_papel"] == "liga=%d planta %s" % (liga, nome), (liga, f)
+        assert not f.get("atributo_aplicado") and not f.get("titulo_no_papel"), (liga, f)
+
+
 def test_CONTROLE_o_nome_que_nao_diz_tipo_so_vai_pro_registro():
     assert tipo_do_desenho("LEGENDA") == ""
     for liga in (False, True):
@@ -332,6 +343,20 @@ def test_duas_janelas_na_folha_so_a_que_tem_nome_muda():
     # 🪤 limite conhecido (medido no arquivo real): a continuação segue planta
     assert por_titulo["COBERTURA"]["tipo"] == "planta"
     assert "atributo_do_papel" not in por_titulo["COBERTURA"]
+
+
+def test_o_nome_de_uma_folha_nao_vale_pra_janela_de_outra():
+    doc = _doc()
+    msp = doc.modelspace()
+    msp.add_text("COBERTURA", dxfattribs={"height": 0.5, "insert": (2, 37)})
+    msp.add_line((1, 43), (19, 43), dxfattribs={"layer": "PAREDE"})
+    # outra folha, com a janela NA MESMA posição do papel, e sem nome nenhum
+    _viewport(doc.layouts.new("F2"), (0, 30, 20, 45))
+    mapa = dx.mapa_de_folhas(doc, False, False, True)
+    por_folha = {f["folha"]: f for f in mapa["folhas"]}
+    assert por_folha["F1"]["tipo"] == "vista" and por_folha["F1"].get("atributo_aplicado"), por_folha
+    assert por_folha["F2"]["tipo"] == "planta" and "atributo_do_papel" not in por_folha["F2"], por_folha
+    assert mapa["atributos_do_papel"] == {"n": 1, "casados": 1}
 
 
 # ── no extrator inteiro ──────────────────────────────────────────────────────
