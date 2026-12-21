@@ -37543,6 +37543,17 @@ def inform_project_area(job_id: str, payload: InformAreaPayload, request: Reques
         except Exception:
             continue
 
+    # 🩸 21/12/2026 — o retrato das linhas ANTES de mexer nelas. É por ele que a
+    # rota sabe, mais abaixo, se alguma coisa mudou (ver `_nada_mudou`).
+    def _retrato_das_linhas(_its):
+        return [(getattr(_i, "item_num", ""), getattr(_i, "description", ""),
+                 getattr(_i, "unit", ""), getattr(_i, "quantity", 0),
+                 getattr(_i, "observations", ""),
+                 str(getattr(getattr(_i, "confidence", ""), "value",
+                             getattr(_i, "confidence", ""))),
+                 getattr(_i, "origem", "")) for _i in _its]
+    _retrato_antes = _retrato_das_linhas(items)
+
     # 4) Preenche piso/forro/laje com a área informada (estimado, rotulado) — mesma
     #    regra do motor. Itens em branco não-horizontais seguem em branco.
     # 23/08 (auditoria): sem o pé-direito aqui, esta rota ZERAVA e gravava no
@@ -37562,56 +37573,77 @@ def inform_project_area(job_id: str, payload: InformAreaPayload, request: Reques
     # descontados. Nunca 'confirmado' (regra nº1) e nunca sobrescreve pintura
     # que já tem número (regra nº7).
     _pintou = 0
+    # 🩸 21/12/2026 — o MOTIVO da recusa nunca saía daqui. A derivação o guarda em
+    # `ultimo_motivo` e esta rota não lia: em 8 usos do pé-direito (5 projetos,
+    # 15/09 a 21/12) a pintura saiu ZERO vezes e o log só dizia `pintura_derivada=0`.
+    _motivo_pintura = ""
     try:
         if _pd_efetivo > 0:
             _pintou = _derive_pintura_pe_direito(items, _pd_efetivo,
                                                  area or _area_ja_tinha, job_id=job_id)
+            _motivo_pintura = str(
+                getattr(_derive_pintura_pe_direito, "ultimo_motivo", "") or "")
     except Exception as _edp:
         print(f"[inform-area] derivação por pé-direito não-fatal: {_edp}")
+        _motivo_pintura = "erro: %s" % type(_edp).__name__
 
-    # 5) Enriquecimento (SINAPI + TCPO + heurísticas) igual ao finalize + gerar xlsx in-place
-    # 🩸 29/09: o SINAPI faltava aqui — quem informava a área baixava a planilha
-    # sem a coluna REF e sem a aba "Referências SINAPI".
-    _referencia_sinapi_na_remontagem(job_id, items, "com a área informada")
-    typology = proj.get("typology") or "office"
-    try:
-        from tcpo_matcher import match_item, get_insumos
-        for it in items:
-            try:
-                ms = match_item(it.description, limit=3)
-                if ms:
-                    ms[0]['insumos'] = get_insumos(ms[0]['id'])
-                    it.tcpo_matches = ms
-            except Exception:
-                pass
-    except ImportError:
-        pass
-    try:
-        from market_heuristics import check_item_anomaly
-        for it in items:
-            try:
-                alertas = check_item_anomaly(it, typology=typology)
-                if alertas:
-                    sep = " | " if it.observations else ""
-                    it.observations = (it.observations or "") + sep + " ".join(alertas)
-            except Exception:
-                pass
-    except ImportError:
-        pass
+    # 🩸 21/12/2026 — SE NADA MUDOU, NÃO REFAZ. O cliente informou só o pé-direito
+    # num projeto de 626 linhas, a derivação recusou, e a rota refez a referência
+    # SINAPI das 626, regerou a planilha e regravou os itens — idênticos. Levou
+    # 2min47 e 2min53; a tela desistiu aos ~2min05 e disse "Não consegui completar"
+    # nas duas tentativas, com o servidor concluindo por trás (duas versões
+    # arquivadas iguais).
+    # 🔑 Só vale pra quem informou SÓ o pé-direito: área informada muda a capa da
+    # planilha mesmo sem preencher linha, e aí a planilha tem que ser refeita.
+    # 🪤 A prova é o RETRATO das linhas, não os contadores: `_apply_area_honesty`
+    # pode mexer numa linha sem contar como preenchida.
+    _nada_mudou = bool(area <= 0 and filled == 0 and _pintou == 0
+                       and _retrato_das_linhas(items) == _retrato_antes)
 
-    work_dir = os.path.join(WORK_DIR, job_id)
-    os.makedirs(work_dir, exist_ok=True)
-    output_path = os.path.join(work_dir, f"orcamento_{job_id}.xlsx")
-    generate_spreadsheet(pd, items, output_path, typology=typology)
-    _storage_ok = _supabase_storage_upload(output_path, f"{job_id}.xlsx")
+    if not _nada_mudou:
+        # 5) Enriquecimento (SINAPI + TCPO + heurísticas) igual ao finalize + gerar xlsx in-place
+        # 🩸 29/09: o SINAPI faltava aqui — quem informava a área baixava a planilha
+        # sem a coluna REF e sem a aba "Referências SINAPI".
+        _referencia_sinapi_na_remontagem(job_id, items, "com a área informada")
+        typology = proj.get("typology") or "office"
+        try:
+            from tcpo_matcher import match_item, get_insumos
+            for it in items:
+                try:
+                    ms = match_item(it.description, limit=3)
+                    if ms:
+                        ms[0]['insumos'] = get_insumos(ms[0]['id'])
+                        it.tcpo_matches = ms
+                except Exception:
+                    pass
+        except ImportError:
+            pass
+        try:
+            from market_heuristics import check_item_anomaly
+            for it in items:
+                try:
+                    alertas = check_item_anomaly(it, typology=typology)
+                    if alertas:
+                        sep = " | " if it.observations else ""
+                        it.observations = (it.observations or "") + sep + " ".join(alertas)
+                except Exception:
+                    pass
+        except ImportError:
+            pass
 
-    # 6) Persistir itens atualizados (revisão/planilha na tela refletem o preenchimento)
-    # 🩸 27/10: o swap troca o id das linhas — sem religar, o que o cliente já
-    # revisou nesta planilha some da tela dele.
-    _revs_antes = _revisoes_por_linha_antes_do_swap(job_id)
-    _persist_items_to_supabase(job_id, items)
-    _religar_revisoes_apos_swap(job_id, _revs_antes)
-    _carimbar_planilha(job_id)
+        work_dir = os.path.join(WORK_DIR, job_id)
+        os.makedirs(work_dir, exist_ok=True)
+        output_path = os.path.join(work_dir, f"orcamento_{job_id}.xlsx")
+        generate_spreadsheet(pd, items, output_path, typology=typology)
+        _storage_ok = _supabase_storage_upload(output_path, f"{job_id}.xlsx")
+
+        # 6) Persistir itens atualizados (revisão/planilha na tela refletem o preenchimento)
+        # 🩸 27/10: o swap troca o id das linhas — sem religar, o que o cliente já
+        # revisou nesta planilha some da tela dele.
+        _revs_antes = _revisoes_por_linha_antes_do_swap(job_id)
+        _persist_items_to_supabase(job_id, items)
+        _religar_revisoes_apos_swap(job_id, _revs_antes)
+        _carimbar_planilha(job_id)
 
     # 7) Atualizar projeto: área informada + warning honesto (troca avisos antigos
     #    de "informe a área" pra não duplicar)
@@ -37647,12 +37679,22 @@ def inform_project_area(job_id: str, payload: InformAreaPayload, request: Reques
             + ("" if _cad_mediu else " (a planta não trazia cota pra medir)") + "."
             + _o_que_fez
             + ("" if _cad_mediu else " Pra medir de verdade, envie o DXF."))
-    if pe_dir > 0:
+    # 🩸 21/12/2026 — "Com ele fechamos a pintura de parede" saía SEM olhar
+    # `_pintou`: nos 8 usos reais do pé-direito a pintura não saiu em nenhum, e o
+    # aviso afirmou que saiu em todos. Mesma família do achado 26 (acima).
+    # 🪤 As duas frases começam por "Pé-direito de": é esse começo que a tela lê
+    # pra não mostrar o convite de novo a quem já informou.
+    if pe_dir > 0 and _pintou > 0:
         _novos_avisos.append(
             f"Pé-direito de {pe_dir:.2f} m INFORMADO POR VOCÊ. Com ele fechamos a "
             f"pintura de parede em m² (comprimento medido × altura × 2 faces) — "
             f"vãos de portas e janelas NÃO foram descontados. É estimativa com a "
             f"conta escrita, não medição do desenho.")
+    elif pe_dir > 0:
+        _novos_avisos.append(
+            f"Pé-direito de {pe_dir:.2f} m INFORMADO POR VOCÊ e registrado no "
+            f"projeto. A pintura de parede em m² NÃO foi calculada com ele nesta "
+            f"planilha.")
     _existing = proj.get("warnings") or []
     if not isinstance(_existing, list):
         _existing = []
@@ -37685,9 +37727,13 @@ def inform_project_area(job_id: str, payload: InformAreaPayload, request: Reques
     # 🪤 Prefixo "concluiu": o mesmo stage registra ENTROU / RECUSADO / CONCLUIU.
     # Uma consulta só conta o funil inteiro da rota, e a diferença entre entrou e
     # concluiu é exatamente o que faltava pra saber se o clique morria no meio.
+    # 🪤 Os campos novos vão no FIM: quem lê este registro acha os antigos pela
+    # posição de sempre.
     _log_error("motor:informou-depois",
                f"concluiu area={area} pe_direito={pe_dir} preenchidos={filled} "
-               f"pintura_derivada={_pintou} itens={len(items)}", job_id)
+               f"pintura_derivada={_pintou} itens={len(items)} "
+               f"refez={'nao' if _nada_mudou else 'sim'} "
+               f"motivo_pintura={_motivo_pintura[:160]!r}", job_id)
 
     return {
         "status": "ok",
