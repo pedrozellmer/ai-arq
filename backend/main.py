@@ -14076,7 +14076,8 @@ def _apply_area_honesty(items, total_area: float = 0, total_area_source: str = "
         envio — quem ainda não informou é justamente quem precisa ler o
         convite. Quem chama pra PREENCHER acrescenta `informado` (e as travas
         de linha zerada e teto por família); quem chama pra ESCREVER A FRASE
-        não acrescenta nada. Condicionar a frase ao estado de hoje esconderia
+        acrescenta só `not informado` (22/12/2026: quem JÁ informou não é
+        convidado a informar de novo). EXIGIR `informado` na frase esconderia
         o convite de quem ele serve.
         """
         return bool(_u in _FLOOR_M2_UNITS
@@ -15328,8 +15329,20 @@ def _apply_area_honesty(items, total_area: float = 0, total_area_source: str = "
                     # 🚫 NÃO é caso de PREENCHER: zerar segue certo, ninguém
                     # mediu altura de parede. O que muda é parar de mandar o
                     # cliente fazer um trabalho que a régua vai recusar.
+                    # 🩸 22/12/2026 (job 11d81972) — O CONVITE SAÍA PRA QUEM JÁ
+                    # TINHA INFORMADO. O cliente informou a área no envio; os
+                    # pisos chegaram da leitura com número estimado, então a
+                    # área informada não entrou (trava `q == 0`, acima), o
+                    # número foi zerado aqui e a linha mandava "informe a
+                    # área no upload". Informar de novo dá no mesmo.
+                    # 📏 90 dias, sem avaliação: 34 linhas em 3 projetos.
+                    # 🚫 NÃO preenche: com mais de um acabamento de piso a
+                    # área total iria inteira pra 1ª linha da lista.
+                    # 🪤 O `not informado` fica AQUI e não dentro de
+                    # `_area_informada_alcancaria`: o ramo que preenche usa a
+                    # mesma régua COM `informado`.
                     _opcoes = ["preencha a metragem"]
-                    if _area_informada_alcancaria(it, u):
+                    if _area_informada_alcancaria(it, u) and not informado:
                         _opcoes.append("informe a área no upload")
                     _opcoes.append("envie o DXF pra medir")
                     _frase = (
