@@ -7994,6 +7994,43 @@ def chamadas_de_detalhe(titulos) -> str:
     return " | ".join("%s×%d" % (t, n) for t, n in cont.most_common(6))
 
 
+# 🩸 23/12/2026 (job 177a18c2) — a ALTURA DE INSTALAÇÃO escrita ao lado da
+# eletrocalha ("Elev. 2,80 m": a que altura do piso a peça corre) virou o TÍTULO
+# da janela. Numa planta de elétrica as 15 etiquetas tinham a maior letra do
+# desenho, todas começam por "Elev." (que `parece_titulo_de_desenho` aceita) e
+# `tipo_do_desenho` responde 'vista': a planta foi lida como elevação e perdeu
+# o comprimento inteiro (1.392,6 m; as 3 linhas de eletrocalha e de eletroduto
+# saíram em branco, com a observação "prancha de corte").
+# 🔑 Título de elevação não traz medida: "ELEVAÇÃO 1", "ELEV. A". A etiqueta é
+# "Elev." + número + UNIDADE (m, cm, mm) e mais nada. Só vale quando TODOS os
+# candidatos a título da janela são etiqueta dessas; a janela que mistura a
+# etiqueta com outro título fica como está (só se anota "nao-aplica").
+# 🚫 Sem a unidade não é etiqueta: "ELEVAÇÃO 2" e "ELEV. 2.1" são nome de desenho.
+# 🪤 Não é o `_RE_ETIQUETA_DE_NIVEL` de cima (o símbolo "+3,15" solto, sem a
+# palavra): aquele nunca passou por título, este começa pela palavra que passa.
+# 🛑 NASCE DESLIGADA: ALTURA_DE_INSTALACAO_NAO_E_TITULO=1 liga. Com 0 só anota
+# (`altura_no_titulo` no desenho → log `motor:leitura-por-folha`).
+_RE_ALTURA_DE_INSTALACAO = re.compile(
+    r"^\s*(?:%%[uo])?\s*elev(?:a[cç][aã]o)?\s*[.:=]?\s*[+\-]?\s*"
+    r"\d{1,4}(?:[.,]\d{1,3})?\s*(?:mm|cm|m)\s*\.?\s*$",
+    re.IGNORECASE)
+
+
+def alturas_de_instalacao(titulos) -> tuple:
+    """(resumo, todas): "" quando NENHUM candidato a título da janela é altura
+    de instalação; senão o resumo — "15 de 15: Elev. 2,80 m | Elev. 2,85 m"
+    (até 4 textos diferentes) — e se TODOS os candidatos são. Recebe a lista
+    COM as repetições."""
+    tits = [" ".join(str(t or "").split()) for t in titulos or []]
+    tits = [t for t in tits if t]
+    alturas = [t for t in tits if _RE_ALTURA_DE_INSTALACAO.match(t)]
+    if not alturas:
+        return "", False
+    resumo = "%d de %d: %s" % (len(alturas), len(tits),
+                               " | ".join(list(dict.fromkeys(alturas))[:4]))
+    return resumo[:100], len(alturas) == len(tits)
+
+
 # 🩸 16/12/2026 — a MARCA de corte que traz o nome do corte num ATRIBUTO virou o
 # título da planta. O símbolo que diz "por aqui passa o corte parcial, que está
 # desenhado em tal folha" tinha dois atributos: a folha citada e o nome do
@@ -8426,7 +8463,8 @@ def titulos_no_atributo_do_papel(janelas, atributos) -> dict:
 
 def mapa_de_folhas(doc, chamada_nao_e_titulo: bool = False,
                    marca_no_atributo_nao_e_titulo: bool = False,
-                   titulo_no_atributo_do_papel: bool = False) -> dict:
+                   titulo_no_atributo_do_papel: bool = False,
+                   altura_de_instalacao_nao_e_titulo: bool = False) -> dict:
     """Os desenhos do modelspace, pelas folhas: [{folha, titulo, tipo, andares, caixa}].
 
     tipo 'fora' = não entra na soma (esquema, detalhe, corte…); 'planta' = entra,
@@ -8444,6 +8482,11 @@ def mapa_de_folhas(doc, chamada_nao_e_titulo: bool = False,
     o título do modelo quando diz que o desenho é vista ou fica fora da soma;
     desligada, só anota `atributo_do_papel` no desenho (ver
     `titulos_no_atributo_do_papel`).
+    `altura_de_instalacao_nao_e_titulo` (23/12, chave
+    ALTURA_DE_INSTALACAO_NAO_E_TITULO): a janela cujos títulos de texto são só
+    alturas de instalação ("Elev. 2,80 m") fica como a que não tem título no
+    modelo (o papel ainda pode dizer o que é); desligada, só anota
+    `altura_no_titulo` no desenho (ver `alturas_de_instalacao`).
     """
     from engine_rules import andares_do_titulo, parece_titulo_de_desenho, tipo_do_desenho
     out = {"folhas": [], "gerais": 0, "sem_janela": 0}
@@ -8593,6 +8636,21 @@ def mapa_de_folhas(doc, chamada_nao_e_titulo: bool = False,
                 hmax = max(hs) if hs else 0.0
                 cand = [t for t in textos if _dentro((t[1], t[2]), j["caixa"])]
                 tits = [t[0] for t in cand if hmax > 0 and t[3] >= 0.8 * hmax]
+                # 🩸 23/12: a altura de instalação ("Elev. 2,80 m") também não
+                # é o título da janela (ver `alturas_de_instalacao`). Anota
+                # sempre; só tira com a chave ligada e quando TODO candidato é
+                # altura. Tira e SÓ, como a chamada de detalhe: a janela segue
+                # pro papel, abaixo. Vem ANTES das outras duas travas porque
+                # nenhuma delas casa com a altura (com a chave em 0, ou na
+                # janela que mistura, `tits` chega nelas como chegava).
+                _alt, _so_altura = alturas_de_instalacao(tits)
+                if _alt:
+                    j["altura_no_titulo"] = "liga=%d %s%s" % (
+                        int(bool(altura_de_instalacao_nao_e_titulo)),
+                        "" if _so_altura else "nao-aplica ", _alt)
+                    if _so_altura and altura_de_instalacao_nao_e_titulo:
+                        tits = []
+                        j["altura_aplicada"] = True
                 # 🩸 H54: a marca de corte desenhada NA planta não é o título dela
                 if tits and all(_RE_MARCA_DE_VISTA.match(t) for t in tits):
                     _n_amb = sum(1 for a in ambientes if _dentro(a, j["caixa"]))
@@ -8677,8 +8735,12 @@ def mapa_de_folhas(doc, chamada_nao_e_titulo: bool = False,
         # 🪤 08/12: com a chamada de detalhe tirada do título, a busca pelo
         # título no modelo acharia as MESMAS chamadas (são a letra grande) e
         # recortaria a planta em volta de cada uma. Aí não se procura.
+        # 🪤 23/12: o mesmo com a altura de instalação tirada do título — a busca
+        # acharia as MESMAS etiquetas ("Elev. 2,80 m" é a letra grande e passa
+        # por título de vista) e tiraria da soma a planta em volta de cada uma.
         if (uteis and not any(j.get("tipo") for j in uteis)
-                and not any(j.get("chamada_aplicada") for j in uteis)):
+                and not any(j.get("chamada_aplicada") for j in uteis)
+                and not any(j.get("altura_aplicada") for j in uteis)):
             _mod = _desenhos_no_modelo(msp, uteis[0]["caixa"] if len(uteis) == 1 else None)
             if _mod:
                 uteis = _mod
@@ -14059,7 +14121,10 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
                 os.environ.get("MARCA_DE_CORTE_NO_ATRIBUTO_NAO_E_TITULO", "0") == "1",
                 # 18/12: o nome do desenho no atributo de bloco do papel. Chave
                 # TITULO_NO_ATRIBUTO_DO_PAPEL, nasce em 0.
-                os.environ.get("TITULO_NO_ATRIBUTO_DO_PAPEL", "0") == "1")
+                os.environ.get("TITULO_NO_ATRIBUTO_DO_PAPEL", "0") == "1",
+                # 23/12: a altura de instalação ("Elev. 2,80 m") não é o título
+                # da janela. Chave ALTURA_DE_INSTALACAO_NAO_E_TITULO, nasce em 0.
+                os.environ.get("ALTURA_DE_INSTALACAO_NAO_E_TITULO", "0") == "1")
             # 13/10: o arquivo que é só VISTA, dito pelo prefixo dos layers do
             # ArchiCAD (ver `vista_pelo_prefixo_dos_layers`). Só quando nenhum
             # desenho do mapa tem tipo: título ou janela que diga o que o desenho
@@ -14143,7 +14208,10 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
                                if f.get("marca_no_atributo") else {}),
                             # 18/12: o nome do desenho no atributo de bloco do papel
                             **({"atributo": f["atributo_do_papel"][:90]}
-                               if f.get("atributo_do_papel") else {})))
+                               if f.get("atributo_do_papel") else {}),
+                            # 23/12: a altura de instalação que era (ou seria) o título
+                            **({"altura_no_titulo": f["altura_no_titulo"][:120]}
+                               if f.get("altura_no_titulo") else {})))
                 for f in _mapa.get("folhas", [])]
             if _mapa.get("atributos_do_papel"):
                 _folhas["atributos_do_papel"] = dict(_mapa["atributos_do_papel"])

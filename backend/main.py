@@ -1556,6 +1556,22 @@ def _leitura_por_folha_resumo(extraction) -> str:
     if _atrp or _natr.get("n"):
         peso += " atributo_do_papel=%s/%s[%s]" % (
             _natr.get("casados", 0), _natr.get("n", 0), _atrp)
+    # 23/12: a janela cujo título de texto é ALTURA DE INSTALAÇÃO ("Elev. 2,80
+    # m"). Na frente o tipo que a janela TEVE: "vista:liga=0 …" é a planta que
+    # perdeu o comprimento (o alcance da chave); "nao-aplica" é a janela que
+    # mistura a altura com outro título (fica como está; só se conta).
+    _altt = "|".join("%s:%s" % (x.get("tipo") or "-", str(x.get("altura_no_titulo"))[:120])
+                     for x in ds if x.get("altura_no_titulo"))[:260]
+    if _altt:
+        peso += f" altura_no_titulo=[{_altt}]"
+    # 🩸 23/12 (job 177a18c2): o título de cada desenho lido como VISTA. O log
+    # dizia `vistas=1` e quanto saiu, nunca COM QUE TÍTULO — e o arquivo é
+    # apagado depois do job: sem isto não dá pra medir no banco quantas plantas
+    # viraram elevação por um texto que não era título.
+    _tit_vista = "|".join(((x.get("titulo") or x.get("folha") or "").strip() or "—")[:40]
+                          for x in ds if x.get("tipo") == "vista")[:260]
+    if _tit_vista:
+        peso += f" vista_titulos=[{_tit_vista}]"
     if not f.get("aplicada"):
         return (f"aplicada=nao motivo='{f.get('motivo', '')}' desenhos={len(ds)} "
                 f"gerais={f.get('janelas_gerais', 0)} sem_janela={f.get('sem_janela', 0)}"
@@ -11667,6 +11683,9 @@ _CHAVES_AVALIAVEIS = frozenset({
     # 18/12: o nome do desenho que o ArchiCAD escreve num atributo de bloco do
     # PAPEL, abaixo da janela, diz que ela é corte/elevação (ou fica fora)
     "TITULO_NO_ATRIBUTO_DO_PAPEL",
+    # 23/12: a altura de instalação escrita no desenho ("Elev. 2,80 m") não é o
+    # título da janela — a planta não perde o comprimento como elevação
+    "ALTURA_DE_INSTALACAO_NAO_E_TITULO",
     # 16/12: perfil, guarnição e parafuso de caixilho desenhados em tamanho
     # real, uma peça encostada na outra, não entram na contagem de blocos
     "PECA_DE_MONTAGEM_NAO_CONTA",
