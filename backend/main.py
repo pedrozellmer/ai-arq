@@ -869,6 +869,9 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:sombra-area-sem-base",
     # 05/11: piso de banheiro/WC com a área da etiqueta (com a chave em 0, a lista)
     "motor:piso-de-comodo-da-etiqueta",
+    # 24/12: linha de fôrma que recebeu (chave em 0) ou deixou de receber (em 1)
+    # a área das regiões fechadas da prancha
+    "motor:forma-nao-e-ambiente",
     # 17/11: piso/forro com a área do ambiente escrita no texto do PDF
     "motor:area-da-etiqueta-no-texto",
     # 05/11: arquivo com " (1)" no nome — legenda que a linha ganharia/ganhou
@@ -11692,6 +11695,8 @@ _CHAVES_AVALIAVEIS = frozenset({
     # 17/12: com planta e detalhes em escalas diferentes no mesmo modelo e a
     # unidade sem prova, a contagem e a seção do pilar não saem como medidas
     "PILAR_EM_ESCALA_MISTURADA_NAO_E_MEDIDO",
+    # 24/12: linha de fôrma não recebe a área das regiões fechadas da prancha
+    "FORMA_NAO_RECEBE_AREA_DE_AMBIENTE",
 })
 _CHAVES_DA_AVALIACAO: dict = {}        # job de avaliação → {chave: "0" | "1"}
 
@@ -14298,6 +14303,19 @@ def _apply_area_honesty(items, total_area: float = 0, total_area_source: str = "
         _comodo_liga = _os_pc.environ.get("PISO_DE_COMODO_DA_ETIQUETA", "0") == "1"
     from engine_rules import piso_de_comodo_com_etiqueta as _piso_de_comodo
     _comodo_da_etiqueta_vistos = []
+    # 🩸 24/12/2026 (job f91197e7): o passo 7 deu à linha de FÔRMA de laje a
+    # soma das regiões fechadas da prancha — ver `engine_rules.linha_de_forma`.
+    # 🛑 NASCE DESLIGADA: FORMA_NAO_RECEBE_AREA_DE_AMBIENTE=1 liga. Com 0 só
+    # anota quem recebeu (`ultimo_forma_nao_e_ambiente` →
+    # `motor:forma-nao-e-ambiente`); com 1 a linha fica em branco.
+    try:
+        _forma_liga = _chave_do_job(job_id, "FORMA_NAO_RECEBE_AREA_DE_AMBIENTE") == "1"
+    except NameError:
+        import os as _os_fo
+        _forma_liga = _os_fo.environ.get("FORMA_NAO_RECEBE_AREA_DE_AMBIENTE", "0") == "1"
+    from engine_rules import linha_de_forma as _linha_de_forma
+    #: (item, m² da prancha) das linhas de fôrma que eram a ÚNICA candidata
+    _forma_vistos = []
     _medida_da_prancha = {}
     #: id(item) -> (arquivo, pagina, familia, obs_antes, qty_posta) — o passo 7
     #: preencheu, e o passo de vaga abaixo decide se isso se sustenta
@@ -14387,6 +14405,15 @@ def _apply_area_honesty(items, total_area: float = 0, total_area_source: str = "
             _cand.setdefault((_achou[0], _pg_chave, _fam2), []).append((_it, _achou[1]))
         for (_arq, _pg_chave, _fam2), _lista in _cand.items():
             if len(_lista) == 1:
+                # 24/12: a linha de fôrma CONTINUA ocupando a vaga da família
+                # (a trava 3 não muda, nenhuma outra linha ganha número por
+                # causa desta chave); só deixa de RECEBER a área.
+                if _linha_de_forma(getattr(_lista[0][0], "description", "") or ""):
+                    _forma_vistos.append(
+                        (_lista[0][0],
+                         round(float((_lista[0][1] or {}).get("rooms_m2") or 0), 2)))
+                    if _forma_liga:
+                        continue
                 _medida_da_prancha[id(_lista[0][0])] = _lista[0][1]
             else:
                 _ambiguos.append(
@@ -15560,6 +15587,14 @@ def _apply_area_honesty(items, total_area: float = 0, total_area_source: str = "
     #: 05/11: piso de banheiro/WC com a área da etiqueta (a chave decide se fica)
     _apply_area_honesty.ultimo_comodo_da_etiqueta = (list(_comodo_da_etiqueta_vistos),
                                                      bool(_comodo_liga))
+    #: 24/12: linhas de fôrma e a área da prancha. Com a chave em 0, as que
+    #: RECEBERAM (e seguem com o número); com 1, as que ficaram em branco.
+    _apply_area_honesty.ultimo_forma_nao_e_ambiente = (
+        [(_q_fo, (getattr(_it_fo, "description", "") or "")[:60])
+         for _it_fo, _q_fo in _forma_vistos
+         if _forma_liga or (id(_it_fo) in _p7_feitos
+                            and float(getattr(_it_fo, "quantity", 0) or 0) > 0)],
+        bool(_forma_liga))
     #: 05/11: arquivo com " (1)" no nome (a chave decide se a legenda é achada)
     _apply_area_honesty.ultimo_arquivo_com_parentese = (list(_parentese_vistos),
                                                         bool(_parentese_liga))
@@ -23644,6 +23679,15 @@ bloco — só cite os que estão no inventário deste arquivo."""
                 _log_error("motor:piso-de-comodo-da-etiqueta",
                            f"linhas={len(_comodos)} liga={int(_comodo_lig)} | "
                            + "; ".join(f"{q} m² {d}" for q, d in _comodos[:30]),
+                           job_id, severity="info")
+            # 24/12: linha de fôrma × área das regiões fechadas da prancha. Com a
+            # chave em 0 é a lista das que receberam; com 1, das que ficaram em branco.
+            _formas, _forma_lig = getattr(_apply_area_honesty,
+                                          "ultimo_forma_nao_e_ambiente", None) or ([], False)
+            if _formas:
+                _log_error("motor:forma-nao-e-ambiente",
+                           f"linhas={len(_formas)} liga={int(_forma_lig)} | "
+                           + "; ".join(f"{q} m² {d}" for q, d in _formas[:30]),
                            job_id, severity="info")
             # 17/11: piso/forro com a área do ambiente escrita no texto do PDF.
             # Com a chave em 0 é a lista do que ficaria; com 1, do que ficou.

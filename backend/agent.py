@@ -1151,6 +1151,28 @@ REGRAS:
 """
 
 
+# 🩸 24/12/2026 (job f91197e7): o cliente escreveu que achou pouco os m² da
+# fôrma de laje e o chat respondeu, duas vezes, "informe a Área total na
+# revisão e a planilha atualiza na hora". Não atualiza: a rota de informar a
+# área depois só preenche linha EM BRANCO (`apenas_preencher=True` em
+# `_apply_area_honesty`) — a linha de que ele falava já tinha número.
+# 🛑 TEXTO QUE ORIENTA A IA NASCE DESLIGADO: CHAT_AREA_TOTAL_SO_EM_BRANCO=1
+# liga. Teste nenhum mede o que a IA faz com isto; só a resposta de verdade.
+REGRA_DA_AREA_TOTAL = """
+
+CAMPO "ÁREA TOTAL" — SÓ PREENCHE LINHA EM BRANCO:
+- Antes de citar o campo "Área total", leia nas ferramentas a QUANTIDADE da linha de que o cliente está falando. Se a linha JÁ TEM número (mesmo com selo estimado), NÃO ofereça o campo: informar a área total não muda linha que já tem número. Nesse caso diga de onde o número veio (cite a observação da linha) e que, se o cliente tem a medida certa, ele corrige a quantidade DAQUELA linha na tela de revisão (a ação "Editar" do item, ou clicando no número).
+- Se o cliente DISCORDAR de um número ("achei pouco", "está errado", "não bate"), não defenda o número e não mande informar a área total. Diga o que a observação declara, que é estimativa a conferir, e que ele pode editar a quantidade da linha na revisão ou reenviar a prancha em DWG/DXF. Não prometa que o reenvio preenche a linha.
+- Em linha de viga, pilar, aço ou fôrma de viga/pilar o campo "Área total" não preenche nada: não ofereça.
+"""
+
+
+def regra_da_area_total() -> str:
+    """O trecho acima, só com CHAT_AREA_TOTAL_SO_EM_BRANCO=1 no servidor."""
+    return REGRA_DA_AREA_TOTAL if os.environ.get(
+        "CHAT_AREA_TOTAL_SO_EM_BRANCO", "0") == "1" else ""
+
+
 _BUCKET_DAS_PRANCHAS = "aiarq-pranchas"  # o PRANCHAS_BUCKET de main.py (um guarda confere)
 
 
@@ -1467,7 +1489,8 @@ def ask(job_id: str, question: str, max_iterations: int = 8,
     # 22/09/2026 (job 844603fb): o modelo precisa saber o que o cliente ENVIOU
     # antes de explicar por que um item falta — senão culpa "layer do DWG" num
     # projeto que nunca teve DWG.
-    _system = SYSTEM_PROMPT.format(job_id=job_id) + contexto_dos_arquivos(tipos_de_arquivo)
+    _system = (SYSTEM_PROMPT.format(job_id=job_id) + contexto_dos_arquivos(tipos_de_arquivo)
+               + regra_da_area_total())
     _ferramentas = ([t for t in TOOLS if t["name"] != "read_dxf_summary"]
                     if projeto_so_pdf(tipos_de_arquivo) else TOOLS)
 

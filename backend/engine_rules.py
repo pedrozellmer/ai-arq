@@ -674,6 +674,38 @@ def is_floor_surface_para_criar(desc):
     return is_floor_surface(d) and not any(b in d for b in FLOOR_ATO_PARCIAL_KW)
 
 
+# 🩸 24/12/2026 (job f91197e7 — planta de fôrma em PDF, enviada como estrutura):
+# a única linha com número foi a de fôrma de laje, e o número era a soma das
+# regiões fechadas da prancha (o passo 7 de `_apply_area_honesty`), porque
+# "laje" está em FLOOR_AREA_KW. A observação saiu "Área dos ambientes MEDIDOS"
+# numa prancha que não tem ambiente, e o cliente escreveu no chat que achou
+# pouco. 📏 90 dias: 10 linhas em 8 projetos de cliente (9 delas em estrutura);
+# 6 são fôrma de laje + viga + pilar, de borda ou de escada — área de piso não
+# é a medida de nenhuma dessas.
+# 🛑 Quem decide é FORMA_NAO_RECEBE_AREA_DE_AMBIENTE, que NASCE DESLIGADA.
+_RE_FORMA_COM_ACENTO = _re.compile(r"\bfôrmas?\b", _re.IGNORECASE)
+_RE_FORMA_NO_COMECO = _re.compile(r"^\W*(?:des)?formas?\b", _re.IGNORECASE)
+_RE_FORMA_DO_CONCRETO = _re.compile(
+    r"\b(?:des)?formas?\s+(?:(?:de|em|para|p/|da|das|do|dos)\s+)?"
+    r"(?:madeira|compensad|chapa|tabua|metalic|plastificad|resinad|laje|viga"
+    r"|pilar|concreto|borda|fundo|lateral|estrutur|escada|sapata|bloco)",
+    _re.IGNORECASE)
+
+
+def linha_de_forma(desc) -> bool:
+    """A linha é de FÔRMA — o molde do concreto?
+
+    "Fôrma", com acento, só quer dizer isso. "Forma", sem acento, também é
+    "de forma que" e "em forma de L": só vale quando abre a descrição ou quando
+    vem seguida do material ou da peça ("forma de madeira", "forma para laje").
+    "Plataforma" e "conforme" não casam: a palavra tem de estar inteira."""
+    d = str(desc or "")
+    if _RE_FORMA_COM_ACENTO.search(d):
+        return True
+    sem = _sem_acento(d)
+    return bool(_RE_FORMA_NO_COMECO.search(sem) or _RE_FORMA_DO_CONCRETO.search(sem))
+
+
 # 🩸 05/11/2026 (job 071d0e56, casa em PDF): os pisos vieram das etiquetas da
 # planta ("SUÍTE A=14,20m²") e 8 ficaram; "BWC SUÍTE A=3,37m²" e "BWC SOCIAL
 # A=3,64m²" saíram ZERADOS só porque "bwc" contém "wc". As palavras de CÔMODO
