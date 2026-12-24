@@ -932,6 +932,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     # 13/11: parede da linha m² que calaria o alarme · PDF anexado que ficou
     # fora (as duas com a chave em 0, contadas)
     "motor:parede-minimo-linha-m2", "anexo:pdf-nao-lido",
+    # 24/12: o alarme de parede incompleta com metragem de linha que não é parede
+    "motor:parede-minimo-so-parede",
     # 13/12: os PDF que já estavam no projeto e o CAD anexado tira (só conta)
     "anexo:pdf-antigo-fora",
     # 14/11: o mesmo código de esquadria contado em mapa/fachada/corte e na
@@ -22834,6 +22836,26 @@ bloco — só cite os que estão no inventário deste arquivo."""
                            if str(getattr(_it, "discipline", "") or "") == "Fechamentos Verticais"
                            and str(getattr(_it, "unit", "") or "").lower() in ("ml", "m")
                            and float(getattr(_it, "quantity", 0) or 0) > 0]
+            # 🩸 24/12/2026 (job 9c73b0c3): "a leitura achou 48,0 m de parede"
+            # eram os 48 m do GUARDA-CORPO — a única linha em metro da
+            # disciplina. 📏 90 dias: em 23 de 35 projetos com o alarme a
+            # metragem veio só de linha que não é parede do prédio (ver
+            # `engine_rules.linha_em_metro_nao_e_parede`).
+            # Aqui só se SEPARAM as fontes: `_paredes_so` são as de hoje que
+            # vêm de linha de parede, `_fora_p` as outras. Quem decide o que
+            # fazer com isso é a chave, depois do `_par_min` abaixo.
+            from engine_rules import linha_em_metro_nao_e_parede as _nao_parede
+            _fora_p = []      # (descrição, metros) das fontes que não são parede
+            _paredes_so = []  # as fontes de hoje, só as de linha de parede
+            for _it in (all_items or []):
+                if (str(getattr(_it, "discipline", "") or "") == "Fechamentos Verticais"
+                        and str(getattr(_it, "unit", "") or "").lower() in ("ml", "m")
+                        and float(getattr(_it, "quantity", 0) or 0) > 0):
+                    if _nao_parede(getattr(_it, "description", "")):
+                        _fora_p.append((str(getattr(_it, "description", "") or "")[:40],
+                                        float(getattr(_it, "quantity", 0) or 0)))
+                    else:
+                        _paredes_so.append(float(getattr(_it, "quantity", 0) or 0))
             for _it in (all_items or []):
                 # 🩸 19/10/2026 — a frase "comprimento total do layer X = N m"
                 # não é só de parede: em 120 dias ela estava em 268 linhas de
@@ -22850,6 +22872,11 @@ bloco — só cite os que estão no inventário deste arquivo."""
                 _c_obs = _compr_obs(getattr(_it, "observations", ""))
                 if _c_obs and _c_obs > 0:
                     _paredes_ml.append(_c_obs)
+                    if _nao_parede(getattr(_it, "description", "")):
+                        _fora_p.append((str(getattr(_it, "description", "") or "")[:40],
+                                        float(_c_obs)))
+                    else:
+                        _paredes_so.append(float(_c_obs))
             # 🩸 22/10/2026 — parede separada por TIPO (uma linha por layer): o
             # maior sozinho não é a parede do projeto. A soma de layers
             # DIFERENTES entra como mais uma fonte (ver `soma_de_parede_por_layer`).
@@ -22857,6 +22884,13 @@ bloco — só cite os que estão no inventário deste arquivo."""
             _soma_l, _n_lay = _soma_lay(all_items)
             if _n_lay >= 2 and _soma_l > 0:
                 _paredes_ml.append(_soma_l)
+            if _fora_p:
+                # 24/12: a mesma soma por layer, só das linhas de parede
+                _soma_s, _n_lay_s = _soma_lay(
+                    [_it for _it in (all_items or [])
+                     if not _nao_parede(getattr(_it, "description", ""))])
+                if _n_lay_s >= 2 and _soma_s > 0:
+                    _paredes_so.append(_soma_s)
             # 🚨 04/09 — A SOMA DA EXTRAÇÃO NÃO ENTRA NA COMPARAÇÃO, e isto é o
             # conserto de um erro MEU do mesmo dia. Eu tinha acabado de
             # acrescentá-la como "terceira fonte", achando que era a medida
@@ -22887,6 +22921,24 @@ bloco — só cite os que estão no inventário deste arquivo."""
             _paredes_m2_escrito = [_c for _c in (_compr_m2(_it) for _it in (all_items or []))
                                    if _c]
             _impossivel, _min_per = _par_min(max(_paredes_ml or [0]), _area_ref)
+            # 🛑 24/12 — PAREDE_MINIMO_SO_CONTA_PAREDE NASCE DESLIGADA. Só age
+            # quando o alarme de hoje dispararia E havia metragem de linha que
+            # não é parede: com 1 a conta passa a usar `_paredes_so`; sem
+            # nenhuma fonte de parede não há o que comparar e o alarme cala.
+            # Nunca CRIA alarme (as fontes de parede são um subconjunto das de
+            # hoje e só entram se hoje já acusaria). Com 0 só registra.
+            _msg_so_parede = ""
+            if _impossivel and _fora_p:
+                _so_parede_liga = os.environ.get("PAREDE_MINIMO_SO_CONTA_PAREDE", "0") == "1"
+                _so_p = max(_paredes_so or [0])
+                _msg_so_parede = (
+                    "hoje=%.2f m so_parede=%.2f m minimo=%.2f m calaria=%d liga=%d | fora: %s"
+                    % (max(_paredes_ml), _so_p, _min_per,
+                       int(not _par_min(_so_p, _area_ref)[0]), int(_so_parede_liga),
+                       "; ".join("%s=%.2f" % _f for _f in _fora_p[:12])))
+                if _so_parede_liga:
+                    _paredes_ml = list(_paredes_so)
+                    _impossivel = _par_min(_so_p, _area_ref)[0]
             if _impossivel and _paredes_m2_escrito:
                 _maior_m2 = max(_paredes_m2_escrito)
                 if not _par_min(max(_paredes_ml + [_maior_m2]), _area_ref)[0]:
@@ -22900,6 +22952,12 @@ bloco — só cite os que estão no inventário deste arquivo."""
                         _impossivel = False
             if _impossivel:
                 _maior = max(_paredes_ml)
+                if _msg_so_parede:
+                    # 24/12: o alarme saiu e havia metragem de linha que não é
+                    # parede. Com a chave em 0, `calaria=1` diz que sem elas
+                    # ele não dispararia; com 1, a conta já é só de parede.
+                    _log_error("motor:parede-minimo-so-parede", _msg_so_parede,
+                               job_id, severity="info")
                 _reb_p = 0
                 for _it in (all_items or []):
                     if str(getattr(_it, "discipline", "") or "") != "Fechamentos Verticais":
@@ -22954,6 +23012,11 @@ bloco — só cite os que estão no inventário deste arquivo."""
                     "qual layer elas estão — ou mandar a planta com as paredes "
                     "em linha/polilinha — eu releio."
                     % (_maior, _area_ref, _min_per)]
+            elif _msg_so_parede:
+                # 24/12: o alarme de hoje dispararia e não saiu — a chave calou
+                # (liga=1 calaria=1) ou a leitura da linha m² calou antes.
+                _log_error("motor:parede-minimo-so-parede", _msg_so_parede,
+                           job_id, severity="info")
         except Exception as _epm:
             print(f"[parede-minimo] nao-fatal: {_epm}")
 

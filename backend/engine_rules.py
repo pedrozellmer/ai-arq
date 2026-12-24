@@ -6334,6 +6334,40 @@ def comprimento_de_parede_na_observacao(observacao):
 _RE_LAYER_DA_PAREDE = _re.compile(r"layer\s+'?([A-Za-z0-9_\-]{2,})'?", _re.I)
 
 
+# 🩸 24/12/2026 (job 9c73b0c3 — planta de pavimento tipo em PDF): o aviso
+# "PAREDE INCOMPLETA: a leitura achou 48,0 m de parede" comparou com o mínimo
+# os 48 m do GUARDA-CORPO, a única linha em metro de Fechamentos Verticais; as
+# paredes estavam em m², em branco. 📏 90 dias: 35 projetos de cliente com o
+# alarme; em 23 a metragem veio SÓ de linha que não é parede do prédio
+# (platibanda, muro de divisa, guarda-corpo, gradil, mureta, cobogó, escada,
+# brise, pingadeira, verga, baldrame, pilar, base de 10 cm, meia parede).
+# 🛑 Quem decide é PAREDE_MINIMO_SO_CONTA_PAREDE, que NASCE DESLIGADA.
+_RE_NAO_E_PAREDE = _re.compile(
+    r"\b(?:platibanda|muros?\b|mureta|guarda[\s\-]?corpo|gradil|parapeito"
+    r"|peitoril|cobogo|escada|brise|pingadeira|contravergas?\b|vergas?\b|embasamento"
+    r"|baldrame|pilar(?:es)?\b|vigas?\b|terca|estrutura\s+metalica|shaft|corrimao"
+    r"|base\s+(?:em|de)\s+(?:alvenaria|concreto)|alvenaria\s+baixa"
+    r"|meia[\s\-]parede|paredes?\s+baixa)", _re.IGNORECASE)
+_RE_E_PAREDE = _re.compile(r"\b(?:paredes?\b|alvenaria|drywall|divisoria)",
+                           _re.IGNORECASE)
+
+
+def linha_em_metro_nao_e_parede(desc) -> bool:
+    """A linha (em metro, de Fechamentos Verticais) é de um elemento que NÃO é
+    parede do prédio — platibanda, muro, guarda-corpo, escada…?
+
+    Vale o que vem PRIMEIRO na descrição: "Muro de divisa em alvenaria" e
+    "Guarda-corpo em alvenaria" não são parede; "Alvenaria de vedação junto à
+    escada" e "Parede de alvenaria interna ao muro" são. Na dúvida é parede: o
+    guarda do mínimo continua como hoje."""
+    d = _sem_acento(str(desc or ""))
+    m = _RE_NAO_E_PAREDE.search(d)
+    if not m:
+        return False
+    p = _RE_E_PAREDE.search(d)
+    return (p is None) or (m.start() <= p.start())
+
+
 def soma_de_parede_por_layer(itens):
     """(soma_m, n_layers) das linhas de PAREDE em metro, cada layer uma vez.
 
