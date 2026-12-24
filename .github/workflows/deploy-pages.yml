@@ -45,7 +45,7 @@ jobs:
   deploy:
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment2.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -168,8 +168,36 @@ jobs:
         with:
           path: '_site'
 
+      # 🩸 23/12/2026 — a publicação falha de vez em quando LOGO DEPOIS de o
+      # pacote do site subir: "No artifacts named github-pages were found for
+      # this workflow run … Please re-run the deployment at a later time". O
+      # pacote existe (a página da rodada mostra "Artifacts: 1"); é a lista do
+      # GitHub que ainda não o enxerga. Pelo menos 5 vezes desde 07/12, sempre em
+      # ~10 s, e toda vez alguém teve de clicar "Re-run all jobs" — enquanto
+      # isso o site fica na publicação anterior (imagem de post em 404, e-mail
+      # de falha pro dono).
+      # 🔑 A 1ª tentativa não derruba a rodada (continue-on-error); se ela
+      # falhar, espera 45 s e publica de novo o MESMO pacote. A rodada só fica
+      # vermelha se a 2ª também falhar. Quando a 1ª passa, os dois passos de
+      # baixo são pulados e nada muda.
+      # 🪤 `outcome` é o resultado de verdade do passo; `conclusion` vira
+      # "success" com continue-on-error — a condição tem de olhar `outcome`.
+      # 🚫 Não é conserto da causa (é do lado do GitHub): se a 2ª também não
+      # achar o pacote, segue precisando do "Re-run all jobs".
       - name: Deploy to GitHub Pages
         id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - name: Esperar antes da segunda tentativa
+        if: steps.deployment.outcome == 'failure'
+        run: |
+          echo "::warning::A 1ª tentativa de publicar falhou; espero 45 s e tento de novo com o mesmo pacote."
+          sleep 45
+
+      - name: Deploy to GitHub Pages (segunda tentativa)
+        id: deployment2
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
 
       - name: Avisar o IndexNow dos posts que publicam hoje
