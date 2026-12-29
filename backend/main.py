@@ -87,6 +87,7 @@ from engine_rules import (
     prova_de_mesmo_item as _prova_de_mesmo_item,
     assinatura_de_atributos as _assinatura_de_atributos,
     caveat_atinge_unidade as _caveat_atinge_unidade,
+    ressalva_de_escala as _ressalva_de_escala,
     selos_sem_medida as _selos_sem_medida,
     tipo_de_conflito_de_unidade as _tipo_conflito_unidade,
     quantidade_da_procedencia as _quantidade_da_procedencia,
@@ -794,6 +795,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     "boot",
     "motor:unidade", "motor:preview-prancha", "motor:consenso-area",
     "motor:geometria", "motor:comprimento", "motor:dxf-slim",
+    # 29/12: comprimento recuperado de arquivo com a escala não provada
+    "motor:recuperacao-em-escala-suspeita",
     "motor:prancha-itens", "motor:sinapi-unidade", "motor:area-regra",
     # 🪤 23/09: o irmão do de cima. Sem ele aqui, o "rodei e não achei"
     # sairia como severity crua e poluiria o painel de erro — ou pior,
@@ -11699,6 +11702,9 @@ _CHAVES_AVALIAVEIS = frozenset({
     "PILAR_EM_ESCALA_MISTURADA_NAO_E_MEDIDO",
     # 24/12: linha de fôrma não recebe a área das regiões fechadas da prancha
     "FORMA_NAO_RECEBE_AREA_DE_AMBIENTE",
+    # 29/12: a recuperação de comprimento não preenche linha em branco com a
+    # medida de um arquivo cuja unidade não foi provada
+    "RECUPERACAO_NAO_USA_ESCALA_SUSPEITA",
 })
 _CHAVES_DA_AVALIACAO: dict = {}        # job de avaliação → {chave: "0" | "1"}
 
@@ -18024,6 +18030,9 @@ def process_job(job_id: str, file_paths: list[str], work_dir: str,
                 # causa da RAM), e a chave do selo só roda no FIM do job, depois
                 # das 32 travas. Sem este cofre ela não teria contra o que provar.
                 _indice_geom = {"comprimento": [], "area": [], "contagem": []}
+                # 29/12: arquivos cuja ressalva é SÓ de escala (unidade sem prova)
+                # — a recuperação de comprimento, no fim do job, pergunta por eles
+                _arquivos_de_escala_suspeita = set()
                 # 25/09: o que as pranchas com planta já contaram (ver
                 # `_etiquetas_entre_pranchas`)
                 _etiquetas_da_planta: dict = {}
@@ -18125,6 +18134,11 @@ def process_job(job_id: str, file_paths: list[str], work_dir: str,
                                 _reg_area("checkpoint", _k, len(_vs or []))
                         if _cp.get("name") and not project_data.name:
                             project_data.name = _cp["name"]
+                        # 29/12: na retomada a extração não roda de novo — a
+                        # ressalva de escala deste arquivo vem do checkpoint
+                        if _cp.get("escala_suspeita"):
+                            _arquivos_de_escala_suspeita.add(
+                                str(_dxf_nome or "").strip().lower())
                         jobs.update_field(job_id, current_step=f"DXF {idx+1}/{n_dxf}: análise já concluída, retomando ✓")
                         print(f"[ckpt] {os.path.basename(dxf_path)}: {_rest} itens reaproveitados do checkpoint")
                         # 🩸 Este `continue` pulava a limpeza do fim do laço: o
@@ -18933,6 +18947,18 @@ def process_job(job_id: str, file_paths: list[str], work_dir: str,
                         _tot = round(sum(_a for _a in _areas if _a and _a > 0), 2)
                         if _tot > 0:
                             _multi_hatch_sums.add(_tot)
+
+                    # 🩸 29/12/2026 (job 68596536) — ver o laço do comprimento, no
+                    # fim do job. Só a ressalva de ESCALA (unidade/fator sem prova):
+                    # a de duto fala de um layer e a não-dimensional (estéril,
+                    # xref) é outra história. Quem responde é a lista que a régua
+                    # de procedência já usa (`_RESSALVAS_SO_DE_ESCALA`).
+                    try:
+                        if _ressalva_de_escala(extraction.metadata):
+                            _arquivos_de_escala_suspeita.add(
+                                str(_dxf_nome or "").strip().lower())
+                    except Exception as _eaes:
+                        print(f"[escala-suspeita] nao-fatal: {_eaes}")
 
                     # 🔑 O QUE ESTE ARQUIVO MEDIU vai pro cofre do job. Só número
                     # e rótulo — nada de entidade viva, que é o que pesa na RAM.
@@ -20436,6 +20462,9 @@ bloco — só cite os que estão no inventário deste arquivo."""
                                 "demolition_notes": list((project_data.demolition_notes or [])[_snap["demo"]:]),
                                 "area_readings": {_k: list(_area_readings[_k][_snap["area"].get(_k, 0):]) for _k in _area_readings},
                                 "name": (project_data.name if (not _snap["name"] and project_data.name) else ""),
+                                # 29/12: ver `_arquivos_de_escala_suspeita`
+                                "escala_suspeita": (str(_dxf_nome or "").strip().lower()
+                                                    in _arquivos_de_escala_suspeita),
                             }
                             _ckpt_save(job_id, _dxf_raw_stem, _cp_payload)
                         except Exception as _cpe:
@@ -24008,6 +24037,29 @@ bloco — só cite os que estão no inventário deste arquivo."""
             except NameError:
                 import os as _os_rn
                 _nao_repete_liga = _os_rn.environ.get("RECUPERACAO_NAO_REPETE_NUMERO", "0") == "1"
+            # 🩸 29/12/2026 — job 68596536 (DWG de rede de esgoto): o arquivo
+            # declara milímetros, a unidade foi "corrigida" pra metros por
+            # PLAUSIBILIDADE (sem prova) e o layer de tubo somou 1.139.321,79 m.
+            # A IA deixou o Ø50 em branco dizendo "valor impossível"; este passo
+            # copiou o número pra linha — e o cliente baixou a planilha assim.
+            # A chave do selo já não PROMOVE o que vem de escala sem prova
+            # (26/09); faltava este passo não PREENCHER. 📏 90 d, clientes: 15
+            # recuperações em 11 projetos; 6 em 5 projetos que tinham arquivo
+            # com ressalva de escala (medido por job, não por arquivo — quem
+            # mede certo é o registro abaixo).
+            # 🛑 RECUPERACAO_NAO_USA_ESCALA_SUSPEITA NASCE DESLIGADA: com 0 só
+            # conta; com 1 a linha fica em branco e diz, na frente, quanto o
+            # motor mediu e por que não entrou.
+            try:
+                _susp_liga = _chave_do_job(job_id, "RECUPERACAO_NAO_USA_ESCALA_SUSPEITA") == "1"
+            except NameError:
+                import os as _os_es
+                _susp_liga = _os_es.environ.get("RECUPERACAO_NAO_USA_ESCALA_SUSPEITA", "0") == "1"
+            try:
+                _arqs_susp = {_a for _a in _arquivos_de_escala_suspeita if _a}
+            except NameError:
+                _arqs_susp = set()
+            _n_susp, _susp_ex = 0, []
             from engine_rules import grandeza_da_unidade as _grandeza_rec
             _ja_postos = set()
             for _it in all_items:
@@ -24049,6 +24101,20 @@ bloco — só cite os que estão no inventário deste arquivo."""
                             "em outra linha — informe quanto cabe a esta."
                             + ((" | " + _it.observations) if _it.observations else ""))
                         continue
+                if "quantity" in _fix and _arqs_susp:
+                    _ref_es = str(getattr(_it, "ref_sheet", "") or "").strip().lower()
+                    if _ref_es and any(_a in _ref_es for _a in _arqs_susp):
+                        _n_susp += 1
+                        _susp_ex.append("%.2f %s %s" % (
+                            _fix["quantity"], str(_it.unit or ""),
+                            str(_it.description or "")[:40]))
+                        if _susp_liga:
+                            from engine_rules import (
+                                frase_do_comprimento_de_escala_nao_provada as _frase_es)
+                            _it.observations = (
+                                _frase_es(_fix["quantity"])
+                                + ((" | " + _it.observations) if _it.observations else ""))
+                            continue
                 if "quantity" in _fix:
                     _it.quantity = _fix["quantity"]
                     _n_rec += 1
@@ -24086,6 +24152,12 @@ bloco — só cite os que estão no inventário deste arquivo."""
                        # 26/10: recuperação que repetiria o número de outra
                        # linha (RECUPERACAO_NAO_REPETE_NUMERO; com 0, só conta)
                        f"repetiria={_n_repetiria}", job_id)
+            if _n_susp:
+                # 29/12: com liga=0 as linhas FORAM preenchidas; com 1, ficaram
+                # em branco com a frase na frente.
+                _log_error("motor:recuperacao-em-escala-suspeita",
+                           f"linhas={_n_susp} liga={int(_susp_liga)} | "
+                           + "; ".join(_susp_ex[:8]), job_id, severity="info")
         except Exception as _ecm:
             print(f"[comprimento] job={job_id}: checagem falhou: {_ecm}")
             _log_error("motor:comprimento", f"FALHOU: {_ecm}", job_id)

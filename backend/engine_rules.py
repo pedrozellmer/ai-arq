@@ -1778,6 +1778,20 @@ _UNIDADES_DE_AREA_OU_VOLUME = {"m²", "m2", "m2.", "m².", "m³", "m3"}
 #: O começo do aviso que a recuperação escreve. A chave do selo procura por ele
 #: (`selo_com_prova_da_geometria`): número recuperado não sobe a medido.
 MARCA_QUANTIDADE_RECUPERADA = "⚠ QUANTIDADE RECUPERADA"
+#: 29/12/2026 — a linha que a recuperação deixou em branco de propósito porque
+#: a unidade do arquivo não foi provada (ver `process_job`, laço do comprimento).
+#: Quem a carrega não é recuperada numa segunda passada.
+MARCA_COMPRIMENTO_DE_ESCALA_NAO_PROVADA = "⚠ ESCALA NÃO CONFIRMADA"
+
+
+def frase_do_comprimento_de_escala_nao_provada(metros) -> str:
+    """O que a linha diz quando o comprimento medido NÃO entra por causa da
+    escala. Fica na FRENTE da observação (a revisão mostra os primeiros 110
+    caracteres)."""
+    return (f"{MARCA_COMPRIMENTO_DE_ESCALA_NAO_PROVADA}: o motor mediu "
+            f"{_num_br(metros)} m neste layer, mas a unidade deste arquivo não foi "
+            f"provada (veja o aviso de escala no topo do projeto) — por isso a "
+            f"linha fica em branco. Confira a unidade no CAD e preencha.")
 
 
 def corrigir_comprimento_medido(desc, unit, quantity, obs, texto_de_pdf=False):
@@ -1812,6 +1826,9 @@ def corrigir_comprimento_medido(desc, unit, quantity, obs, texto_de_pdf=False):
     # 🩸 23/10/2026 — a linha que a régua do LIMITE DO TERRENO zerou de
     # propósito não é "mediu e entregou zero": o comprimento é do lote.
     if MARCA_LIMITE_DO_TERRENO in str(obs or ""):
+        return {}
+    # 29/12: a linha deixada em branco por escala não provada continua em branco
+    if MARCA_COMPRIMENTO_DE_ESCALA_NAO_PROVADA in str(obs or ""):
         return {}
     # 🚨 O número é base de cálculo, não resposta — ver _RE_BASE_DE_CALCULO.
     if medida_e_base_de_calculo(obs):
@@ -4505,6 +4522,18 @@ _UNIDADES_QUE_DEPENDEM_DE_ESCALA = {
 _RESSALVAS_SO_DE_ESCALA = ("unidade_suspeita", "alerta_unidade", "escala_por_vista",
                            "escala_ambigua", "unidade_por_desempate", "planta_repetida",
                            "unidade_cega", "unidade_contradita_pela_parede")
+
+
+def ressalva_de_escala(metadata) -> bool:
+    """A extração traz ressalva de ESCALA (a unidade/fator não foi provado)?
+
+    Olha só as chaves de `_RESSALVAS_SO_DE_ESCALA`. A de duto (fala de um layer,
+    não da unidade do arquivo) e as não-dimensionais (estéril, xref) não contam —
+    mas também não tiram: arquivo com xref E unidade suspeita responde True.
+    """
+    if not metadata:
+        return False
+    return any(metadata.get(k) for k in _RESSALVAS_SO_DE_ESCALA)
 
 
 def caveat_atinge_unidade(metadata, unidade: str) -> bool:
