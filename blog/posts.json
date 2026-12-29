@@ -3221,6 +3221,105 @@
           "description": "Os números que comparam o que volta de um projeto em CAD e de um projeto só em PDF."
         }
       ]
+    },
+    {
+      "slug": "soma-da-planilha-de-quantitativos-cinco-conferencias",
+      "title": "A soma da planilha de quantitativos: cinco conferências antes de entregar",
+      "description": "O levantamento pode estar certo e a planilha errar sozinha. Cinco conferências no Excel, cada uma com a fórmula: número guardado como texto, subtotal somado junto, linha escondida, arredondamento e intervalo curto.",
+      "resposta_curta": "Antes de entregar a planilha, confira cinco coisas na coluna de quantidade: se há número guardado como texto (a SOMA ignora), se o total soma os subtotais junto com os itens, se há linha filtrada ou oculta na conta, se o que a célula mostra é o que ela soma e se a fórmula alcança a última linha.",
+      "keywords": "soma da planilha de quantitativos, total da planilha não bate, número armazenado como texto excel, subtotal excel dupla contagem, soma linhas ocultas excel, arredondamento excel soma, conferir planilha de orçamento",
+      "category": "Quantitativos",
+      "publish_date": "2027-01-10",
+      "intro": "O levantamento pode estar certo, linha por linha, e o total sair errado. A planilha erra sozinha, e erra sem avisar: nenhum destes cinco casos dá mensagem de erro. Todos se conferem na própria planilha, em poucos minutos, com fórmulas que qualquer Excel tem. Serve com ou sem o AI.arq. Os exemplos usam a coluna D, das linhas 2 a 40, como coluna de quantidade: troque pelo intervalo da sua planilha.",
+      "sections": [
+        {
+          "h2": "1. Número guardado como texto",
+          "body": "A função SOMA ignora o que está guardado como texto e soma só os valores numéricos. E um número pode estar guardado como texto sem parecer: colado de outro arquivo, ou digitado com a unidade junto (“8,00 m”). A célula mostra 8,00; a soma passa direto por ela.\n\nO Excel costuma avisar com um triângulo verde no canto da célula, mas o aviso depende de uma opção que pode estar desligada. A conta não depende de nada:\n\n- **=CONT.NÚM(D2:D40)** conta as células com número.\n- **=CONT.VALORES(D2:D40)** conta as células preenchidas.\n\nSe os dois resultados forem diferentes, a diferença é quantas células preenchidas a soma não está vendo. Achou a célula? Selecione, clique no alerta ao lado dela e escolha **Converter em Número**."
+        },
+        {
+          "h2": "2. Subtotal somado junto com os itens",
+          "body": "Planilha com itens, um subtotal por etapa e um total geral no fim. Se o total geral é uma SOMA da coluna inteira, ele soma os itens e soma os subtotais: cada item entra duas vezes. O número não parece errado; parece só uma obra maior.\n\nHá dois jeitos certos:\n\n- **O total soma só os subtotais.** O intervalo do total nunca passa por linha de item. Um bloco de resumo no fim, repetindo cada subtotal, deixa isso fácil de conferir.\n- **Tudo vira SUBTOTAL.** =SUBTOTAL(9;D2:D12) em cada etapa e =SUBTOTAL(9;D2:D40) no total. A função SUBTOTAL ignora os outros subtotais que estiverem dentro do intervalo, justamente pra evitar a dupla contagem. Só funciona se os subtotais das etapas também forem SUBTOTAL: ela não ignora uma SOMA.\n\nA conferência: some os subtotais numa célula à parte. Tem de dar o total geral."
+        },
+        {
+          "h2": "3. Linha filtrada ou oculta",
+          "body": "A SOMA soma o intervalo inteiro. Linha escondida por filtro e linha ocultada à mão continuam na conta, mesmo fora da tela. Isso engana dos dois lados: a planilha filtrada por disciplina mostra embaixo um total que não é o das linhas visíveis, e uma linha oculta continua no total sem ninguém ver de onde o número vem.\n\nPra somar só o que aparece, a função é SUBTOTAL:\n\n- **=SUBTOTAL(9;D2:D40)** deixa de fora o que o filtro escondeu.\n- **=SUBTOTAL(109;D2:D40)** deixa de fora também a linha ocultada à mão.\n\nA conferência: limpe os filtros, reexiba todas as linhas e leia o total de novo."
+        },
+        {
+          "h2": "4. O que a célula mostra × o que ela guarda",
+          "body": "Três linhas de 10,00 e um total de 30,01. Não é erro de soma. No Excel, o número que aparece na célula é separado do número guardado nela, e na conta o Excel usa o guardado. A célula guarda 10,004 e mostra 10,00 porque o formato pede duas casas; 3 × 10,004 = 30,012, que aparece como 30,01.\n\nNenhum dos dois números está errado. O problema é a planilha mostrar um e somar outro sem ninguém ter decidido qual vale. Quem decide é o critério de medição combinado:\n\n- **Vale com duas casas?** Arredonde na própria linha: =ARRED(conta;2). Aí o que aparece é o que soma.\n- **Vale com todas as casas?** Aumente as casas exibidas na coluna.\n\nO Excel tem uma opção, “Definir precisão conforme exibido”, que troca de uma vez todos os valores guardados pelos exibidos. A Microsoft avisa que ela pode deixar os dados cada vez mais imprecisos. Prefira o ARRED, linha a linha."
+        },
+        {
+          "h2": "5. A última linha fora do intervalo",
+          "body": "Linha inserida no meio do intervalo entra na SOMA sozinha. Linha acrescentada depois da última, não: ela fica fora do intervalo, e a Microsoft avisa que isso deixa “resultados incompletos que você pode não perceber”. Total feito com =D2+D3+D4 é pior: não acompanha linha nova em lugar nenhum.\n\nA conferência: clique no total e veja o intervalo que o Excel destaca. Ele vai até a última linha de item?"
+        },
+        {
+          "h2": "Uma página pra guardar",
+          "body": "| Conferência | Fórmula ou gesto | O que tem de dar |\n| Número como texto | =CONT.NÚM(D2:D40) e =CONT.VALORES(D2:D40) | o mesmo número |\n| Subtotal junto | soma dos subtotais numa célula à parte | o total geral |\n| Linha escondida | limpar filtros e reexibir linhas | o mesmo total |\n| Tela × célula | aumentar as casas decimais da coluna | os números que você esperava |\n| Intervalo curto | clicar no total | o destaque vai até a última linha |"
+        },
+        {
+          "h2": "Onde o AI.arq entra",
+          "body": "Na planilha do AI.arq, cada disciplina tem o seu subtotal, um resumo no fim repete os subtotais e o total soma só o resumo: é o primeiro dos dois jeitos certos do item 2. E a planilha sai com linhas em branco de propósito: quando o desenho não tem de onde medir um item, a quantidade fica vazia pra você preencher. Linha em branco não entra na soma, então o total só vale depois que alguém olhou as vazias. O <a href=\"/exemplo.html\">exemplo público</a>, de um projeto fictício, mostra como isso aparece. A revisão final continua sendo de arquiteto ou engenheiro habilitado.\n\nAntes da planilha vem o arquivo: o roteiro do que olhar antes de medir está em <a href=\"/blog/posts/conferir-dwg-dxf-antes-de-levantar-quantitativo.html\">Antes de levantar o quantitativo: 10 conferências no DWG e no DXF</a>, e o que fazer com item repetido, em <a href=\"/blog/posts/item-repetido-planilha-quantitativos-onde-procurar.html\">Item repetido na planilha de quantitativos: onde procurar antes de entregar</a>."
+        }
+      ],
+      "cta": "Quer ver na sua prancha? Sobe o DWG ou DXF no AI.arq e receba a planilha de quantitativos por disciplina, com o que veio MEDIDO da geometria separado do que é estimativa. Grátis e ilimitado durante o beta, sem cartão.",
+      "sources": [
+        {
+          "type": "official",
+          "title": "Função SOMA",
+          "url": "https://support.microsoft.com/pt-br/excel/functions/sum-function",
+          "publisher": "Microsoft",
+          "description": "A SOMA ignora valores de texto; só se atualiza sozinha com linha inserida dentro do intervalo; pra somar apenas células visíveis, a função é SUBTOTAL."
+        },
+        {
+          "type": "official",
+          "title": "Função SUBTOTAL",
+          "url": "https://support.microsoft.com/pt-br/excel/functions/subtotal-function",
+          "publisher": "Microsoft",
+          "description": "Os códigos 1 a 11 incluem linhas ocultas à mão e os 101 a 111 excluem; linha filtrada fica sempre de fora; subtotais dentro do intervalo são ignorados pra evitar dupla contagem."
+        },
+        {
+          "type": "official",
+          "title": "Converter números armazenados como texto em números no Excel",
+          "url": "https://support.microsoft.com/pt-br/excel/convert-numbers-stored-as-text-to-numbers-in-excel",
+          "publisher": "Microsoft",
+          "description": "Números guardados como texto dão resultados inesperados; o alerta ao lado da célula, a opção Converter em Número e a verificação de erros em segundo plano."
+        },
+        {
+          "type": "official",
+          "title": "Função CONT.NÚM",
+          "url": "https://support.microsoft.com/pt-br/excel/functions/count-function",
+          "publisher": "Microsoft",
+          "description": "Num intervalo, conta só as células com número."
+        },
+        {
+          "type": "official",
+          "title": "Função CONT.VALORES",
+          "url": "https://support.microsoft.com/pt-br/excel/functions/counta-function",
+          "publisher": "Microsoft",
+          "description": "Conta as células que não estão vazias num intervalo."
+        },
+        {
+          "type": "official",
+          "title": "Parar de arredondar números",
+          "url": "https://support.microsoft.com/pt-br/excel/stop-rounding-numbers",
+          "publisher": "Microsoft",
+          "description": "O número que aparece na célula é separado do número guardado, e o cálculo usa o guardado."
+        },
+        {
+          "type": "official",
+          "title": "Definir a precisão do arredondamento",
+          "url": "https://support.microsoft.com/pt-br/excel/set-rounding-precision",
+          "publisher": "Microsoft",
+          "description": "A opção de precisão conforme exibido troca os valores guardados pelos exibidos e pode deixar os dados cada vez mais imprecisos."
+        },
+        {
+          "type": "official",
+          "title": "Função ARRED",
+          "url": "https://support.microsoft.com/pt-br/excel/functions/round-function",
+          "publisher": "Microsoft",
+          "description": "Arredonda um número pra um número especificado de dígitos."
+        }
+      ]
     }
   ]
 }

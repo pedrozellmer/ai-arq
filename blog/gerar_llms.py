@@ -142,6 +142,9 @@ LINHAS = {
     'como-pedir-arquivo-dwg-a-quem-projetou': ('Quantitativo a partir de CAD (DWG, DXF e PDF)',
         'Como pedir o arquivo de CAD a quem projetou (e o que fazer quando só vem o PDF)',
         'o que se perde quando o desenho vira PDF, o que pedir a quem projetou — o arquivo de cada prancha, as referências junto e uma versão que abre —, um modelo de mensagem e três conferências pra quando só vier o PDF: desenho ou imagem, escala confirmada por cota e tempo de revisão.'),
+    'soma-da-planilha-de-quantitativos-cinco-conferencias': ('Montar e conferir a planilha',
+        'A soma da planilha de quantitativos: cinco conferências antes de entregar',
+        'cinco conferências na própria planilha, cada uma com a fórmula: número guardado como texto, subtotal somado junto com os itens, linha filtrada ou oculta, diferença entre o que a célula mostra e o que ela guarda, e a última linha fora do intervalo da soma.'),
 }
 
 
