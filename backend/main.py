@@ -11708,6 +11708,9 @@ _CHAVES_AVALIAVEIS = frozenset({
     # 29/12: a conta de peso escrita por inteiro na observação do aço confere
     # a coluna — se não bate, a linha ganha o alerta (o número não muda)
     "ACO_CONFERE_A_CONTA_ESCRITA",
+    # 29/12: quem informou bem mais área do que a planta deu (1,5× a 25×) é
+    # avisado de que a base usada foi a da planta
+    "AVISA_AREA_INFORMADA_MAIOR",
 })
 _CHAVES_DA_AVALIACAO: dict = {}        # job de avaliação → {chave: "0" | "1"}
 
@@ -15827,6 +15830,23 @@ def _confere_peso_de_aco(items) -> tuple:
             alertas += 1
         it.observations = _frase + ((" | " + obs) if obs else "")
     return corrigidos, alertas
+
+
+def _aviso_area_informada_maior(informada: float, lida: float) -> str:
+    """O aviso de projeto de quem informou bem mais área do que a planta deu.
+
+    🪤 Formata SÓ os números (a frase o cliente lê; trocar vírgula por ponto
+    nela inteira já comeu pontuação uma vez — ver o aviso de divergência).
+    """
+    def _m2(v):
+        return f"{v:,.0f}".replace(",", "\x00").replace(".", ",").replace("\x00", ".")
+    _vezes = ("%.1f" % (informada / lida)).replace(".", ",")
+    return (
+        f"⚠ Confira a área: você informou {_m2(informada)} m² no envio e a planta "
+        f"mede {_m2(lida)} m² ({_vezes}× menos). Usamos a medição da planta. Se a "
+        f"área que você informou é a do projeto inteiro, pode ter faltado prancha "
+        f"neste envio (outro pavimento, outro bloco) — reenvie com todas."
+    )
 
 
 #: Como o alerta da conta escrita começa — também é como ele se reconhece.
@@ -22515,6 +22535,32 @@ bloco — só cite os que estão no inventário deste arquivo."""
                       f"({_razao:.0f}×) — avisado ao cliente")
                 _log_error("motor:area-divergente",
                            f"informada {_uta} m² × medida {_med} m² ({_razao:.0f}×)", job_id)
+            else:
+                # 🩸 28/12/2026 — job fc9f9766: informou 7.490 m², a planta deu
+                # 3.092 m² e ninguém falou nada (2,4× fica abaixo dos 25×). A
+                # régua e a medida estão em
+                # `engine_rules.area_informada_maior_que_a_lida`.
+                # 🛑 AVISA_AREA_INFORMADA_MAIOR NASCE DESLIGADA: com 0 só
+                # registra; com 1 o aviso entra nos avisos do projeto.
+                try:
+                    from engine_rules import area_informada_maior_que_a_lida as _inf_maior
+                    _r_maior = _inf_maior(_uta, _med)
+                    if _r_maior:
+                        try:
+                            _am_liga = _chave_do_job(job_id, "AVISA_AREA_INFORMADA_MAIOR") == "1"
+                        except NameError:
+                            import os as _os_am
+                            _am_liga = _os_am.environ.get("AVISA_AREA_INFORMADA_MAIOR", "0") == "1"
+                        if _am_liga:
+                            project_data.warnings = (project_data.warnings or []) + [
+                                _aviso_area_informada_maior(_uta, _med)]
+                        _log_error("motor:area-informada-maior",
+                                   "informada %s m² × lida %s m² (%.2f×) liga=%d"
+                                   % (_uta, _med, _r_maior, int(_am_liga)),
+                                   job_id, severity="info")
+                except Exception as _eam2:
+                    _log_error("motor:area-informada-maior", f"FALHOU: {_eam2}", job_id,
+                               severity="warning")
         elif not (project_data.total_area or 0):
             # 🚨 63% dos projetos concluídos terminam SEM área total (47% dos com
             # CAD, 76% dos só-PDF — medido em 30/07). A área sai UNICAMENTE da IA

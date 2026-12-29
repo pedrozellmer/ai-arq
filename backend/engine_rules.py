@@ -8260,6 +8260,44 @@ def conferencia_do_peso_de_aco(descricao, obs, quantidade):
     return info
 
 
+# ── A ÁREA INFORMADA BEM MAIOR QUE A LIDA (29/12/2026) ────────────────────────
+# 🩸 28/12/2026 — job fc9f9766: o cliente informou 7.490 m² no envio, a planta
+# deu 3.092 m² (uma leitura só) e a planilha saiu sem uma palavra sobre a
+# diferença. O aviso de divergência só fala a partir de 25× — corte alto DE
+# PROPÓSITO, porque informar a área de reforma de um prédio maior é legítimo.
+# Só que esse motivo vale pra um lado: quem informa a área de intervenção
+# informa MENOS do que a planta mede. Informar MAIS não tem essa explicação —
+# ou faltou prancha (outro pavimento, outro bloco), ou a leitura pegou um
+# trecho, ou o número digitado é outra área (terreno).
+# 📏 120 dias, clientes, projeto concluído com as duas áreas: 160; informada
+# maior que a lida entre 1,3× e 25×: 23 (1 abaixo de 1,5×; 4 de 1,5 a 2×; 14
+# de 2 a 5×; 4 de 5 a 25×). Entre 1,05× e 1,3× há 5 — faixa de área construída
+# × área útil, que não é erro de ninguém; o corte fica acima dela.
+#: A partir de quanto a área informada MAIOR que a lida vira aviso.
+RAZAO_AREA_INFORMADA_MAIOR = 1.5
+#: Daqui pra cima quem fala é o aviso de divergência (erro de zero, m × m²).
+RAZAO_AREA_DIVERGENTE = 25
+
+
+def area_informada_maior_que_a_lida(informada, lida):
+    """Razão informada ÷ lida quando o cliente informou BEM MAIS; senão None.
+
+    None também quando a razão já é do aviso de divergência (≥ 25×), quando
+    falta uma das duas áreas e quando o cliente informou menos (área de
+    intervenção dentro de um prédio maior — legítimo, não se avisa).
+    """
+    try:
+        inf, med = float(informada or 0), float(lida or 0)
+    except (TypeError, ValueError):
+        return None
+    if inf <= 0 or med <= 0:
+        return None
+    r = inf / med
+    if r < RAZAO_AREA_INFORMADA_MAIOR or r >= RAZAO_AREA_DIVERGENTE:
+        return None
+    return r
+
+
 # ── A CONTA ESCRITA POR INTEIRO NA OBSERVAÇÃO (29/12/2026) ────────────────────
 # 🩸 28/12/2026 — job 7489f154 (PDF de estrutura): a observação traz a conta
 # passo a passo, "241,4 × 0,395 = 95,4 kg", e a coluna saiu com 47,43 kg. A
