@@ -11705,6 +11705,9 @@ _CHAVES_AVALIAVEIS = frozenset({
     # 29/12: a recuperação de comprimento não preenche linha em branco com a
     # medida de um arquivo cuja unidade não foi provada
     "RECUPERACAO_NAO_USA_ESCALA_SUSPEITA",
+    # 29/12: a conta de peso escrita por inteiro na observação do aço confere
+    # a coluna — se não bate, a linha ganha o alerta (o número não muda)
+    "ACO_CONFERE_A_CONTA_ESCRITA",
 })
 _CHAVES_DA_AVALIACAO: dict = {}        # job de avaliação → {chave: "0" | "1"}
 
@@ -15824,6 +15827,55 @@ def _confere_peso_de_aco(items) -> tuple:
             alertas += 1
         it.observations = _frase + ((" | " + obs) if obs else "")
     return corrigidos, alertas
+
+
+#: Como o alerta da conta escrita começa — também é como ele se reconhece.
+MARCA_CONTA_ESCRITA_DE_ACO = "⚠ CONFERIR: a conta desta linha dá"
+
+
+def _confere_conta_escrita_de_aco(items, so_conta: bool = True) -> tuple:
+    """A observação do aço traz UMA conta que fecha e a coluna diz outro peso.
+
+    🩸 28/12/2026 — job 7489f154: "241,4 × 0,395 = 95,4 kg" na observação e
+    47,43 kg na coluna, os dois vindos da mesma leitura. A régua mora em
+    `engine_rules.conferencia_da_conta_escrita_de_aco`. O número NÃO muda: não
+    dá pra saber daqui qual dos dois a leitura errou. `so_conta=True` (a chave
+    desligada) só conta; com False, a linha de coluna MENOR que a conta ganha
+    o alerta na frente. Coluna maior fica só no registro — nenhum caso medido,
+    e é a forma de quem multiplica a conta de uma peça por várias.
+    Devolve (linhas que divergem, alertadas, exemplos pro registro).
+    """
+    from engine_rules import conferencia_da_conta_escrita_de_aco, _num_br
+    divergem = alertadas = 0
+    exemplos = []
+    for it in items:
+        if getattr(it, "origem", "") in ("dxf_geom", "revisao_cliente"):
+            continue
+        if (getattr(it, "unit", "") or "").strip().lower() != "kg":
+            continue
+        obs = str(getattr(it, "observations", "") or "")
+        if MARCA_CONTA_ESCRITA_DE_ACO in obs or "PESO RECALCULADO" in obs:
+            continue              # já tratada (nesta rodada ou numa anterior)
+        try:
+            q = float(getattr(it, "quantity", 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        c = conferencia_da_conta_escrita_de_aco(obs, q)
+        if not c:
+            continue
+        divergem += 1
+        if len(exemplos) < 4:
+            exemplos.append("%s/%s=%.2f" % (_num_br(q), _num_br(c["calculado"]), c["razao"]))
+        if so_conta or c["razao"] >= 1:
+            continue
+        it.observations = (
+            "%s %s kg (%s m × %s kg/m) e a coluna diz %s kg — não bate. Confira "
+            "bitola, comprimento e peso no quadro de ferros. | "
+            % (MARCA_CONTA_ESCRITA_DE_ACO, _num_br(c["calculado"]),
+               _num_br(c["comprimento_m"]),
+               ("%.3f" % c["massa_kg_m"]).replace(".", ","), _num_br(q))) + obs
+        alertadas += 1
+    return divergem, alertadas, exemplos
 
 
 #: Quanto texto de UMA página vira número de prova. O pdfium já monta a
@@ -23509,6 +23561,24 @@ bloco — só cite os que estão no inventário deste arquivo."""
                            job_id, severity="info")
         except Exception as _eam:
             _log_error("motor:aco-massa-nominal", f"FALHOU: {_eam}", job_id,
+                       severity="warning")
+        # 🛑 ACO_CONFERE_A_CONTA_ESCRITA NASCE DESLIGADA: com 0 só conta; com 1
+        # a linha de coluna menor que a própria conta ganha o alerta.
+        try:
+            try:
+                _aco_ce_liga = _chave_do_job(job_id, "ACO_CONFERE_A_CONTA_ESCRITA") == "1"
+            except NameError:
+                import os as _os_ace
+                _aco_ce_liga = _os_ace.environ.get("ACO_CONFERE_A_CONTA_ESCRITA", "0") == "1"
+            _n_ace, _n_ace_al, _ace_ex = _confere_conta_escrita_de_aco(
+                all_items, so_conta=not _aco_ce_liga)
+            if _n_ace:
+                _log_error("motor:aco-conta-escrita",
+                           "linhas=%d alertadas=%d liga=%d coluna/conta=%s"
+                           % (_n_ace, _n_ace_al, int(_aco_ce_liga), ";".join(_ace_ex)),
+                           job_id, severity="info")
+        except Exception as _eace:
+            _log_error("motor:aco-conta-escrita", f"FALHOU: {_eace}", job_id,
                        severity="warning")
         # 🩸 02/09 — O DESTINO DA ÁREA INFORMADA VIRA AVISO **DEPOIS DE ACONTECER**.
         # O aviso antigo, escrito lá atrás, prometia "ela entra como BASE pros

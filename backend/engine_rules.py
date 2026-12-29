@@ -8260,6 +8260,75 @@ def conferencia_do_peso_de_aco(descricao, obs, quantidade):
     return info
 
 
+# ── A CONTA ESCRITA POR INTEIRO NA OBSERVAÇÃO (29/12/2026) ────────────────────
+# 🩸 28/12/2026 — job 7489f154 (PDF de estrutura): a observação traz a conta
+# passo a passo, "241,4 × 0,395 = 95,4 kg", e a coluna saiu com 47,43 kg. A
+# leitura devolveu os dois números na mesma linha (conferido na resposta
+# guardada: "quantity": 47.43 ao lado da conta de 95,4). Quatro linhas assim.
+# A conferência de cima não age: ela procura "comprimento total = N m", e a
+# frase aqui é outra.
+# 📏 120 dias, linhas em kg fora do CAD: 1.053; 148 trazem UMA conta
+# "L × massa = P kg" que fecha e nenhum outro peso escrito; 144 batem com a
+# coluna (faixa 0,70–1,70), 4 não — as quatro deste job. Nenhuma com a coluna
+# MAIOR que a conta.
+# 🚫 Por que a régua é tão estreita. Aberta pra "qualquer conta na observação"
+# ela marcaria 36 linhas em 12 projetos, e lidas uma a uma quase todas estão
+# certas: a conta é de UMA peça e a linha multiplica por 4, 12; ou é um exemplo
+# entre vários; ou a observação fecha com "Total ≈ 95 kg". Por isso: UM peso
+# escrito na observação inteira, e ele é o resultado da conta.
+_RE_PESO_ESCRITO_ACO = _re.compile(r"\d\s*kg(?!\s*/)", _re.IGNORECASE)
+_RE_CONTA_DE_PESO_ACO = _re.compile(
+    r"(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)\s*(?:m\s*)?[×xX*]\s*"
+    r"(\d[.,]\d{2,3})\s*(?:kg\s*/\s*m\s*)?=\s*"
+    r"(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)\s*kg(?!\s*/)",
+    _re.IGNORECASE)
+#: Quanto a massa escrita pode fugir da nominal e ainda ser ela (0,395 × 0,39).
+FOLGA_MASSA_NOMINAL = 0.004
+
+
+def conferencia_da_conta_escrita_de_aco(obs, quantidade):
+    """A observação traz UMA conta de peso que fecha; a coluna é outro número.
+
+    Devolve None (nada a conferir, ou a coluna concorda) ou um dict com
+    `calculado` (o peso da conta), `comprimento_m`, `massa_kg_m` e `razao`
+    (coluna / conta). Só confere quando a observação inteira cita UM peso em
+    kg, esse peso é o resultado de "L × massa", a massa é a nominal de uma
+    bitola e a multiplicação fecha — fora disso não há como saber a que a
+    conta se refere (uma peça de várias, um exemplo, um trecho).
+    """
+    from structural_extractor import BITOLAS_MM, massa_linear_kg_m
+    try:
+        q = float(quantidade or 0)
+    except (TypeError, ValueError):
+        return None
+    if q <= 0:
+        return None
+    t = str(obs or "")
+    if len(_RE_PESO_ESCRITO_ACO.findall(t)) != 1:
+        return None
+    contas = list(_RE_CONTA_DE_PESO_ACO.finditer(t))
+    if len(contas) != 1:
+        return None
+    m = contas[0]
+    c = num_br_para_float(m.group(1))
+    p = num_br_para_float(m.group(3))
+    try:
+        massa = float(m.group(2).replace(",", "."))
+    except ValueError:
+        return None
+    if not c or not p or massa <= 0:
+        return None
+    if not any(abs(massa_linear_kg_m(b) - massa) <= FOLGA_MASSA_NOMINAL
+               for b in BITOLAS_MM):
+        return None
+    if abs(c * massa - p) > max(0.02 * p, 0.2):
+        return None
+    r = q / p
+    if FAIXA_PESO_NOMINAL[0] <= r <= FAIXA_PESO_NOMINAL[1]:
+        return None
+    return {"calculado": p, "comprimento_m": c, "massa_kg_m": massa, "razao": r}
+
+
 # ══════════════════════════════════════════════════════════════════════════
 #  PÁGINA QUE NÃO É PRANCHA NÃO VIRA LEVANTAMENTO
 # ══════════════════════════════════════════════════════════════════════════
