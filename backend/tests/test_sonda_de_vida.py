@@ -119,8 +119,9 @@ def _minar_todas_as_saidas(monkeypatch):
     # que já existia (e as filhas dela) continua minada, sem rede de verdade,
     # mas vai pra `pisadas.alheias`, não pra conta da sonda.
     # 🪤 O que isto NÃO atribui à sonda: trabalho entregue a uma thread que JÁ
-    # existia (fila, pool global). Nenhum middleware de hoje faz isso; se um
-    # fizer, o custo sai desta conta.
+    # existia por OUTRA porta que não o pool do anyio (fila própria, executor
+    # global). Nenhum middleware de hoje faz isso; se um fizer, o custo sai
+    # desta conta. O pool do anyio é seguido — ver o 🩸 de 29/12 abaixo.
     dona = threading.current_thread()
     pais = {}
     _start_original = threading.Thread.start
@@ -131,13 +132,54 @@ def _minar_todas_as_saidas(monkeypatch):
 
     monkeypatch.setattr(threading.Thread, "start", _start_com_pai)
 
+    # 🩸 29/12/2026 — a bancada do CI no 7249be56 (commit que só trazia imagem
+    # e post de blog) reprovou os dois controles de "rota def": DID NOT RAISE.
+    # Entre a bancada verde do commit anterior e essa saiu o anyio 4.17.0, que o
+    # CI instala sem versão presa. Reproduzido aqui: 4.13.0 passa, 4.17.0
+    # reprova os mesmos dois. O que mudou: até a 4.16 cada laço de eventos
+    # abria as próprias worker threads (a requisição medida abria uma NOVA,
+    # filha do portal); a 4.17 tem UM pool do processo e reaproveita a thread
+    # ociosa por 10 s. A worker que o aquecimento abriu ANTES das minas atende
+    # a requisição medida, não tem linhagem até o teste, e o custo de uma rota
+    # `def` ia pra `alheias` — o guarda passava verde com a sonda pagando banco.
+    # 🔑 Linhagem de THREAD não basta quando o trabalho é ENTREGUE a uma thread
+    # que já existia. Para o pool do anyio (é por ele que o Starlette roda rota
+    # `def` e dependência síncrona), a função entregue passa a carregar quem
+    # pediu: enquanto ela roda, a worker é filha de quem entregou.
+    adotadas = {}
+    try:
+        import anyio.to_thread as _para_thread
+    except ImportError:
+        _para_thread = None
+    if _para_thread is not None:
+        _run_sync_original = _para_thread.run_sync
+
+        async def _run_sync_com_pai(func, *args, **kwargs):
+            quem_pediu = threading.current_thread()
+
+            def _com_pai(*a):
+                eu = threading.current_thread()
+                tinha = adotadas.get(eu)
+                adotadas[eu] = quem_pediu
+                try:
+                    return func(*a)
+                finally:
+                    if tinha is None:
+                        adotadas.pop(eu, None)
+                    else:
+                        adotadas[eu] = tinha
+
+            return await _run_sync_original(_com_pai, *args, **kwargs)
+
+        monkeypatch.setattr(_para_thread, "run_sync", _run_sync_com_pai)
+
     def _da_requisicao():
         t, vistos = threading.current_thread(), set()
         while t is not None and t not in vistos:
             if t is dona:
                 return True
             vistos.add(t)
-            t = pais.get(t)
+            t = adotadas.get(t) or pais.get(t)
         return False
 
     pisadas = _Pisadas()
@@ -487,6 +529,44 @@ def test_CONTROLE_thread_de_fundo_NAO_e_custo_da_sonda(monkeypatch, guarda):
         assert esperada in alheias, (esperada, alheias)
 
 
+def _pool_que_ja_existia(monkeypatch):
+    """Faz `anyio.to_thread.run_sync` entregar o trabalho a UMA thread aberta
+    aqui, antes das minas — o que o anyio 4.17.0 faz com o pool do processo,
+    reproduzido sem depender da versão instalada. A thread sai sozinha depois
+    de 5 s sem trabalho: não fica de fundo pro teste seguinte do worker."""
+    import asyncio
+    import queue
+    import threading
+
+    import anyio.to_thread
+
+    fila = queue.Queue()
+
+    def _operario():
+        while True:
+            try:
+                laco, futuro, func, args = fila.get(timeout=5)
+            except queue.Empty:
+                return
+            try:
+                resultado = func(*args)
+            except BaseException as e:      # devolve pro laço que pediu
+                laco.call_soon_threadsafe(futuro.set_exception, e)
+            else:
+                laco.call_soon_threadsafe(futuro.set_result, resultado)
+
+    threading.Thread(target=_operario, name="pool-que-ja-existia",
+                     daemon=True).start()
+
+    async def _run_sync_no_pool(func, *args, **kwargs):
+        laco = asyncio.get_running_loop()
+        futuro = laco.create_future()
+        fila.put((laco, futuro, func, args))
+        return await futuro
+
+    monkeypatch.setattr(anyio.to_thread, "run_sync", _run_sync_no_pool)
+
+
 def _custo_dentro_da_requisicao(monkeypatch, onde):
     """Põe `_paga_o_banco` DENTRO da requisição do /health, no app de verdade.
     Antes das minas o banco é um dublê mudo: o aquecimento não sai pra rede."""
@@ -496,6 +576,9 @@ def _custo_dentro_da_requisicao(monkeypatch, onde):
     from starlette.middleware.base import BaseHTTPMiddleware
 
     monkeypatch.setattr(M, "_supabase_insert", lambda *a, **k: False)
+    if onde == "rota def em pool que já existia":
+        _pool_que_ja_existia(monkeypatch)
+        onde = "rota def"
     if onde == "middleware":
         async def _middleware_que_paga(request, call_next):
             _paga_o_banco()
@@ -526,13 +609,15 @@ def _custo_dentro_da_requisicao(monkeypatch, onde):
 
 
 @pytest.mark.parametrize("onde", ["middleware", "rota async", "rota def",
-                                  "thread aberta pela rota"])
+                                  "thread aberta pela rota",
+                                  "rota def em pool que já existia"])
 @_OS_DOIS_GUARDAS
 def test_CONTROLE_custo_na_requisicao_CONTINUA_reprovando(monkeypatch, guarda,
                                                           onde):
     """O outro lado do conserto de 27/09: separar a thread de fundo não pode
     esconder custo da REQUISIÇÃO — nem no middleware, nem na rota rodando em
-    worker thread, nem numa thread que a rota abre."""
+    worker thread, nem numa thread que a rota abre, nem (29/12) quando a
+    worker thread é de um pool que já existia antes das minas."""
     _custo_dentro_da_requisicao(monkeypatch, onde)
     with pytest.raises(AssertionError, match=r"(pagou|saiu do processo) por "
                                              r"main\._supabase_insert\(\)"):
