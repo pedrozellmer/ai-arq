@@ -255,6 +255,9 @@ def _o_409_de_verdade(monkeypatch):
     só na borda (dono, Storage, banco); a conferência por sha256 e o recado
     são os de produção.
     """
+    import shutil
+    import tempfile
+
     import main
     from fastapi.testclient import TestClient
 
@@ -280,10 +283,25 @@ def _o_409_de_verdade(monkeypatch):
                                 "user_pe_direito": 0}]).encode("utf-8")
 
     monkeypatch.setattr(main.urllib.request, "urlopen", lambda *a, **k: _Resp())
-    r = TestClient(main.app, raise_server_exceptions=False).post(
-        "/api/project/%s/add-file" % _JOB,
-        files=[("files", (n, io.BytesIO(b), "application/pdf"))
-               for n, b in conteudos.items()])
+    # 🩸 30/12/2026 — PASTA DE TRABALHO SÓ DESTE CENÁRIO. A rota grava os 7 PDFs
+    # em `WORK_DIR/<job>` e os apaga quando recusa. Onze testes deste arquivo
+    # montam o mesmo cenário com o MESMO job, e na bancada paralela cada um cai
+    # num processo: um apagava o arquivo que o outro ia conferir, a conferência
+    # do sha256 não achava o arquivo, tratava o anexo como novo e a rota seguia
+    # até "Falha ao preparar os arquivos pra reprocessar" (500 no lugar do 409).
+    # Medido: 8 rodadas deste arquivo em 8 processos, 7 vermelhas, 14 falhas,
+    # todas com esse 500; sozinho ou em fila, verde.
+    # 🪤 `tmp_path` não chega aqui (o cenário é função, não teste), então a
+    # pasta é aberta e fechada à mão.
+    pasta = tempfile.mkdtemp(prefix="anexo_recusado_")
+    monkeypatch.setattr(main, "WORK_DIR", pasta)
+    try:
+        r = TestClient(main.app, raise_server_exceptions=False).post(
+            "/api/project/%s/add-file" % _JOB,
+            files=[("files", (n, io.BytesIO(b), "application/pdf"))
+                   for n, b in conteudos.items()])
+    finally:
+        shutil.rmtree(pasta, ignore_errors=True)
     assert r.status_code == 409, (r.status_code, r.text[:300])
     assert disparos == [] and subidas == [], "a rota refez o projeto: o cenário não é o do caso"
     return r.status_code, r.text
@@ -347,6 +365,23 @@ def _recusa_409(monkeypatch):
 
 
 # ── o caso ─────────────────────────────────────────────────────────────────
+def test_o_cenario_do_409_nao_grava_na_pasta_de_trabalho_de_todos(monkeypatch, tmp_path):
+    """A pasta de trabalho do processo fica intocada: é ela que os outros
+    processos da bancada paralela dividem, e foi nela que um teste apagava o
+    arquivo do outro (30/12/2026)."""
+    import main
+
+    de_todos = tmp_path / "de_todos"
+    monkeypatch.setattr(main, "WORK_DIR", str(de_todos))
+    st, _corpo = _o_409_de_verdade(monkeypatch)
+    assert st == 409
+    assert not (de_todos / _JOB).exists(), (
+        "o cenário gravou os PDFs na pasta de trabalho compartilhada (%s): na "
+        "bancada paralela um processo apaga o arquivo que o outro vai conferir"
+        % de_todos)
+    assert main.WORK_DIR != str(de_todos), "o cenário não trocou a pasta de trabalho"
+
+
 def test_o_409_mostra_o_recado_do_servidor_e_nao_cria_projeto_sozinho(monkeypatch):
     anexo, recado = _recusa_409(monkeypatch)
     assert "prancha-A.pdf" in recado and "prancha-G.pdf" in recado, recado
