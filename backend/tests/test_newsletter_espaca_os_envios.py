@@ -51,6 +51,6 @@ def test_edicao_sem_whatsapp_e_com_a_marca_do_mes():
     assert "{{WPP}}" not in html and "whatsapp" not in html.lower()
     assert "responder este e-mail" in html
     assert "{{UNSUB}}" in html and "{{SAUDACAO}}" in html
-    assert "utm_campaign=out26" not in html
-    assert "utm_campaign=nov26" in html
+    assert "utm_campaign=nov26" not in html
+    assert "utm_campaign=dez26" in html
     assert len(main._NEWSLETTER_SUBJECT) <= 52
