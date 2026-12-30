@@ -27,8 +27,16 @@ on:
   # post entrava no ar e continuava fora do sitemap, sem link interno nenhum,
   # até alguém lembrar de rodar o generate.py. O post de 02/08 estava exatamente
   # assim. Este cron diário faz o site se reconciliar sozinho com o calendário.
+  # 🪤 30/12/2026: o agendamento era "0 9" (06:00 em Brasília) e nunca saiu na
+  # hora. Medido nas 91 rodadas agendadas de 30/09 a 30/12: atraso mediano de
+  # 7,7 h (de 2,2 a 21,7 h), nenhuma dentro de 1 h. Na prática o site se
+  # reconciliava no meio da tarde, e o post do dia só aparecia então.
+  # A documentação do GitHub avisa que o agendado atrasa em horário de carga e
+  # que a carga é maior no começo de cada hora. 00:17 de Brasília sai da hora
+  # cheia e dá folga para o atraso sem cair no dia anterior: o blog decide o
+  # dia pela hora de Brasília (`hoje_editorial`) e libera o post à meia-noite.
   schedule:
-    - cron: "0 9 * * *"   # 06:00 em Brasília
+    - cron: "17 3 * * *"   # 00:17 em Brasília
   workflow_dispatch:
 
 # Evita deploys concorrentes que causam race condition
