@@ -131,7 +131,9 @@ def test_todos_com_cara_de_instalacao_PERGUNTA_com_o_texto_de_instalacoes():
 
 def test_o_placar_e_um_evento_PROPRIO_com_a_escolha():
     js, _ = _resp(_INST, _INST)
-    assert _eventos(js) == [["aviso-pre-envio:instalacao",
+    # 30/12: a exibição sai antes (`pergunta-pre-envio:*`), a resposta depois
+    assert _eventos(js) == [["pergunta-pre-envio:instalacao", {"n": 3, "tela": "envio"}],
+                            ["aviso-pre-envio:instalacao",
                              {"type": "arquitetura", "n": 3, "tela": "envio"}]]
 
 
@@ -140,7 +142,8 @@ def test_MANTER_estrutura_nao_troca_nada_e_segue():
     assert r["valor"] == "seguir"
     assert js.evaljs("__sel.value") == "estrutura"
     assert js.evaljs("__sel.dataset.escolhidoAMao") is None
-    assert _eventos(js) == [["aviso-pre-envio:instalacao",
+    assert _eventos(js) == [["pergunta-pre-envio:instalacao", {"n": 3, "tela": "envio"}],
+                            ["aviso-pre-envio:instalacao",
                              {"type": "estrutura", "n": 3, "tela": "envio"}]]
 
 
@@ -187,7 +190,8 @@ def test_CONTROLE_maioria_de_ARQUITETURA_segue_com_o_texto_e_o_evento_dela():
     assert r["valor"] == "trocou"
     msg = js.evaljs("__msg")
     assert "de projeto de ARQUITETURA" in msg and "INSTALAÇÕES" not in msg, msg
-    assert _eventos(js) == [["aviso-pre-envio:arquitetura",
+    assert _eventos(js) == [["pergunta-pre-envio:arquitetura", {"n": 3, "tela": "envio"}],
+                            ["aviso-pre-envio:arquitetura",
                              {"type": "arquitetura", "n": 3, "tela": "envio"}]]
 
 
@@ -200,7 +204,8 @@ def test_CONTROLE_sem_resposta_do_servidor_cai_no_texto_geral_que_cita_instalaco
     assert msg.startswith("Você escolheu o tipo Estrutura"), msg
     assert "ou de instalações (hidráulica, elétrica, incêndio), leia como Arquitetura" in msg, msg
     assert "pelo nome" not in msg
-    assert _eventos(js)[0][0] == "aviso-pre-envio:arquitetura"
+    assert [e[0] for e in _eventos(js)] == ["pergunta-pre-envio:arquitetura",
+                                            "aviso-pre-envio:arquitetura"]
 
 
 def test_CONTROLE_sem_o_toast_NAO_cai_no_confirm_nativo():

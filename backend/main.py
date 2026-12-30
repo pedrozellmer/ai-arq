@@ -39009,6 +39009,17 @@ _TRACK_ALLOWED = {
     "aviso-pre-envio:arquitetura",
     # 06/12/2026 — a mesma pergunta, quando os nomes são de INSTALAÇÕES
     "aviso-pre-envio:instalacao",
+    # 30/12/2026 — as outras três perguntas de antes do envio (anexar ao
+    # projeto anterior, só PDF, pé-direito e área em branco) não gravavam nada,
+    # e as do tipo só gravavam depois da resposta. Quem clicava em "Processar
+    # Projeto" e parava numa pergunta lia igual a quem fechou a aba.
+    #   · pergunta-pre-envio:* — a pergunta ABRIU (o denominador)
+    #   · aviso-pre-envio:*    — foi respondida; `type` diz a escolha
+    # 🧪 test_as_perguntas_do_envio_deixam_rastro roda as cinco na tela.
+    "aviso-pre-envio:anexo", "aviso-pre-envio:so-pdf", "aviso-pre-envio:premissas",
+    "pergunta-pre-envio:anexo", "pergunta-pre-envio:estrutural",
+    "pergunta-pre-envio:arquitetura", "pergunta-pre-envio:instalacao",
+    "pergunta-pre-envio:so-pdf", "pergunta-pre-envio:premissas",
 }
 _TRACK_CLIQUE_RX = _re.compile(r"^clique:[a-z0-9][a-z0-9-]{0,39}$")
 

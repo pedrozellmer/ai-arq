@@ -3588,8 +3588,17 @@
         `Anexar a ele deixa TUDO num quantitativo só — é o que vai pra obra. ` +
         `Criar outro projeto deixa dois pela metade.`;
       if (!window.toast || !window.toast.confirm) { resolve(confirm(msg)); return; }
+      // 30/12/2026: a pergunta deixa rastro ao ABRIR e ao ser respondida (ver
+      // o comentário de `_confirmarPremissasVazias`).
+      try { trackEvent('pergunta-pre-envio:anexo', { job_id: irmao.job_id, tela: 'envio' }); } catch (_) {}
       window.toast.confirm(msg, { ok: 'Anexar ao projeto', cancel: 'Criar projeto novo' })
-        .then(resolve).catch(() => resolve(false));
+        .then(v => {
+          try {
+            trackEvent('aviso-pre-envio:anexo',
+                       { type: v ? 'anexar' : 'novo', job_id: irmao.job_id, tela: 'envio' });
+          } catch (_) {}
+          resolve(v);
+        }).catch(() => resolve(false));
     });
   }
 
@@ -3735,11 +3744,22 @@
     return new Promise(resolve => {
       try {
         if (window.toast && window.toast.confirm) {
+          // 30/12/2026: rastro ao ABRIR e ao responder (ver `_confirmarPremissasVazias`)
+          try {
+            trackEvent('pergunta-pre-envio:so-pdf',
+                       { n: selectedFiles.length, tela: 'envio' });
+          } catch (_) {}
           window.toast.confirm(msg, {
             ok: 'Enviar assim mesmo',
             cancel: 'Vou buscar o DWG',
             checkbox: 'Li o aviso e quero seguir só com o PDF',
-          }).then(v => resolve(v ? 'seguir' : 'buscar'), () => resolve('seguir'));
+          }).then(v => {
+            try {
+              trackEvent('aviso-pre-envio:so-pdf',
+                         { type: v ? 'seguir' : 'buscar', tela: 'envio' });
+            } catch (_) {}
+            resolve(v ? 'seguir' : 'buscar');
+          }, () => resolve('seguir'));
           return;
         }
         // 🪤 Sem o toast da casa NÃO cai no confirm() nativo — ele trava a aba
@@ -3788,6 +3808,11 @@
     return new Promise(resolve => {
       try {
         if (window.toast && window.toast.confirm) {
+          // 30/12/2026: a EXIBIÇÃO também deixa rastro — o evento de baixo só
+          // sai depois da resposta (ver `_confirmarPremissasVazias`).
+          try {
+            trackEvent('pergunta-pre-envio:estrutural', { n: est.length, tela: 'envio' });
+          } catch (_) {}
           window.toast.confirm(msg, { ok: 'Ler como Estrutura',
                                       cancel: 'Manter Arquitetura' })
             .then(v => {
@@ -3887,6 +3912,12 @@
     return new Promise(resolve => {
       try {
         if (window.toast && window.toast.confirm) {
+          // 30/12/2026: a EXIBIÇÃO também deixa rastro (ver `_confirmarPremissasVazias`)
+          try {
+            trackEvent(maioriaInst ? 'pergunta-pre-envio:instalacao'
+                                   : 'pergunta-pre-envio:arquitetura',
+                       { n: maioriaInst ? inst.length : arq.length, tela: 'envio' });
+          } catch (_) {}
           window.toast.confirm(msg, { ok: 'Ler como Arquitetura',
                                       cancel: 'Manter Estrutura' })
             .then(v => {
@@ -3929,10 +3960,25 @@
     return new Promise(resolve => {
       try {
         if (window.toast && window.toast.confirm) {
+          // 🩸 30/12/2026 — AS PERGUNTAS DO ENVIO NÃO DEIXAVAM RASTRO AO ABRIR.
+          // Entre o clique em "Processar Projeto" e o `start_project` a tela
+          // pode abrir cinco perguntas (anexo, as duas do tipo, só PDF e esta).
+          // As do tipo só registravam DEPOIS da resposta; as outras três, nada.
+          // Quem clicava em Processar e sumia lia igual a quem fechou a aba.
+          // Agora cada uma grava `pergunta-pre-envio:*` quando ABRE e
+          // `aviso-pre-envio:*` (com a escolha em `type`) quando é respondida.
+          // 🪤 Cada chamada no seu próprio try: evento que falha não pode
+          // mudar a resposta nem segurar o envio.
+          try { trackEvent('pergunta-pre-envio:premissas', { tela: 'envio' }); } catch (_) {}
           window.toast.confirm(msg, { ok: 'Informar agora',
                                       cancel: 'Enviar assim mesmo' })
-            .then(v => resolve(v ? 'informar' : 'seguir'),
-                  () => resolve('seguir'));
+            .then(v => {
+              try {
+                trackEvent('aviso-pre-envio:premissas',
+                           { type: v ? 'informar' : 'seguir', tela: 'envio' });
+              } catch (_) {}
+              resolve(v ? 'informar' : 'seguir');
+            }, () => resolve('seguir'));
           return;
         }
         // 🪤 Sem o toast, NÃO cai no confirm() nativo: ele trava a aba (visto

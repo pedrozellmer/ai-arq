@@ -158,7 +158,10 @@ def test_todos_com_cara_de_arquitetura_PERGUNTA_e_troca_o_tipo():
 def test_o_placar_registra_a_ESCOLHA():
     js, _ = _resp(_ARQ, _ARQ)
     ev = js.evaljs("JSON.stringify(__ev)")
-    assert json.loads(ev) == [["aviso-pre-envio:arquitetura",
+    # 30/12: a exibição sai antes (`pergunta-pre-envio:*`), a resposta depois
+    assert json.loads(ev) == [["pergunta-pre-envio:arquitetura",
+                               {"n": 3, "tela": "envio"}],
+                              ["aviso-pre-envio:arquitetura",
                                {"type": "arquitetura", "n": 3, "tela": "envio"}]], ev
 
 
@@ -167,7 +170,8 @@ def test_MANTER_estrutura_nao_troca_nada_e_segue():
     assert r["valor"] == "seguir"
     assert js.evaljs("__sel.value") == "estrutura"
     assert js.evaljs("__sel.dataset.escolhidoAMao") is None
-    assert json.loads(js.evaljs("JSON.stringify(__ev)"))[0][1]["type"] == "estrutura"
+    assert json.loads(js.evaljs("JSON.stringify(__ev)"))[-1] == [
+        "aviso-pre-envio:arquitetura", {"type": "estrutura", "n": 3, "tela": "envio"}]
 
 
 def test_maioria_com_memorial_e_lista_no_meio_tambem_pergunta():
@@ -216,6 +220,7 @@ def test_nome_NEUTRO_tambem_pergunta_com_o_texto_geral(nomes):
     assert "pelo nome" not in msg, "o texto geral não pode dizer que o nome parece algo"
     assert js.evaljs("__op.ok") == "Ler como Arquitetura"
     assert json.loads(js.evaljs("JSON.stringify(__ev)")) == [
+        ["pergunta-pre-envio:arquitetura", {"n": 0, "tela": "envio"}],
         ["aviso-pre-envio:arquitetura", {"type": "arquitetura", "n": 0, "tela": "envio"}]]
 
 
@@ -337,7 +342,8 @@ def test_metade_de_cada_lado_quem_TROCOU_pra_estrutura_nao_e_perguntado_de_volta
     assert r.get("ok"), r
     assert r["valor"] == "estrutura", "a 2ª pergunta desfez a escolha da 1ª"
     ev = json.loads(js.evaljs("JSON.stringify(__ev)"))
-    assert [e[0] for e in ev] == ["aviso-pre-envio:estrutural"], ev
+    assert [e[0] for e in ev] == ["pergunta-pre-envio:estrutural",
+                                  "aviso-pre-envio:estrutural"], ev
 
 
 def test_estrutura_marcada_com_arquitetura_chega_na_pergunta_pelo_envio():
@@ -346,4 +352,5 @@ def test_estrutura_marcada_com_arquitetura_chega_na_pergunta_pelo_envio():
     assert r.get("ok"), r
     assert r["valor"] == "arquitetura"
     ev = json.loads(js.evaljs("JSON.stringify(__ev)"))
-    assert [e[0] for e in ev] == ["aviso-pre-envio:arquitetura"], ev
+    assert [e[0] for e in ev] == ["pergunta-pre-envio:arquitetura",
+                                  "aviso-pre-envio:arquitetura"], ev

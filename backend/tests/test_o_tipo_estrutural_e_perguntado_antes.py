@@ -154,7 +154,10 @@ def test_todos_com_cara_de_estrutura_PERGUNTA_e_troca_o_tipo():
 def test_o_placar_registra_a_ESCOLHA():
     js, _ = _resp(_EST, _EST)
     ev = js.evaljs("JSON.stringify(__ev)")
-    assert json.loads(ev) == [["aviso-pre-envio:estrutural",
+    # 30/12: a exibição sai antes (`pergunta-pre-envio:*`), a resposta depois
+    assert json.loads(ev) == [["pergunta-pre-envio:estrutural",
+                               {"n": 3, "tela": "envio"}],
+                              ["aviso-pre-envio:estrutural",
                                {"type": "estrutura", "n": 3, "tela": "envio"}]], ev
 
 
@@ -163,7 +166,8 @@ def test_MANTER_arquitetura_nao_troca_nada_e_segue():
     assert r["valor"] == "seguir"
     assert js.evaljs("__sel.value") == "arquitetura"
     assert js.evaljs("__sel.dataset.escolhidoAMao") is None
-    assert json.loads(js.evaljs("JSON.stringify(__ev)"))[0][1]["type"] == "arquitetura"
+    assert json.loads(js.evaljs("JSON.stringify(__ev)"))[-1] == [
+        "aviso-pre-envio:estrutural", {"type": "arquitetura", "n": 3, "tela": "envio"}]
 
 
 def test_maioria_estrutural_tambem_pergunta():
