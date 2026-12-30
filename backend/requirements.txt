@@ -94,3 +94,74 @@ Jinja2==3.1.6
 # 27/09/2026 (auditoria SI): 47.0.0 → 50.0.1 (avisos OSV: OpenSSL embutido e verificação X.509, que não usamos).
 # Ensaiado: token cifrado na 47 abre na 50 e vice-versa (Fernet + HKDF) — as conexões do Drive seguem valendo.
 cryptography==50.0.1
+
+# 🔒 30/12/2026 — AS DE CARONA TAMBÉM FICAM PRESAS.
+# As 24 de cima tinham versão; as 42 que elas arrastam, não. Em 29/12 saiu o
+# anyio 4.17.0 (um pool de threads por processo, não mais por laço de eventos)
+# e a bancada do CI ficou vermelha num push que só trazia imagem e blog. A
+# produção não pegou a versão nova por um acaso de cache: o Render reaproveita
+# a camada do `pip install` enquanto este arquivo e o Dockerfile não mudam
+# (`#16 CACHED` no log de build).
+#
+# 🪤 Prender SÓ o anyio seria pior que não prender nada: mexer neste arquivo
+# refaz a camada inteira, e o pip traria de uma vez a versão mais nova das
+# outras 41. Medido em 30/12 com `pip install --dry-run --report` pra Linux +
+# Python 3.11: 24 pacotes mudariam (pydantic 2.13 → 2.14, lxml 6.1 → 6.2,
+# python-dateutil 2.9 → 4.0, fonttools, xlsxwriter, jiter…).
+#
+# 📏 DE ONDE VÊM ESTES NÚMEROS: é o que o pip resolvia em 02/10/2026 03:45Z
+# (`--uploaded-prior-to`), a data do último commit que invalidou a camada (o
+# Dockerfile, pelo link do ODA; este arquivo não mudava desde 27/09). Em
+# dezembro inteiro o log de build não tem uma linha do pip instalando. É
+# INFERÊNCIA: se o Render tiver refeito a camada em outubro ou novembro por
+# conta própria, alguma destas pode estar um degrau atrás do que roda hoje.
+#
+# 🔑 Com este bloco a bancada do CI passa a rodar contra o MESMO conjunto da
+# produção, em vez de contra o que saiu no PyPI naquela manhã.
+#
+# ⏭️ Pin não envelhece sozinho (ver o cabeçalho): rever este bloco até
+# 31/03/2027, ou antes se sair aviso de segurança de alguma delas. Subir uma
+# das 24 de cima pode pedir versão nova daqui: o `scripts/guard_requirements.py`
+# acusa no pre-push.
+annotated-doc==0.0.5
+annotated-types==0.8.0
+anyio==4.15.1
+brotli==1.2.0
+certifi==2026.7.22
+cffi==2.1.1
+chardet==7.6.0
+charset-normalizer==3.5.2
+click==8.5.0
+contourpy==1.3.3
+cssselect2==0.10.1
+cycler==0.12.1
+distro==1.9.0
+et-xmlfile==2.0.0
+fonttools==4.66.1
+h11==0.16.0
+html5lib==1.1
+httpcore==1.0.9
+idna==3.20
+jiter==0.17.0
+kiwisolver==1.5.1
+lxml==6.1.3
+markupsafe==3.0.3
+numpy==2.4.6
+packaging==26.3
+pdfminer.six==20251230
+pycparser==3.0
+pydantic==2.13.5
+pydantic-core==2.46.5
+pyparsing==3.3.3
+pyphen==0.18.1
+python-dateutil==2.9.0.post0
+requests==2.34.2
+six==1.17.0
+sniffio==1.3.1
+tinycss2==1.5.1
+typing-extensions==4.16.0
+typing-inspection==0.4.4
+urllib3==2.8.0
+webencodings==0.6.1
+xlsxwriter==3.2.9
+zopfli==0.4.3
