@@ -207,10 +207,24 @@ _RE_TITULO_DISCIPLINA = re.compile(r"^(\d+)\.\s+(\S.*)$")
 
 
 def titulos_de_disciplina(wb) -> dict:
-    """{"1": "SERVIÇOS GERAIS", ...} lidos dos cabeçalhos da aba Orçamento."""
+    """{"1": "SERVIÇOS GERAIS", ...} lidos dos cabeçalhos da aba Orçamento.
+
+    🩸 30/12/2026 — o cabeçalho só vale quando a linha SEGUINTE é um item do
+    mesmo capítulo (`1. SERVIÇOS GERAIS` e logo abaixo `1.1`). Antes valia
+    qualquer linha da coluna A no formato `N. texto`, e a aba termina com as
+    NOTAS numeradas ("1. REFORMA: quantitativos…", "2. Colunas MAT e M.O.…",
+    "3. BDI: …" até a 12). Elas vêm DEPOIS das disciplinas e tomavam o lugar
+    dos títulos de 1 a 12: o chat respondia "1 REFORMA · 2 Colunas MAT e M.O.
+    · 3 BDI" no lugar das seções que o cliente vê. Medido nas conversas reais:
+    as 7 respostas ao botão "Resumo por disciplina" de 29/09 a 06/12 saíram
+    assim. As contagens estavam certas; os nomes, não.
+    🔑 O guarda antigo montava a aba à mão, sem as notas. O de agora gera a
+    planilha com `generate_spreadsheet` e lê de volta.
+    """
     fora = {}
     if not wb or "Orçamento" not in wb.sheetnames:
         return fora
+    candidato = None  # (capítulo, nome) do último cabeçalho, à espera do 1º item
     for row in wb["Orçamento"].iter_rows(min_row=1, max_col=2, values_only=True):
         if not row:
             continue
@@ -223,7 +237,12 @@ def titulos_de_disciplina(wb) -> dict:
         # era inalcançável — removê-la não fazia nenhum guarda cair. Defesa que
         # nenhum teste consegue exercitar é código morto, não segurança.
         if m:
-            fora[m.group(1)] = m.group(2).strip()[:60]
+            candidato = (m.group(1), m.group(2).strip()[:60])
+            continue
+        if candidato and re.match(r"^%s\.\d" % candidato[0], a):
+            # O primeiro cabeçalho seguido de item é o da disciplina.
+            fora.setdefault(candidato[0], candidato[1])
+        candidato = None
     return fora
 
 

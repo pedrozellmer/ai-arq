@@ -175,6 +175,73 @@ def test_le_o_cabecalho_como_spreadsheet_py_escreve():
                                          "2": "ARQUITETURA"}
 
 
+def test_as_NOTAS_do_rodape_nao_viram_titulo_de_disciplina():
+    """🩸 30/12/2026 — a aba termina com as NOTAS numeradas de 1 a 12, no mesmo
+    formato `N. texto` do cabeçalho. Vinham depois e tomavam o título."""
+    wb = _WbFalso([("1. SERVIÇOS GERAIS", None), ("1.1", "Administração"),
+                   ("2. ARQUITETURA", None), ("2.1", "Alvenaria"),
+                   ("SUBTOTAL 2 — ARQUITETURA", None),
+                   ("NOTAS:", None),
+                   ("1. REFORMA: quantitativos consideram apenas o que MUDA.", None),
+                   ("2. Colunas MAT e M.O. (amarelo): preencher.", None),
+                   ("3. BDI: 27,5% é só um ponto de partida.", None)])
+    assert titulos_de_disciplina(wb) == {"1": "SERVIÇOS GERAIS",
+                                         "2": "ARQUITETURA"}
+
+
+def test_cabecalho_sem_item_embaixo_nao_e_disciplina():
+    """Linha `N. texto` seguida de outra coisa (ou de nada) é nota, não seção."""
+    wb = _WbFalso([("7. Itens em ROXO (Sugestões): checklist.", None),
+                   ("S.1", "Administração local"),
+                   ("12. Planilha gerada por AI.arq.", None)])
+    assert titulos_de_disciplina(wb) == {}
+
+
+def test_o_item_tem_que_vir_LOGO_abaixo_do_cabecalho():
+    """Uma linha qualquer no meio desfaz o candidato: a nota `2. Colunas…`
+    não vira título porque um `2.1` aparece mais adiante na aba."""
+    wb = _WbFalso([("2. Colunas MAT e M.O. (amarelo): preencher.", None),
+                   ("RESUMO GERAL", None),
+                   ("2.1", "Alvenaria")])
+    assert titulos_de_disciplina(wb) == {}
+
+
+def test_item_de_OUTRO_capitulo_nao_batiza_o_cabecalho():
+    """`3. BDI…` seguido de `1.1` não vira o título do capítulo 3 nem do 1."""
+    wb = _WbFalso([("3. BDI: ponto de partida.", None), ("1.1", "Item")])
+    assert titulos_de_disciplina(wb) == {}
+
+
+def test_o_resumo_da_PLANILHA_DE_VERDADE_traz_o_nome_das_secoes(tmp_path, monkeypatch):
+    """O prato, não o ingrediente: gera a planilha com o gerador real, com as
+    notas do rodapé, e pede o resumo pela ferramenta do chat."""
+    import agent
+    from models import BudgetItem, Confidence, ProjectData
+    from spreadsheet import DISCIPLINE_ORDER, generate_spreadsheet
+    discs = [DISCIPLINE_ORDER[0], DISCIPLINE_ORDER[3], DISCIPLINE_ORDER[12]]
+    itens = []
+    for d, quantos in zip(discs, (1, 2, 4)):
+        for i in range(quantos):
+            itens.append(BudgetItem(
+                item_num=str(len(itens) + 1), description="Serviço %s %d" % (d, i),
+                unit="m²", quantity=float(i + 1), observations="Fonte: layer de teste.",
+                confidence=Confidence.ESTIMADO, origem="dxf_geom", discipline=d))
+    caminho = str(tmp_path / "orcamento_resumo01.xlsx")
+    generate_spreadsheet(ProjectData(name="t"), itens, caminho, typology="office")
+    monkeypatch.setattr(agent, "_planilha_path", lambda job_id: caminho)
+
+    r = agent.tool_resumo_por_disciplina("resumo01")
+    assert "error" not in r, r
+    servicos = [d for d in r["disciplinas"] if d["n"] != "0"]
+    assert [(d["nome"], d["itens"]) for d in servicos] == [
+        (discs[0].upper(), 1), (discs[1].upper(), 2), (discs[2].upper(), 4)], servicos
+    for d in r["disciplinas"]:
+        for nota in ("REFORMA", "Colunas MAT", "BDI", "Itens em"):
+            assert nota not in d["nome"], (
+                "nota do rodapé virou nome de disciplina: %r" % d["nome"])
+        assert d["nome"] != "(sem título)", d
+
+
 def test_NAO_confunde_item_1_1_com_titulo_de_disciplina():
     """🪤 Sem o espaço obrigatório no padrão, o título comeria a 1ª linha."""
     wb = _WbFalso([("1.1", "Item qualquer"), ("1.10", "Outro")])
