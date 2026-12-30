@@ -70,6 +70,14 @@ class _Pisadas(list):
         self.alheias = []
 
 
+def _pool_do_starlette():
+    """O módulo de onde o Starlette tira o `run_sync` das rotas `def`
+    (`starlette.concurrency.run_in_threadpool` chama `anyio.to_thread.run_sync`).
+    Lido do próprio Starlette, que é dependência declarada."""
+    import starlette.concurrency as _concorrencia
+    return _concorrencia.anyio.to_thread
+
+
 def _minar_todas_as_saidas(monkeypatch):
     """Mina TODA porta que sai do processo — e devolve a lista de pisadas.
 
@@ -146,32 +154,36 @@ def _minar_todas_as_saidas(monkeypatch):
     # que já existia. Para o pool do anyio (é por ele que o Starlette roda rota
     # `def` e dependência síncrona), a função entregue passa a carregar quem
     # pediu: enquanto ela roda, a worker é filha de quem entregou.
+    # 🩸 30/12/2026 — a 1ª versão fazia `import anyio.to_thread` aqui, e a
+    # bancada do CI (422d7ccb) reprovou no `test_dependencia_de_teste_declarada`:
+    # o anyio vem de carona com o Starlette, ninguém o declara. E o import
+    # estava num `try/except ImportError` — faltando a biblioteca, o guarda
+    # perderia a adoção CALADO. O que interessa é "o pool por onde o Starlette
+    # roda a rota `def`", então a porta é o próprio Starlette: o módulo que ele
+    # importou. Se um dia ele trocar o jeito de importar, isto quebra ALTO
+    # (AttributeError), que é o que um guarda deve fazer.
     adotadas = {}
-    try:
-        import anyio.to_thread as _para_thread
-    except ImportError:
-        _para_thread = None
-    if _para_thread is not None:
-        _run_sync_original = _para_thread.run_sync
+    _para_thread = _pool_do_starlette()
+    _run_sync_original = _para_thread.run_sync
 
-        async def _run_sync_com_pai(func, *args, **kwargs):
-            quem_pediu = threading.current_thread()
+    async def _run_sync_com_pai(func, *args, **kwargs):
+        quem_pediu = threading.current_thread()
 
-            def _com_pai(*a):
-                eu = threading.current_thread()
-                tinha = adotadas.get(eu)
-                adotadas[eu] = quem_pediu
-                try:
-                    return func(*a)
-                finally:
-                    if tinha is None:
-                        adotadas.pop(eu, None)
-                    else:
-                        adotadas[eu] = tinha
+        def _com_pai(*a):
+            eu = threading.current_thread()
+            tinha = adotadas.get(eu)
+            adotadas[eu] = quem_pediu
+            try:
+                return func(*a)
+            finally:
+                if tinha is None:
+                    adotadas.pop(eu, None)
+                else:
+                    adotadas[eu] = tinha
 
-            return await _run_sync_original(_com_pai, *args, **kwargs)
+        return await _run_sync_original(_com_pai, *args, **kwargs)
 
-        monkeypatch.setattr(_para_thread, "run_sync", _run_sync_com_pai)
+    monkeypatch.setattr(_para_thread, "run_sync", _run_sync_com_pai)
 
     def _da_requisicao():
         t, vistos = threading.current_thread(), set()
@@ -538,8 +550,6 @@ def _pool_que_ja_existia(monkeypatch):
     import queue
     import threading
 
-    import anyio.to_thread
-
     fila = queue.Queue()
 
     def _operario():
@@ -564,7 +574,7 @@ def _pool_que_ja_existia(monkeypatch):
         fila.put((laco, futuro, func, args))
         return await futuro
 
-    monkeypatch.setattr(anyio.to_thread, "run_sync", _run_sync_no_pool)
+    monkeypatch.setattr(_pool_do_starlette(), "run_sync", _run_sync_no_pool)
 
 
 def _custo_dentro_da_requisicao(monkeypatch, onde):
