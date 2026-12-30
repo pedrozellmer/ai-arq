@@ -29726,6 +29726,7 @@ _NEWSLETTER_HTML = """<div style="background:#eaeef3;padding:24px 12px;font-fami
 <img src="https://ai.arq.br/assets/email/news-banner.png" width="560" alt="News do AI.arq — uma vez por mês: uma ideia útil e o que mudou por aqui" style="width:100%;max-width:560px;height:auto;display:block;border:0;">
 <div style="padding:24px 30px;">
 <p style="margin:0 0 14px;font-size:15px;line-height:1.6;">{{SAUDACAO}}</p>
+<p style="margin:0 0 16px;font-size:15px;line-height:1.6;"><b style="color:#0F172A;">Feliz ano novo!</b> Que 2027 venha com boas obras, e obrigado por ter testado o AI.arq em 2026.</p>
 <div style="padding:14px 16px;background:#F8FAFC;border-left:3px solid #4F46E5;border-radius:6px;font-size:14px;line-height:1.6;margin:0 0 18px;">
 <b style="color:#0F172A;">&#128207; Se o AI.arq perguntar a unidade, responda</b><br>
 Em outubro a dica foi medir uma porta pra saber se o desenho está em metro, centímetro ou milímetro. Agora o sistema faz essa pergunta. Quando nenhuma cota do arquivo prova a unidade, comprimentos e áreas saem como estimativa, e junto da planilha aparece o cartão <b>“Em que unidade você desenhou?”</b>, com três botões: metros, centímetros e milímetros.<br><br>
