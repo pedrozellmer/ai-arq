@@ -3320,6 +3320,84 @@
           "description": "Arredonda um número pra um número especificado de dígitos."
         }
       ]
+    },
+    {
+      "slug": "unidade-na-planilha-de-quantitativos-cinco-conferencias",
+      "title": "A unidade na planilha de quantitativos: cinco conferências antes de entregar",
+      "description": "A quantidade pode estar certa e a linha errada. Cinco conferências na coluna de unidade: linha sem unidade, a mesma unidade escrita de dois jeitos, número de outra grandeza, conversão e a unidade do preço.",
+      "resposta_curta": "Antes de entregar a planilha, confira cinco coisas na coluna de unidade: se toda linha tem unidade, se a mesma unidade está escrita de um jeito só, se o número é da grandeza que a linha pede (comprimento, área ou volume), se a conversão foi feita com o fator certo (de cm² pra m² é por 10.000, não por 100) e se a unidade do preço de referência é a mesma da linha.",
+      "keywords": "unidade na planilha de quantitativos, m ou m² no quantitativo, converter cm² em m² excel, função converter excel, unidade de medida sinapi, unidade errada orçamento de obra, conferir planilha de orçamento",
+      "category": "Quantitativos",
+      "publish_date": "2027-01-17",
+      "intro": "Na <a href=\"/blog/posts/soma-da-planilha-de-quantitativos-cinco-conferencias.html\">semana passada</a> a conta errava sozinha: a soma. Aqui a conta está certa e a linha erra. O número existe, foi bem medido e a fórmula fecha, mas ele é de outra grandeza, veio sem unidade ou não foi convertido. Nenhum destes cinco casos dá mensagem de erro, e todos se conferem na própria planilha. Serve com ou sem o AI.arq. Os exemplos usam a coluna C como unidade e a coluna D como quantidade, das linhas 2 a 40, só com as linhas de item. Troque pelo intervalo da sua planilha.",
+      "sections": [
+        {
+          "h2": "1. Linha sem unidade",
+          "body": "Quantidade sem unidade não dá pra comprar nem pra conferir: 8,00 de quê? Acontece quando a linha é copiada de outra aba só com o número, ou quando a unidade fica “pra depois”.\n\n- **=CONT.VALORES(D2:D40)** conta as quantidades preenchidas.\n- **=CONT.VALORES(C2:C40)** conta as unidades preenchidas.\n\nSe os dois resultados forem diferentes, há quantidade sem unidade ou unidade sem quantidade. =CONTAR.VAZIO(C2:C40) diz quantas células de unidade estão vazias."
+        },
+        {
+          "h2": "2. A mesma unidade escrita de dois jeitos",
+          "body": "Pro Excel, “m2” e “m²” são textos diferentes. Quem lê entende igual; a planilha, não. Qualquer fórmula que separe por unidade deixa uma das grafias de fora:\n\n- **=SOMASE(C2:C40;\"m²\";D2:D40)** soma as quantidades das linhas em m². A linha escrita “m2” não entra.\n\nA conferência é contar cada grafia: =CONT.SE(C2:C40;\"m²\") e =CONT.SE(C2:C40;\"m2\"). Se as duas derem mais que zero, escolha uma e padronize a coluna. O mesmo vale pra “un”, “und” e “unid”, e pra “m” e “ml”."
+        },
+        {
+          "h2": "3. O número de outra grandeza",
+          "body": "É o caso mais caro, porque nada acusa. O comprimento das paredes foi medido certo: 60 m. Só que entrou na linha de pintura, que é em m². Faltou multiplicar pelo pé-direito: 60 m × 2,70 m = 162 m². A planilha ficou com 60 onde eram 162 (números de exemplo, sem descontar vãos).\n\nComprimento, área e volume não se trocam. A regra de bolso é a da própria conta:\n\n- linha em m² com número que veio de comprimento: falta a altura ou a largura;\n- linha em m³ com número que veio de área: falta a espessura;\n- linha em m com número que veio de contagem: falta o comprimento de cada peça.\n\nA conferência é ler a coluna de unidade linha por linha, antes da coluna de quantidade, perguntando de onde saiu cada número."
+        },
+        {
+          "h2": "4. A conversão",
+          "body": "De centímetro pra metro, divide por 100: 250 cm = 2,5 m. De centímetro quadrado pra metro quadrado, não: área tem dois lados e cada um divide por 100, então é por 10.000. 25.000 cm² são 2,5 m², e não 250 m². Em volume são três lados: por 1.000.000.\n\nNo Excel, a função CONVERTER faz a conta e recusa a troca errada:\n\n- **=CONVERTER(250;\"cm\";\"m\")** dá 2,5.\n- **=CONVERTER(25000;\"cm2\";\"m2\")** dá 2,5.\n- **=CONVERTER(1;\"m\";\"m2\")** dá o erro #N/D: metro e metro quadrado são de grupos diferentes, e a função não converte entre eles.\n\nAs unidades vão entre aspas e do jeito que a função espera: ela diferencia maiúscula de minúscula, e =CONVERTER(250;\"CM\";\"M\") também dá #N/D.\n\nE não converta no meio da coluna. Se metade das linhas está em cm e metade em m, a coluna deixa de ter uma unidade, e qualquer total dela não é de nenhuma das duas. Converta numa coluna ao lado, confira, e só então substitua."
+        },
+        {
+          "h2": "5. A unidade do preço × a unidade da linha",
+          "body": "A quantidade vai ser multiplicada por um preço, e o preço tem a unidade dele. No SINAPI, na referência de outubro de 2026, pintura de parede é por m², rodapé é por m, concretagem de laje é por m³, as janelas de alumínio são por m² e os kits de porta de madeira são por unidade.\n\nEntão dá pra ter a linha certa e a multiplicação errada: 4 janelas contadas em unidade, com um preço por m². Nenhum dos dois está errado, mas multiplicar direto dá o preço de 4 m², e não o de 4 janelas. Converta antes (4 janelas de 1,20 × 1,00 m = 4,80 m², número de exemplo) e deixe a conta escrita na observação da linha.\n\nA conferência: pra cada linha com preço de referência, leia a unidade da composição. É a mesma da linha?"
+        },
+        {
+          "h2": "Uma página pra guardar",
+          "body": "| Conferência | Fórmula ou gesto | O que tem de dar |\n| Linha sem unidade | =CONT.VALORES(D2:D40) e =CONT.VALORES(C2:C40) | o mesmo número |\n| Duas grafias | =CONT.SE(C2:C40;\"m²\") e =CONT.SE(C2:C40;\"m2\") | uma delas, zero |\n| Outra grandeza | ler a unidade antes da quantidade | cada número é da grandeza da linha |\n| Conversão | =CONVERTER(valor;\"cm2\";\"m2\") numa coluna ao lado | cm² pra m² dividido por 10.000 |\n| Unidade do preço | ler a unidade da composição | a mesma da linha, ou a conta de conversão escrita |"
+        },
+        {
+          "h2": "Onde o AI.arq entra",
+          "body": "Na planilha do AI.arq, quando a linha e a referência SINAPI medem grandezas diferentes, o aviso sai escrito na própria linha: “unidade difere”. No <a href=\"/exemplo.html\">exemplo público</a>, de um projeto fictício, são dois casos: a sanca de gesso está em m e a composição ao lado é por m²; a demolição de alvenaria está em m² e a composição é por m³. Nenhuma das duas linhas está errada, mas o preço só entra depois de converter. A revisão final continua sendo de arquiteto ou engenheiro habilitado.\n\nAntes da planilha vem o arquivo: a unidade do próprio desenho é uma das conferências de <a href=\"/blog/posts/conferir-dwg-dxf-antes-de-levantar-quantitativo.html\">Antes de levantar o quantitativo: 10 conferências no DWG e no DXF</a>."
+        }
+      ],
+      "cta": "Quer ver na sua prancha? Sobe o DWG ou DXF no AI.arq e receba a planilha de quantitativos por disciplina, com o que veio MEDIDO da geometria separado do que é estimativa. Grátis e ilimitado durante o beta, sem cartão.",
+      "sources": [
+        {
+          "type": "official",
+          "title": "Função CONVERTER",
+          "url": "https://support.microsoft.com/pt-br/excel/functions/convert-function",
+          "publisher": "Microsoft",
+          "description": "Converte um número de um sistema de medida pra outro; unidades de grupos diferentes devolvem o erro #N/D; nomes de unidades e prefixos diferenciam maiúsculas de minúsculas."
+        },
+        {
+          "type": "official",
+          "title": "Função SOMASE",
+          "url": "https://support.microsoft.com/pt-br/excel/functions/sumif-function",
+          "publisher": "Microsoft",
+          "description": "Soma os valores de um intervalo que atendem a um critério; critério de texto vai entre aspas duplas."
+        },
+        {
+          "type": "official",
+          "title": "Função CONT.VALORES",
+          "url": "https://support.microsoft.com/pt-br/excel/functions/counta-function",
+          "publisher": "Microsoft",
+          "description": "Conta as células que não estão vazias num intervalo."
+        },
+        {
+          "type": "official",
+          "title": "SINAPI — Sistema Nacional de Pesquisa de Custos e Índices da Construção Civil",
+          "url": "https://www.caixa.gov.br/poder-publico/modernizacao-gestao/sinapi/Paginas/default.aspx",
+          "publisher": "Caixa Econômica Federal",
+          "description": "Unidade das composições na referência de outubro de 2026: pintura em parede (m²), rodapé (m), concretagem de lajes (m³), janela de alumínio (m²) e kit de porta de madeira (un)."
+        },
+        {
+          "type": "internal",
+          "title": "Exemplo público do AI.arq (projeto fictício), com a planilha pra baixar",
+          "url": "https://ai.arq.br/exemplo.html",
+          "publisher": "AI.arq",
+          "description": "Duas linhas com o aviso “unidade difere”: sanca de gesso em m com composição por m², e demolição de alvenaria em m² com composição por m³."
+        }
+      ]
     }
   ]
 }

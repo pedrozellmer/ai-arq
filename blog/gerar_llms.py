@@ -145,6 +145,9 @@ LINHAS = {
     'soma-da-planilha-de-quantitativos-cinco-conferencias': ('Montar e conferir a planilha',
         'A soma da planilha de quantitativos: cinco conferências antes de entregar',
         'cinco conferências na própria planilha, cada uma com a fórmula: número guardado como texto, subtotal somado junto com os itens, linha filtrada ou oculta, diferença entre o que a célula mostra e o que ela guarda, e a última linha fora do intervalo da soma.'),
+    'unidade-na-planilha-de-quantitativos-cinco-conferencias': ('Montar e conferir a planilha',
+        'A unidade na planilha de quantitativos: cinco conferências antes de entregar',
+        'cinco conferências na coluna de unidade, cada uma com a fórmula ou o gesto: linha sem unidade, a mesma unidade escrita de dois jeitos, número de outra grandeza (metro em linha de metro quadrado), conversão de cm² pra m² e a unidade do preço de referência comparada com a da linha.'),
 }
 
 
