@@ -15959,6 +15959,35 @@ def _aviso_area_informada_maior(informada: float, lida: float) -> str:
 MARCA_CONTA_ESCRITA_DE_ACO = "⚠ CONFERIR: a conta desta linha dá"
 
 
+def _registra_conta_de_massa(items) -> tuple:
+    """A linha de massa cuja observação traz "área × espessura × densidade" e a
+    coluna diz outro número. SÓ CONTA: o número e a observação não mudam.
+
+    🩸 31/12/2026 — job 27e1a1a4: "1.793,31 m² × 0,05 m × 2,4 t/m³" (215,20 t)
+    na observação e 394,53 t na coluna. A régua, e por que ela é tão estreita,
+    em `engine_rules.conferencia_da_conta_de_massa`.
+    Devolve (linhas que divergem, exemplos pro registro).
+    """
+    from engine_rules import conferencia_da_conta_de_massa, _num_br
+    divergem = 0
+    exemplos = []
+    for it in items:
+        if getattr(it, "origem", "") == "revisao_cliente":
+            continue
+        try:
+            q = float(getattr(it, "quantity", 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        c = conferencia_da_conta_de_massa(
+            getattr(it, "observations", ""), q, getattr(it, "unit", ""))
+        if not c:
+            continue
+        divergem += 1
+        if len(exemplos) < 4:
+            exemplos.append("%s/%s=%.2f" % (_num_br(q), _num_br(c["calculado"]), c["razao"]))
+    return divergem, exemplos
+
+
 def _confere_conta_escrita_de_aco(items, so_conta: bool = True) -> tuple:
     """A observação do aço traz UMA conta que fecha e a coluna diz outro peso.
 
@@ -23795,6 +23824,17 @@ bloco — só cite os que estão no inventário deste arquivo."""
                            job_id, severity="info")
         except Exception as _eam:
             _log_error("motor:aco-massa-nominal", f"FALHOU: {_eam}", job_id,
+                       severity="warning")
+        # 31/12: a conta de MASSA escrita na observação (área × espessura ×
+        # densidade) que não bate com a coluna — só registro, sem chave.
+        try:
+            _n_cm, _cm_ex = _registra_conta_de_massa(all_items)
+            if _n_cm:
+                _log_error("motor:massa-conta-escrita",
+                           "linhas=%d coluna/conta=%s" % (_n_cm, ";".join(_cm_ex)),
+                           job_id, severity="info")
+        except Exception as _ecm:
+            _log_error("motor:massa-conta-escrita", f"FALHOU: {_ecm}", job_id,
                        severity="warning")
         # 🛑 ACO_CONFERE_A_CONTA_ESCRITA NASCE DESLIGADA: com 0 só conta; com 1
         # a linha de coluna menor que a própria conta ganha o alerta.

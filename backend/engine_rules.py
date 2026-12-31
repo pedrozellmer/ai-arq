@@ -8367,6 +8367,71 @@ def conferencia_da_conta_escrita_de_aco(obs, quantidade):
     return {"calculado": p, "comprimento_m": c, "massa_kg_m": massa, "razao": r}
 
 
+# ── A CONTA DE MASSA ESCRITA NA OBSERVAÇÃO (31/12/2026) — SÓ REGISTRO ─────────
+# 🩸 31/12/2026 — job 27e1a1a4 (PDF de pavimentação): a observação diz
+# "1.793,31 m² × 0,05 m × 2,4 t/m³ ≈ 215,20 m³ × 2,4 ≈ 394,53 t". A conta
+# escrita dá 215,20 t; a coluna saiu com 394,53 (a leitura aplicou a densidade
+# de novo sobre o que já era tonelada). Duas linhas do mesmo projeto.
+# 📏 120 dias, clientes: 2.054 contas de multiplicar escritas em 949 linhas de
+# 169 projetos; 261 "não fecham" — e, lidas, quase todas são pedaço de conta
+# maior (soma, parêntese), conversão de unidade (cm × cm = m²) ou dimensão de
+# peça. Conferir "qualquer conta" é ruído, a mesma conclusão da conta do aço,
+# acima. A forma estreita — ÁREA × ESPESSURA × DENSIDADE numa linha de massa —
+# aparece em 2 linhas de 1 projeto: as duas deste job. Por isso é só REGISTRO
+# (`motor:massa-conta-escrita`): o número não muda e a linha não ganha aviso.
+_RE_CONTA_DE_MASSA = _re.compile(
+    r"(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)\s*m[²2]\s*[×xX*]\s*"
+    r"(\d+(?:[.,]\d+)?)\s*(cm|mm|m)\s*[×xX*]\s*"
+    r"(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)\s*(t|ton|kg)\s*/\s*m[³3]",
+    _re.IGNORECASE)
+#: Quanto a coluna pode fugir da conta escrita e ainda ser ela (arredondamento).
+FOLGA_CONTA_DE_MASSA = 0.02
+
+
+def conferencia_da_conta_de_massa(obs, quantidade, unidade):
+    """A observação traz UMA conta "área × espessura × densidade" e a coluna, em
+    tonelada ou quilo, é outro número.
+
+    Devolve None (nada a conferir, ou a coluna concorda) ou um dict com
+    `calculado` (a massa da conta, na unidade da linha) e `razao` (coluna /
+    conta). Só confere linha em t ou kg com exatamente uma conta dessa forma.
+    """
+    un = str(unidade or "").strip().lower()
+    if un not in ("t", "ton", "kg"):
+        return None
+    try:
+        q = float(quantidade or 0)
+    except (TypeError, ValueError):
+        return None
+    if q <= 0:
+        return None
+    contas = list(_RE_CONTA_DE_MASSA.finditer(str(obs or "")))
+    if len(contas) != 1:
+        return None
+    m = contas[0]
+    area = num_br_para_float(m.group(1))
+    dens = num_br_para_float(m.group(4))
+    try:
+        esp = float(m.group(2).replace(",", "."))
+    except ValueError:
+        return None
+    if not area or not dens or esp <= 0:
+        return None
+    esp *= {"m": 1.0, "cm": 0.01, "mm": 0.001}[m.group(3).lower()]
+    massa = area * esp * dens                       # na unidade da densidade
+    em_kg = m.group(5).lower() == "kg"
+    if em_kg and un != "kg":
+        massa /= 1000.0
+    elif not em_kg and un == "kg":
+        massa *= 1000.0
+    if massa <= 0:
+        return None
+    r = q / massa
+    if abs(r - 1.0) <= FOLGA_CONTA_DE_MASSA:
+        return None
+    return {"calculado": massa, "razao": r}
+
+
 # ══════════════════════════════════════════════════════════════════════════
 #  PÁGINA QUE NÃO É PRANCHA NÃO VIRA LEVANTAMENTO
 # ══════════════════════════════════════════════════════════════════════════
