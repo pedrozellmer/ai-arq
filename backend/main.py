@@ -830,6 +830,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     # 31/12: as duas leituras de infraestrutura (com a chave em 0, só registro)
     "motor:comprimento-por-diametro",
     "motor:volume-por-secoes",
+    # 31/12: o selo do volume pelas seções (com a chave em 0, só conta)
+    "motor:selo-do-volume-por-secoes",
     # 31/12: sombra da área da hachura com mais de um contorno (só registro)
     "motor:hachura-par-impar",
     # 17/12: cotas com fatores diferentes no mesmo modelo e unidade sem prova
@@ -10982,13 +10984,16 @@ def _layers_citados_entre_aspas(items) -> set:
     return nomes
 
 
-def _grupos_de_sobreposicao(items, inteiro: bool = False) -> dict:
+def _grupos_de_sobreposicao(items, inteiro: bool = False, fora=None) -> dict:
     """{layer: [itens de m²/m³ que o citam]} — os grupos da regra 🅑. Com
-    `inteiro`, o layer é o nome inteiro (`_layer_inteiro_da_obs`)."""
+    `inteiro`, o layer é o nome inteiro (`_layer_inteiro_da_obs`). `fora` (31/12)
+    é quem diz que a linha não entra em grupo nenhum (`_fora_da_sobreposicao`)."""
     conhecidos = _layers_citados_entre_aspas(items) if inteiro else ()
     by_layer: dict[str, list] = {}
     for it in items:
         if not it:
+            continue
+        if fora is not None and fora(it):
             continue
         if (it.unit or "").lower() not in ("m²", "m2", "m³", "m3"):
             continue
@@ -11032,8 +11037,62 @@ def _alcance_do_layer_inteiro(items, liga: bool) -> dict:
     }
 
 
+def _volumes_provados_do_arquivo(extraction) -> list:
+    """Os volumes pelas seções que provam o selo NESTE arquivo
+    (`dxf_infra.provas_do_volume_por_secoes`), ou [].
+
+    🔑 A ressalva de ESCALA do arquivo não tira a prova: a leitura confere a
+    escala de cada seção pelos rótulos de distância e cota (e a estrada mede
+    mais de 500 m de verdade — é o que acende "unidade suspeita" nela). A
+    extração estéril e o xref não resolvido tiram, como tiram a contagem."""
+    try:
+        md = getattr(extraction, "metadata", None) or {}
+        if _caveat_atinge_unidade(md, "un"):
+            return []
+        from dxf_infra import provas_do_volume_por_secoes as _provas
+        return list(_provas(md.get("volumes_por_secoes")))
+    except Exception as _e:
+        print(f"[selo-do-volume] provas do arquivo falharam (nao-fatal): {_e}")
+        return []
+
+
+def _volume_das_secoes_sem_marca(job_id, extraction, item_data) -> bool:
+    """A linha que a trava de procedência acaba de rebaixar é o volume de corte
+    ou de aterro que a leitura das seções provou? 🔑 Só com
+    VOLUME_DAS_SECOES_LEVA_SELO=1: a linha continua estimada (quem promove é a
+    porta do selo, lá no fim), mas não leva a marca "extração com ressalva" —
+    a ressalva é da escala do arquivo, e esta leitura provou a dela."""
+    if _chave_do_job(job_id, "VOLUME_DAS_SECOES_LEVA_SELO") != "1":
+        return False
+    try:
+        from engine_rules import prova_do_volume_por_secoes as _prova
+        return bool(_prova(item_data.get("quantity"), item_data.get("unit"),
+                           item_data.get("observations"),
+                           _volumes_provados_do_arquivo(extraction)))
+    except Exception as _e:
+        print(f"[selo-do-volume] trava de procedencia falhou (nao-fatal): {_e}")
+        return False
+
+
+def _fora_da_sobreposicao(job_id, volumes):
+    """Quem fica fora da regra 🅑 (sobreposição por layer), ou None. 🔑 Com
+    VOLUME_DAS_SECOES_LEVA_SELO=1, as linhas de corte e de aterro do volume
+    pelas seções: são dois números da mesma leitura, não a mesma hachura
+    contada duas vezes.
+
+    🩸 31/12 (avaliação, job ba56dfbd): as duas linhas citaram o layer do eixo
+    e o aterro saiu com "Possível sobreposição: outro item (o corte)
+    compartilha o mesmo layer"."""
+    if not volumes or _chave_do_job(job_id, "VOLUME_DAS_SECOES_LEVA_SELO") != "1":
+        return None
+    from engine_rules import prova_do_volume_por_secoes as _prova
+    vols = list(volumes)
+    return lambda it: bool(_prova(getattr(it, "quantity", 0), getattr(it, "unit", ""),
+                                  getattr(it, "observations", ""), vols))
+
+
 def _apply_post_consolidation_rules(items: list, layer_inteiro: bool = False,
-                                    registro: dict = None) -> tuple[list, int]:
+                                    registro: dict = None, fora=None) -> tuple[list, int]:
     """Aplica regras 🅑+🅒+🅓 nos items pós-consolidate.
 
     Retorna (items_modificados, n_alterados).
@@ -11113,7 +11172,7 @@ def _apply_post_consolidation_rules(items: list, layer_inteiro: bool = False,
             registro.update(_alcance_do_layer_inteiro(items, layer_inteiro))
         except Exception as _eal:
             print(f"[sobreposicao-layer-inteiro] alcance falhou (nao-fatal): {_eal}")
-    by_layer = _grupos_de_sobreposicao(items, inteiro=layer_inteiro)
+    by_layer = _grupos_de_sobreposicao(items, inteiro=layer_inteiro, fora=fora)
 
     for layer, group in by_layer.items():
         if len(group) < 2:
@@ -11820,6 +11879,9 @@ _CHAVES_AVALIAVEIS = frozenset({
     # 31/12: fita e perfil de LED em metro não levam o aviso "luminárias se
     # contam em 'un'"
     "AVISO_DE_UN_POUPA_FITA_DE_LED",
+    # 31/12: o volume de corte e de aterro pelas seções transversais ganha o
+    # selo (em 0 só conta, no log `motor:selo-do-volume-por-secoes`)
+    "VOLUME_DAS_SECOES_LEVA_SELO",
 })
 _CHAVES_DA_AVALIACAO: dict = {}        # job de avaliação → {chave: "0" | "1"}
 
@@ -19270,6 +19332,12 @@ def process_job(job_id: str, file_paths: list[str], work_dir: str,
                                 if str(_lyr).strip().upper() in _desl_ig:
                                     continue
                                 _indice_geom["area"].append((str(_lyr), round(float(_a), 2)))
+                        # 31/12: os volumes de corte e de aterro pelas seções deste
+                        # arquivo. Fora do `if` da ressalva de escala de propósito
+                        # (ver `_volumes_provados_do_arquivo`).
+                        _vols_ig = _volumes_provados_do_arquivo(extraction)
+                        if _vols_ig:
+                            _indice_geom.setdefault("volume", []).extend(_vols_ig)
                         # 🩸 29/09: o tipo achado nas cópias da planta não prova
                         # contagem — a chave não sobe o que a regra rebaixou.
                         _cop_ig = (extraction.metadata or {}).get("copias_sombra") or {}
@@ -20082,7 +20150,10 @@ bloco — só cite os que estão no inventário deste arquivo."""
                                     str(item_data.get("unit", "")))
                                 if _ressalva_atinge and conf == "confirmado" and not _e_kg_quadro:
                                     conf = "estimado"
-                                    item_data["_procedencia_rebaixada"] = True
+                                    # 31/12: o volume que a leitura das seções provou
+                                    # fica estimado SEM a marca (chave em 0: marca como sempre)
+                                    if not _volume_das_secoes_sem_marca(job_id, extraction, item_data):
+                                        item_data["_procedencia_rebaixada"] = True
                                 qty = sf(item_data.get("quantity", 0))
                                 # qty=0 é permitido para itens estimados sem número concreto
                                 # (virará vazio na planilha pro usuário preencher).
@@ -22107,8 +22178,19 @@ bloco — só cite os que estão no inventário deste arquivo."""
         # sempre e o log diz quantos avisos o nome inteiro tiraria. Try próprio.
         _liga_sob = _chave_do_job(job_id, "SOBREPOSICAO_PELO_LAYER_INTEIRO") == "1"
         _reg_sob: dict = {}
+        # 31/12: 🔑 VOLUME_DAS_SECOES_LEVA_SELO — em 1, corte e aterro do volume
+        # pelas seções ficam fora da regra 🅑. Em 0 a chamada é a de sempre.
+        _kw_sob = {}
+        try:
+            _fora_sob = _fora_da_sobreposicao(job_id, _indice_geom.get("volume"))
+            if _fora_sob is not None:
+                _kw_sob["fora"] = _fora_sob
+        except NameError:
+            pass                          # job sem CAD: não há índice
+        except Exception as _efs:
+            print(f"[selo-do-volume] sobreposicao: nao-fatal: {_efs}")
         all_items, n_post_changed = _apply_post_consolidation_rules(
-            all_items, layer_inteiro=_liga_sob, registro=_reg_sob)
+            all_items, layer_inteiro=_liga_sob, registro=_reg_sob, **_kw_sob)
         try:
             if _reg_sob.get("avisos_hoje") or _reg_sob.get("avisos_inteiro"):
                 _log_error(
@@ -24906,6 +24988,39 @@ bloco — só cite os que estão no inventário deste arquivo."""
         except Exception as _esel:
             print(f"[selo-com-prova] job={job_id}: nao rodou (segue): {_esel}")
             _log_error("motor:selo-com-prova", f"FALHOU: {_esel}", job_id)
+
+        # 31/12/2026 — O SELO DO VOLUME PELAS SEÇÕES (ver
+        # `engine_rules.selo_do_volume_por_secoes`). Mesma porta, prova própria:
+        # o m³ fica fora de `selo_com_prova_da_geometria` de propósito.
+        # 🛑 VOLUME_DAS_SECOES_LEVA_SELO nasce DESLIGADA: em 0 só conta quantas
+        # linhas a prova alcança e por que as outras ficam de fora.
+        try:
+            try:
+                _vols_sv = list(_indice_geom.get("volume") or [])
+            except NameError:
+                _vols_sv = []             # job sem CAD
+            if _vols_sv:
+                from engine_rules import (selo_do_volume_por_secoes as _selo_vol,
+                                          PREFIXO_SELO_DA_CHAVE as _PREF_SV)
+                _rv = _selo_vol(all_items, _vols_sv)
+                _liga_sv = _chave_do_job(job_id, "VOLUME_DAS_SECOES_LEVA_SELO") == "1"
+                if _liga_sv:
+                    for _pr in _rv["promovidos"]:
+                        _alvo_sv = all_items[_pr["indice"]]
+                        _alvo_sv.confidence = _selo_medido_com_prova(_pr["motivo"])
+                        _alvo_sv.observations = _PREF_SV + ("%s. " % _pr["motivo"]) + str(
+                            _alvo_sv.observations or "")
+                _log_error("motor:selo-do-volume-por-secoes",
+                           "volumes=%d casam=%d ja_brancas=%d com_marca=%d com_ressalva=%d "
+                           "repetidas=%d provadas=%d liga=%d" % (
+                               len(_vols_sv), _rv["casam"], _rv["ja_brancas"], _rv["com_marca"],
+                               _rv["com_ressalva"], _rv["repetidas"], len(_rv["promovidos"]),
+                               int(_liga_sv)),
+                           job_id, severity="info")
+        except Exception as _esv:
+            print(f"[selo-do-volume] job={job_id}: nao rodou (segue): {_esv}")
+            _log_error("motor:selo-do-volume-por-secoes", f"FALHOU: {_esv}", job_id,
+                       severity="warning")
 
         # ─────────────────────────────────────────────────────────────────
         # 🔑 A TABELA IMPRESSA (22/09/2026) — nível 1 para CONTAGEM, em PDF.

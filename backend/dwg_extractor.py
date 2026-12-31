@@ -14625,6 +14625,10 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
         _vps = _infra.secoes_do_modelo(msp, unit_factor, _hatch_area, _hatch_bbox)
         if _vps:
             _vps["liga"] = int(os.environ.get("VOLUME_POR_SECOES", "0").strip() == "1")
+            # 31/12: 🔑 VOLUME_DAS_SECOES_LEVA_SELO nasce em 0 — em 1 o prompt dá a
+            # observação pronta das linhas de corte e de aterro (`dxf_infra`)
+            _vps["selo"] = int(
+                os.environ.get("VOLUME_DAS_SECOES_LEVA_SELO", "0").strip() == "1")
             metadata["volumes_por_secoes"] = _vps
     except Exception as _evps:
         logger.warning("[volume-por-secoes] falhou (não-fatal): %s", _evps)

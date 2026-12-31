@@ -446,7 +446,7 @@ _TITULO = "VOLUME DE TERRAPLENAGEM PELAS SEÇÕES TRANSVERSAIS"
 @pytest.mark.parametrize("valor", [None, "0", "", "sim", "true"])
 def test_chave_em_0_so_o_registro(tmp_path, monkeypatch, valor):
     ex = _extrai(tmp_path, monkeypatch, valor)
-    assert ex.metadata["volumes_por_secoes"] == dict(_REG, liga=0)
+    assert ex.metadata["volumes_por_secoes"] == dict(_REG, liga=0, selo=0)
     p = ex.to_structured_prompt()
     assert _TITULO not in p and "volumes_por_secoes" not in p
     # o prompt é o mesmo do arquivo sem a régua
@@ -459,7 +459,7 @@ def test_chave_em_0_so_o_registro(tmp_path, monkeypatch, valor):
 def test_chave_em_1_a_secao_entra_no_prompt_e_o_resto_fica_igual(tmp_path, monkeypatch):
     antes = _extrai(tmp_path, monkeypatch, "0")
     ex = _extrai(tmp_path, monkeypatch, "1")
-    assert ex.metadata["volumes_por_secoes"] == dict(_REG, liga=1)
+    assert ex.metadata["volumes_por_secoes"] == dict(_REG, liga=1, selo=0)
     assert _resto(ex) == _resto(antes)
     p, p0 = ex.to_structured_prompt(), antes.to_structured_prompt()
     assert "  6 seções em 100.00 m: CORTE = 1500 m³; ATERRO = 400 m³" in p
@@ -471,13 +471,13 @@ def test_chave_em_1_a_secao_entra_no_prompt_e_o_resto_fica_igual(tmp_path, monke
 def test_sem_a_prova_da_escala_o_registro_diz_e_o_prompt_nao_recebe(tmp_path, monkeypatch):
     ex = _extrai(tmp_path, monkeypatch, "1", com_pontos=False)
     assert ex.metadata["volumes_por_secoes"] == dict(
-        _REG, liga=1, provadas=0, escala_h=None, escala_v=None)
+        _REG, liga=1, selo=0, provadas=0, escala_h=None, escala_v=None)
     assert _TITULO not in ex.to_structured_prompt()
 
 
 def test_a_linha_de_chamada_num_layer_irmao_do_texto_tambem_prova(tmp_path, monkeypatch):
     ex = _extrai(tmp_path, monkeypatch, "0", layer_da_chamada="ST-PONTO-LINHA")
-    assert ex.metadata["volumes_por_secoes"] == dict(_REG, liga=0)
+    assert ex.metadata["volumes_por_secoes"] == dict(_REG, liga=0, selo=0)
     # 🧪 CONTROLE: num layer sem parentesco a linha não é chamada de rótulo
     ex = _extrai(tmp_path, monkeypatch, "0", layer_da_chamada="OUTRA-COISA")
     assert ex.metadata["volumes_por_secoes"]["provadas"] == 0
@@ -487,7 +487,7 @@ def test_o_desenho_em_centimetro_passa_pelo_extrator_com_o_fator_dele(tmp_path, 
     # com os pontos, a prova da escala dá o mesmo registro do desenho em metros
     ex = _extrai(tmp_path, monkeypatch, "0", e=100.0)
     assert float(ex.metadata["fator_para_metros"]) == 0.01
-    assert ex.metadata["volumes_por_secoes"] == dict(_REG, liga=0)
+    assert ex.metadata["volumes_por_secoes"] == dict(_REG, liga=0, selo=0)
     # sem os pontos vale o fator do arquivo: o volume é o mesmo, não provado
     ex = _extrai(tmp_path, monkeypatch, "0", e=100.0, com_pontos=False)
     r = ex.metadata["volumes_por_secoes"]
@@ -546,7 +546,7 @@ def test_a_leitura_que_desiste_deixa_dito_com_o_que_ficou(tmp_path, monkeypatch)
         ex = _extrai(tmp_path, monkeypatch, valor)
         assert ex.metadata["volumes_por_secoes"] == {
             "desistiu": 1, "hachuras": 7, "titulos": 6, "molduras": 1, "pontos": 24,
-            "liga": int(valor)}
+            "liga": int(valor), "selo": 0}
         assert _TITULO not in ex.to_structured_prompt()
         assert main._volume_por_secoes_resumo(ex) == (
             "liga=%s desistiu=1 hachuras=7 titulos=6 molduras=1 pontos=24" % valor)

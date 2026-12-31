@@ -879,30 +879,106 @@ def secoes_do_modelo(msp, fator, area_da_hachura=None, caixa_da_hachura=None) ->
                    "molduras": len(molduras), "pontos": len(pontos)}
 
 
-def linhas_do_volume_por_secoes(reg) -> list:
-    """A seção do prompt (só com a chave ligada), ou [] quando o registro não
-    tem TODAS as seções provadas, tem seção faltando no meio, tem moldura com
-    hachura que ficou sem posição (sem título, ou com dois) ou tem a mesma
-    posição em duas molduras com áreas que mexem no volume mais que
+#: 31/12: até quanto a incerteza das seções repetidas pode pesar num volume pra
+#: ele ainda PROVAR o selo — a mesma folga com que a chave do selo aceita que a
+#: linha e a medição são o mesmo número (`engine_rules._bate`, 0,5%). Entre isto
+#: e `TOL_REPETIDA` o volume entra no prompt, mas fica estimado.
+TOL_SELO_DO_VOLUME = 0.005
+
+
+def _volume_que_fecha(reg):
+    """(n, corte, aterro, repetidas, incerteza do corte, incerteza do aterro) do
+    registro em que a leitura FECHA, ou None: todas as seções provadas, nenhuma
+    faltando no meio, nenhuma moldura com hachura sem posição (sem título, ou
+    com dois) e a mesma posição em duas molduras sem mexer no volume mais que
     `TOL_REPETIDA`."""
     r = dict(reg or {})
     n = int(r.get("secoes") or 0)
     if (n < MIN_SECOES or int(r.get("provadas") or 0) != n or int(r.get("saltos") or 0)
             or int(r.get("sem_titulo") or 0) or int(r.get("titulo_duplo") or 0)):
-        return []
+        return None
     corte, aterro = float(r.get("corte_m3") or 0), float(r.get("aterro_m3") or 0)
-    ressalva = ""
     rep = int(r.get("repetidas") or 0)
+    ic = ia = 0.0
     if rep:
         if "incerteza_corte_m3" not in r or "incerteza_aterro_m3" not in r:
-            return []
+            return None
         ic, ia = float(r["incerteza_corte_m3"] or 0), float(r["incerteza_aterro_m3"] or 0)
         if ic > TOL_REPETIDA * corte or ia > TOL_REPETIDA * aterro:
-            return []
-        if ic > 0 or ia > 0:
-            ressalva = (" (%d seção(ões) aparecem duas vezes no desenho, com áreas diferentes; os "
-                        "volumes usam o meio das duas e podem variar ± %.0f m³ no corte e ± %.0f "
-                        "m³ no aterro)" % (rep, ic, ia))
+            return None
+    return n, corte, aterro, rep, ic, ia
+
+
+def frase_da_prova_do_volume(tipo, m3, secoes, incerteza=0.0, repetidas=0) -> str:
+    """A observação que a linha de corte (ou a de aterro) leva quando o volume
+    pode ganhar o selo (chave VOLUME_DAS_SECOES_LEVA_SELO).
+
+    🩸 31/12 (avaliações no arquivo real, job ba56dfbd): com as palavras dela a
+    IA escreveu "margem de variação ± N m³ por seções duplicadas" e citou o
+    layer do eixo nas duas linhas — "duplicadas" é palavra que a chave do selo
+    lê como dúvida do número, e o layer repetido fez a regra da sobreposição
+    acusar o aterro de duplicar o corte. A frase vai PRONTA: sem layer, e a
+    folga das seções repetidas dita sem palavra de dúvida."""
+    extra = ""
+    if int(repetidas or 0) and float(incerteza or 0) > 0:
+        extra = "; ± %.0f m³, %d seção(ões) desenhada(s) duas vezes" % (
+            float(incerteza), int(repetidas))
+    return "Fonte: volume pelas seções transversais, %s = %.0f m³ (%d seções%s)" % (
+        str(tipo).upper(), float(m3), int(secoes), extra)
+
+
+def provas_do_volume_por_secoes(reg) -> list:
+    """[(tipo, m³, detalhe)] — os volumes que PROVAM o selo de uma linha em m³:
+    a leitura ligada, fechada (`_volume_que_fecha`) e com a incerteza das seções
+    repetidas dentro de `TOL_SELO_DO_VOLUME`. `tipo` é "corte" ou "aterro";
+    volume zero não prova nada. [] em qualquer outro caso."""
+    r = dict(reg or {})
+    if not r.get("liga"):
+        return []
+    f = _volume_que_fecha(r)
+    if not f:
+        return []
+    n, corte, aterro, rep, ic, ia = f
+    out = []
+    for tipo, v, inc in (("corte", corte, ic), ("aterro", aterro, ia)):
+        if v <= 0 or inc > TOL_SELO_DO_VOLUME * v:
+            continue
+        det = "%d seções" % n
+        if rep and inc > 0:
+            det += "; ± %.0f m³" % inc
+        out.append((tipo, round(v, 1), det))
+    return out
+
+
+def linhas_do_volume_por_secoes(reg) -> list:
+    """A seção do prompt (só com a chave ligada), ou [] quando a leitura não
+    fecha (`_volume_que_fecha`).
+
+    31/12: com `selo` no registro (chave VOLUME_DAS_SECOES_LEVA_SELO, lida no
+    filho como `liga`), cada volume que prova o selo leva a observação PRONTA
+    (`frase_da_prova_do_volume`); a ressalva das seções repetidas só fica no
+    resumo quando algum volume não prova. Sem `selo` o texto é o de sempre."""
+    f = _volume_que_fecha(reg)
+    if not f:
+        return []
+    n, corte, aterro, rep, ic, ia = f
+    r = dict(reg or {})
+    ressalva = ""
+    if rep and (ic > 0 or ia > 0):
+        ressalva = (" (%d seção(ões) aparecem duas vezes no desenho, com áreas diferentes; os "
+                    "volumes usam o meio das duas e podem variar ± %.0f m³ no corte e ± %.0f "
+                    "m³ no aterro)" % (rep, ic, ia))
+    prontas = []
+    if r.get("selo"):
+        provas = provas_do_volume_por_secoes(dict(r, liga=1))
+        inc = {"corte": ic, "aterro": ia}
+        for tipo, v, _det in provas:
+            prontas.append(
+                "  → observação da linha de %s, copiada como está, sem citar layer, sem mudar o "
+                "número e sem acrescentar ressalva: \"%s\"" % (
+                    tipo.upper(), frase_da_prova_do_volume(tipo, v, n, inc[tipo], rep)))
+        if len(provas) == sum(1 for v in (corte, aterro) if v > 0):
+            ressalva = ""
     return [
         "VOLUME DE TERRAPLENAGEM PELAS SEÇÕES TRANSVERSAIS (área de corte e de aterro de cada "
         "seção × distância entre seções, pela semi-soma; a escala de cada seção foi conferida "
@@ -911,4 +987,4 @@ def linhas_do_volume_por_secoes(reg) -> list:
             n, float(r.get("extensao_m") or 0), corte, aterro, ressalva),
         "  → use estes dois volumes como MEDIDOS, em linhas separadas de corte e de aterro; não "
         "estime o volume por área média × extensão.",
-    ]
+    ] + prontas

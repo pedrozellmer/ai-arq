@@ -10704,6 +10704,105 @@ def selo_com_prova_da_geometria(items, indice):
     return promovidos
 
 
+#: 31/12/2026 — O SELO DO VOLUME PELAS SEÇÕES TRANSVERSAIS.
+#: `_PROVA_POR_UNIDADE` deixa o m³ de fora porque volume era sempre área ×
+#: espessura lida de texto. O volume de terraplenagem pelas seções
+#: (`dxf_infra.volumes_por_secoes`) é outra conta: a ÁREA de corte e de aterro
+#: de cada seção é medida na hachura, a escala de cada seção é provada pelos
+#: rótulos de distância e cota dos pontos, e a distância entre seções vem da
+#: posição escrita no título de cada uma (estaca ou km) — conferida por não
+#: faltar nenhuma no meio. 🪤 A distância É lida de texto: por isso a prova tem
+#: régua e chave próprias, e o motivo que vai pra observação diz isso.
+_UNIDADES_DE_VOLUME = {"m³", "m3", "m^3"}
+_RE_CITA_SECOES_TRANSVERSAIS = _re.compile(r"se[çc][õo]es\s+transversais", _re.IGNORECASE)
+
+
+def prova_do_volume_por_secoes(quantity, unit, obs, volumes) -> str:
+    """A linha em m³ é um dos volumes que a leitura das seções provou? Devolve
+    o motivo, ou "".
+
+    `volumes` = [(tipo, m³, detalhe)] de `dxf_infra.provas_do_volume_por_secoes`.
+    🔑 Três condições: unidade de volume, a observação cita as seções
+    transversais (a fonte) e a quantidade bate com EXATAMENTE um dos volumes —
+    corte e aterro iguais não dizem qual dos dois a linha é."""
+    if str(unit or "").strip().lower() not in _UNIDADES_DE_VOLUME:
+        return ""
+    t = str(obs or "")
+    if not _RE_CITA_SECOES_TRANSVERSAIS.search(t) or _RE_ADOCAO.search(t):
+        return ""
+    casam = set()
+    try:
+        for tipo, v, det in (volumes or []):
+            if _bate(quantity, v):
+                casam.add((str(tipo), round(float(v), 1), str(det)))
+    except (TypeError, ValueError):
+        return ""
+    if len(casam) != 1:
+        return ""
+    tipo, v, det = next(iter(casam))
+    return ("volume de %s pelas seções transversais = %.0f m³ (%s; a área de cada seção medida "
+            "na hachura, a distância entre seções pela posição escrita em cada uma)" % (
+                tipo, v, det))
+
+
+def selo_do_volume_por_secoes(items, volumes) -> dict:
+    """As linhas de corte e de aterro que o volume pelas seções prova.
+
+    Devolve {casam, ja_brancas, com_marca, com_ressalva, repetidas, promovidos}
+    — `promovidos` no formato de `selo_com_prova_da_geometria` ([{indice,
+    descricao, unidade, motivo}]). Não altera item nenhum: quem promove é a
+    porta (`_selo_medido_com_prova`, no main), e só com a chave ligada.
+
+    🔑 Anda só pra cima e só com prova, como a chave do selo: linha do CAD,
+    laranja, com número, sem marca de rebaixamento e sem dúvida do número na
+    observação. 🪤 Um volume, UMA linha: duas linhas com o mesmo volume (a IA
+    repetiu o total em cada categoria de material) não sobem — uma delas é
+    cópia e não dá pra saber qual."""
+    r = {"casam": 0, "ja_brancas": 0, "com_marca": 0, "com_ressalva": 0,
+         "repetidas": 0, "promovidos": []}
+    por_motivo, aptas = {}, []
+    for i, it in enumerate(items or []):
+        if str(_campo_do_item(it, "origem", "") or "").strip().lower() != "dxf_geom":
+            continue
+        try:
+            q = float(_campo_do_item(it, "quantity", 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        if q <= 0:
+            continue
+        obs = str(_campo_do_item(it, "observations", "") or "")
+        motivo = prova_do_volume_por_secoes(q, _campo_do_item(it, "unit", ""), obs, volumes)
+        if not motivo:
+            continue
+        r["casam"] += 1
+        por_motivo[motivo] = por_motivo.get(motivo, 0) + 1
+        selo = _campo_do_item(it, "confidence", "")
+        selo = str(getattr(selo, "value", selo) or "").strip().lower()
+        if selo == "confirmado":
+            r["ja_brancas"] += 1
+            continue
+        if selo != "estimado":
+            continue
+        if marca_de_rebaixamento(obs):
+            r["com_marca"] += 1
+            continue
+        if ressalva_do_numero(obs):
+            r["com_ressalva"] += 1
+            continue
+        aptas.append((i, it, motivo))
+    for i, it, motivo in aptas:
+        if por_motivo.get(motivo) != 1:
+            r["repetidas"] += 1
+            continue
+        r["promovidos"].append({
+            "indice": i,
+            "descricao": str(_campo_do_item(it, "description", "") or "")[:60],
+            "unidade": str(_campo_do_item(it, "unit", "") or "").strip(),
+            "motivo": motivo,
+        })
+    return r
+
+
 def contagem_com_bloco_citado(items, indice):
     """SÓ CONTA — não promove, não rebaixa, não altera item nenhum.
 
