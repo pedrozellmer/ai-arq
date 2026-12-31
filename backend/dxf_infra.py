@@ -276,6 +276,29 @@ def trechos_e_rotulos(walls, texts) -> tuple:
     return tr, rot
 
 
+def provas_do_comprimento_por_diametro(reg) -> list:
+    """[(layer, metros)] que a chave do selo aceita como MEDIDOS: o comprimento
+    de cada diâmetro de cada rede. [] com a chave desligada.
+
+    🔑 A chave do selo só promove a linha cuja quantidade é um número que o
+    motor mediu NO layer que a linha cita — e até aqui o único número do layer
+    era o total. Sem isto a linha "por diâmetro" nunca bateria e sairia sempre
+    estimada. O comprimento SEM rótulo não entra: esse fica estimado."""
+    r = dict(reg or {})
+    if not r.get("liga"):
+        return []
+    out = []
+    for lay, d in dict(r.get("layers") or {}).items():
+        for _diam, v in dict(dict(d or {}).get("por_diametro") or {}).items():
+            try:
+                v = float(v)
+            except (TypeError, ValueError):
+                continue
+            if v > 0:
+                out.append((str(lay), round(v, 2)))
+    return out
+
+
 def linhas_do_comprimento_por_diametro(reg) -> list:
     """A seção do prompt (só com a chave ligada), ou [] sem layer amarrado."""
     layers = dict((reg or {}).get("layers") or {})
@@ -294,8 +317,9 @@ def linhas_do_comprimento_por_diametro(reg) -> list:
     # 🪤 sem "layer <palavra>" no texto: a régua que lê a observação da linha
     # (`_LAYER_RE`, main.py) tomaria a palavra seguinte por nome de layer
     out.append("  → para estas redes abra UMA LINHA POR DIÂMETRO, com o comprimento acima (medido), "
-               "em vez de uma linha só com o total. O comprimento sem rótulo vai em linha "
-               "própria, sem diâmetro, como ESTIMADO.")
+               "em vez de uma linha só com o total, e cite na observação o nome da rede como "
+               "está acima. O comprimento sem rótulo vai em linha própria, sem diâmetro, como "
+               "ESTIMADO.")
     return out
 
 

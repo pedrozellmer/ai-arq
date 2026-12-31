@@ -170,8 +170,8 @@ def test_trecho_com_dois_diametros_nao_e_de_nenhum():
 
 
 def test_um_rotulo_que_casou_com_a_guia_nao_faz_dela_um_tubo():
-    # só UM trecho amarrado no layer: fora
-    tr = [("GUIA", ((0, 0), (15, 0)), 15.0), ("GUIA", ((0, 6), (15, 6)), 15.2)]
+    # só UM trecho amarrado no layer (e ele é a maior parte do layer): fora
+    tr = [("GUIA", ((0, 0), (15, 0)), 15.0), ("GUIA", ((0, 6), (9, 6)), 9.0)]
     r = inf.comprimento_por_diametro(tr, [(7, -1, 400, 15.0)])
     assert r["layers"] == {} and r["fora"] == 1 and r["amarrados"] == 0
     # dois amarrados que somam menos da metade do layer: fora
@@ -207,6 +207,22 @@ def test_arquivo_grande_demais_a_regua_desiste_e_diz(monkeypatch):
     # 🧪 CONTROLE: com o teto uma conta acima, mede
     monkeypatch.setattr(inf, "MAX_COMPARACOES", 5)
     assert inf.comprimento_por_diametro(_rede(), _rotulos()) == dict(_CONT, layers={"REDE": _REDE})
+
+
+def test_sem_rotulo_com_comprimento_os_trechos_nem_sao_montados():
+    class _T:
+        def __init__(self, text, position):
+            self.text, self.position = text, position
+
+    class _W:
+        layer, length, start, end, pontos, peso = "REDE", 15.0, (0, 0), (15, 0), (), 1.0
+
+    # só diâmetro: o custo de montar os trechos não é pago
+    tr, rot = inf.trechos_e_rotulos([_W()], [_T("Ø100", (1, 1)), _T("PVC Ø 75mm", (2, 2))])
+    assert tr == [] and rot == [(1.0, 1.0, 100, None), (2.0, 2.0, 75, None)]
+    # 🧪 CONTROLE: com um rótulo de comprimento, monta
+    tr, rot = inf.trechos_e_rotulos([_W()], [_T("Ø100", (1, 1)), _T("Ø 400mm 15.00m", (7, 1))])
+    assert tr == [("REDE", ((0, 0), (15, 0)), 15.0, 1.0)] and len(rot) == 2
 
 
 def test_nunca_levanta():
@@ -288,9 +304,38 @@ def test_chave_em_1_a_secao_entra_no_prompt_e_o_resto_fica_igual(tmp_path, monke
     # a seção é a única diferença, e fica logo depois dos comprimentos
     novas = [ln for ln in p.split("\n") if ln not in p0.split("\n")]
     assert len(novas) == 3 and novas[0].startswith(_TITULO)
+    assert "cite na observação o nome da rede" in novas[2]
     assert p.index("COMPRIMENTOS POR LAYER:") < p.index(_TITULO)
     # 🪤 o texto não põe palavra depois de "layer" (a régua da observação a leria)
     assert not any("layer" in ln.lower() for ln in novas)
+
+
+def test_com_a_chave_ligada_o_comprimento_de_cada_diametro_prova_o_selo(tmp_path, monkeypatch):
+    import engine_rules as er
+    ex = _extrai(tmp_path, monkeypatch, "1")
+    provas = inf.provas_do_comprimento_por_diametro(ex.metadata["comprimento_por_diametro"])
+    assert provas == [("REDE-PLUVIAL", 29.6), ("REDE-PLUVIAL", 24.7)]
+    obs = "Comprimento por diâmetro, rede REDE-PLUVIAL, Ø400 (2 trechos)"
+    assert er.prova_da_geometria(29.6, "m", obs, {"comprimento": provas})
+    assert er.prova_da_geometria(24.7, "m", obs, {"comprimento": provas})
+    # o comprimento sem rótulo e o total do layer não provam por aqui
+    assert not er.prova_da_geometria(8.3, "m", obs, {"comprimento": provas})
+    assert not er.prova_da_geometria(62.6, "m", obs, {"comprimento": provas})
+    # nem a linha que não cita a rede
+    assert not er.prova_da_geometria(29.6, "m", "Ø400, 2 trechos", {"comprimento": provas})
+    # 🧪 CONTROLE: com a chave em 0 nada entra no índice
+    ex0 = _extrai(tmp_path, monkeypatch, "0")
+    assert inf.provas_do_comprimento_por_diametro(ex0.metadata["comprimento_por_diametro"]) == []
+    assert inf.provas_do_comprimento_por_diametro(None) == []
+    assert inf.provas_do_comprimento_por_diametro({"liga": 1, "layers": {"X": {"por_diametro": {"1": "a"}}}}) == []
+    # e o motor põe no índice da chave do selo, uma vez só, respeitando as
+    # mesmas exclusões do total do layer
+    with open(os.path.join(os.path.dirname(_AQUI), "main.py"), encoding="utf-8") as f:
+        fonte = f.read()
+    assert fonte.count("in _provas_cpd(") == 1
+    trecho = fonte[fonte.index("in _provas_cpd("):][:700]
+    assert "_cinza_ig" in trecho and "_nao_prova_ig" in trecho and "_layer_sem_nome(_lyr)" in trecho
+    assert '_indice_geom["comprimento"].append' in trecho
 
 
 def test_CONTROLE_sem_rotulo_com_comprimento_nao_ha_registro_nem_secao(tmp_path, monkeypatch):

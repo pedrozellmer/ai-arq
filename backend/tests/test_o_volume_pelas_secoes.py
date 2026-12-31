@@ -180,6 +180,13 @@ def test_o_titulo_e_da_moldura_mais_perto_e_a_secao_sem_titulo_e_contada():
     # 🧪 CONTROLE: a 0,45 de uma e 0,55 da outra (menos de 1,5×), de nenhuma
     t2 = [(x, 16.45, a, b) for x, _y, a, b in t]
     assert inf.volumes_por_secoes(m + m2, t2, h, p) == {}
+    # o título tem que estar colado: a 3,9 da moldura (¼ da altura é 4) ainda é
+    # dela; a 4,1 não é de nenhuma
+    m, t, h, p = _dados()
+    perto = [(x, 19.9, a, b) for x, _y, a, b in t]
+    assert inf.volumes_por_secoes(m, perto, h, p) == _REG
+    longe = [(x, 20.1, a, b) for x, _y, a, b in t]
+    assert inf.volumes_por_secoes(m, longe, h, p) == {}
     # moldura com hachura e sem título: fica fora, é contada e o prompt não recebe
     m, t, h, p = _dados()
     r = inf.volumes_por_secoes(m, t[:2] + t[3:], h, p)
@@ -379,6 +386,42 @@ def test_a_linha_de_chamada_num_layer_irmao_do_texto_tambem_prova(tmp_path, monk
     # 🧪 CONTROLE: num layer sem parentesco a linha não é chamada de rótulo
     ex = _extrai(tmp_path, monkeypatch, "0", layer_da_chamada="OUTRA-COISA")
     assert ex.metadata["volumes_por_secoes"]["provadas"] == 0
+
+
+def test_cada_secao_do_prompt_obedece_a_sua_chave(tmp_path, monkeypatch):
+    rede = {"liga": 0, "layers": {"REDE": {"total_m": 60.0, "por_diametro": {"400": 40.0},
+                                           "trechos": {"400": 2}, "sem_rotulo_m": 20.0,
+                                           "sem_rotulo_trechos": 1}}}
+    # volume ligado, comprimento desligado: só a seção do volume
+    ex = _extrai(tmp_path, monkeypatch, "1")
+    ex.metadata["comprimento_por_diametro"] = dict(rede)
+    p = ex.to_structured_prompt()
+    assert _TITULO in p and "COMPRIMENTO POR DIÂMETRO" not in p
+    # comprimento ligado, volume desligado: só a do comprimento
+    ex = _extrai(tmp_path, monkeypatch, "0")
+    ex.metadata["comprimento_por_diametro"] = dict(rede, liga=1)
+    p = ex.to_structured_prompt()
+    assert _TITULO not in p and "COMPRIMENTO POR DIÂMETRO" in p
+    # 🧪 CONTROLE: as duas ligadas, as duas seções
+    ex = _extrai(tmp_path, monkeypatch, "1")
+    ex.metadata["comprimento_por_diametro"] = dict(rede, liga=1)
+    p = ex.to_structured_prompt()
+    assert _TITULO in p and "COMPRIMENTO POR DIÂMETRO" in p
+
+
+def test_arquivo_sem_hachura_de_corte_ou_aterro_nao_paga_a_leitura_dos_textos(tmp_path, monkeypatch):
+    lidos = []
+    original = inf._texto_e_posicao
+
+    def conta(e):
+        lidos.append(1)
+        return original(e)
+    monkeypatch.setattr(inf, "_texto_e_posicao", conta)
+    _extrai(tmp_path, monkeypatch, "0", com_hachura=False)
+    assert lidos == []
+    # 🧪 CONTROLE: com as hachuras, os 30 textos da folha são lidos
+    _extrai(tmp_path, monkeypatch, "0")
+    assert len(lidos) == 30
 
 
 def test_CONTROLE_folha_sem_hachura_de_corte_ou_aterro_nao_tem_registro(tmp_path, monkeypatch):

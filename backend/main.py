@@ -19181,6 +19181,22 @@ def process_job(job_id: str, file_paths: list[str], work_dir: str,
                                 if str(_lyr).strip().upper() in _nao_prova_ig or _layer_sem_nome(_lyr):
                                     continue
                                 _indice_geom["comprimento"].append((str(_lyr), round(float(_c), 2)))
+                            # 31/12: com COMPRIMENTO_POR_DIAMETRO ligada, o comprimento
+                            # de cada diâmetro (os trechos que o rótulo amarrou) também
+                            # prova — o único número do layer era o total, e a linha
+                            # "por diâmetro" nunca bateria. Em 0 a lista vem vazia.
+                            try:
+                                from dxf_infra import (
+                                    provas_do_comprimento_por_diametro as _provas_cpd)
+                                for _lyr, _c in _provas_cpd(
+                                        (extraction.metadata or {}).get("comprimento_por_diametro")):
+                                    if _lyr in _cinza_ig:
+                                        continue
+                                    if str(_lyr).strip().upper() in _nao_prova_ig or _layer_sem_nome(_lyr):
+                                        continue
+                                    _indice_geom["comprimento"].append((str(_lyr), round(float(_c), 2)))
+                            except Exception as _epc:
+                                print(f"[comprimento-por-diametro] indice falhou (nao-fatal): {_epc}")
                             # 🩸 19/10: layer desligado/congelado não prova m² (não sai
                             # na prancha) — o comprimento já sai por `_nao_prova_ig`
                             _desl_ig = {str(_k).strip().upper() for _k in
