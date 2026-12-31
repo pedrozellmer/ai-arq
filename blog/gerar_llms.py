@@ -148,6 +148,9 @@ LINHAS = {
     'unidade-na-planilha-de-quantitativos-cinco-conferencias': ('Montar e conferir a planilha',
         'A unidade na planilha de quantitativos: cinco conferências antes de entregar',
         'cinco conferências na coluna de unidade, cada uma com a fórmula ou o gesto: linha sem unidade, a mesma unidade escrita de dois jeitos, número de outra grandeza (metro em linha de metro quadrado), conversão de cm² pra m² e a unidade do preço de referência comparada com a da linha.'),
+    'revisao-na-planilha-de-quantitativos-cinco-conferencias': ('Montar e conferir a planilha',
+        'A revisão na planilha de quantitativos: cinco conferências antes de entregar',
+        'cinco conferências sobre a revisão do projeto, cada uma com a fórmula ou o gesto: de qual arquivo e revisão a planilha saiu, o carimbo da prancha comparado com a planilha, o que mudou no desenho (DWG Compare), o que mudou e o que entrou na planilha (PROCV) e o que saiu (CONT.SE).'),
 }
 
 

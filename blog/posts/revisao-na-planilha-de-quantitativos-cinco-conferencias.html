@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+<title>A revisão na planilha de quantitativos: cinco conferências antes de entregar</title>
+<meta name="description" content="A planilha pode estar certa pra um desenho que já mudou. Cinco conferências: de qual arquivo e revisão ela saiu, o carimbo contra a planilha, o que mudou no desenho, o que mudou e entrou na planilha, e o que saiu.">
+<meta name="keywords" content="revisão do projeto na planilha de quantitativos, comparar duas planilhas excel procv, comparar revisões dwg, dwg compare autocad, o que mudou entre revisões do projeto, atualizar quantitativo depois da revisão, conferir planilha de orçamento">
+<meta name="author" content="AI.arq">
+
+<link rel="canonical" href="https://ai.arq.br/blog/posts/revisao-na-planilha-de-quantitativos-cinco-conferencias.html">
+<meta name="robots" content="noindex, follow">
+<link rel="icon" type="image/x-icon" href="/favicon-v2.ico">
+
+<!-- Open Graph -->
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://ai.arq.br/blog/posts/revisao-na-planilha-de-quantitativos-cinco-conferencias.html">
+<meta property="og:title" content="A revisão na planilha de quantitativos: cinco conferências antes de entregar">
+<meta property="og:description" content="A planilha pode estar certa pra um desenho que já mudou. Cinco conferências: de qual arquivo e revisão ela saiu, o carimbo contra a planilha, o que mudou no desenho, o que mudou e entrou na planilha, e o que saiu.">
+<meta property="og:image" content="https://ai.arq.br/blog/og/revisao-na-planilha-de-quantitativos-cinco-conferencias.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:site_name" content="AI.arq">
+<meta property="article:published_time" content="2027-01-24T10:00:00-03:00">
+<meta property="article:author" content="AI.arq">
+<meta property="article:section" content="Quantitativos">
+
+<!-- Twitter -->
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="A revisão na planilha de quantitativos: cinco conferências antes de entregar">
+<meta name="twitter:description" content="A planilha pode estar certa pra um desenho que já mudou. Cinco conferências: de qual arquivo e revisão ela saiu, o carimbo contra a planilha, o que mudou no desenho, o que mudou e entrou na planilha, e o que saiu.">
+<meta name="twitter:image" content="https://ai.arq.br/blog/og/revisao-na-planilha-de-quantitativos-cinco-conferencias.png">
+
+<!-- Data agendada (lida por JS pra esconder antes da hora) -->
+<meta name="publish-date" content="2027-01-24">
+
+<link rel="stylesheet" href="/tailwind.min.css">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap" rel="stylesheet">
+
+<style>
+  body { font-family: 'Inter', sans-serif; }
+  .gradient-main { background: linear-gradient(135deg, #4f46e5 0%, #06b6d4 100%); }
+  .gradient-text { background: linear-gradient(135deg, #4f46e5 0%, #06b6d4 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+  .prose-aiarq h2 { font-size: 1.75rem; font-weight: 700; color: #0f172a; margin-top: 2.5rem; margin-bottom: 1rem; line-height: 1.3; }
+  .prose-aiarq h3 { font-size: 1.25rem; font-weight: 600; color: #1e293b; margin-top: 2rem; margin-bottom: .75rem; }
+  .prose-aiarq p { font-size: 1.0625rem; line-height: 1.75; color: #334155; margin-bottom: 1.25rem; }
+  .prose-aiarq ul, .prose-aiarq ol { margin-bottom: 1.5rem; padding-left: 1.75rem; }
+  .prose-aiarq ul li { font-size: 1.0625rem; line-height: 1.75; color: #334155; margin-bottom: .5rem; list-style: disc; }
+  .prose-aiarq ol li { font-size: 1.0625rem; line-height: 1.75; color: #334155; margin-bottom: .5rem; list-style: decimal; }
+  .prose-aiarq strong { color: #0f172a; font-weight: 600; }
+  .prose-aiarq a { color: #4f46e5; text-decoration: underline; }
+  .prose-aiarq a:hover { color: #4338ca; }
+  /* Cards de download: tira sublinhado e força cor do gray-900 */
+  .prose-aiarq .aiarq-dl-btn { text-decoration: none !important; color: #111827 !important; }
+  .prose-aiarq .aiarq-dl-btn:hover { text-decoration: none !important; }
+  /* 11/10/2026 — tabela, resposta curta e ponte. CSS próprio de propósito: o tailwind.min.css é um
+     build fechado, e classe nova que ele não tem sairia sem estilo nenhum, calada. */
+  .prose-aiarq .aiarq-tabela { overflow-x: auto; margin: 1.5rem 0; }
+  .prose-aiarq table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+  .prose-aiarq th, .prose-aiarq td { border: 1px solid #e2e8f0; padding: .55rem .75rem; text-align: left;
+    vertical-align: top; line-height: 1.5; color: #334155; }
+  .prose-aiarq thead th { background: #f1f5f9; color: #0f172a; font-weight: 600; }
+  .prose-aiarq tbody td:first-child { font-weight: 600; color: #0f172a; }
+  .prose-aiarq .aiarq-ponte { margin: 2rem 0; padding: 1rem 1.25rem; border: 1px solid #c7d2fe;
+    background: #eef2ff; border-radius: .75rem; }
+  .prose-aiarq .aiarq-ponte p { margin: 0; font-size: 1rem; line-height: 1.6; color: #312e81; }
+  .prose-aiarq .aiarq-ponte a { font-weight: 600; color: #4338ca; white-space: nowrap; }
+  .aiarq-resposta { margin-bottom: 2rem; padding: 1rem 1.25rem; border: 1px solid #e2e8f0;
+    background: #f8fafc; border-radius: .75rem; }
+  .aiarq-resposta .aiarq-resposta-rotulo { font-size: .75rem; font-weight: 600; letter-spacing: .05em;
+    text-transform: uppercase; color: #64748b; margin-bottom: .35rem; }
+  .aiarq-resposta p { font-size: 1.0625rem; line-height: 1.7; color: #1e293b; margin: 0; }
+  /* Bloco de fontes: lista mais densa, sem disc */
+  .aiarq-sources ul li { list-style: none; line-height: 1.5; padding: 0; margin: 0; }
+  .aiarq-sources ul { margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+</style>
+
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Article",
+  "headline": "A revisão na planilha de quantitativos: cinco conferências antes de entregar",
+  "description": "A planilha pode estar certa pra um desenho que já mudou. Cinco conferências: de qual arquivo e revisão ela saiu, o carimbo contra a planilha, o que mudou no desenho, o que mudou e entrou na planilha, e o que saiu.",
+  "datePublished": "2027-01-24T10:00:00-03:00",
+  "dateModified": "2027-01-24T10:00:00-03:00",
+  "author": {
+    "@type": "Organization",
+    "@id": "https://ai.arq.br/#org",
+    "name": "AI.arq",
+    "url": "https://ai.arq.br/",
+    "logo": {
+      "@type": "ImageObject",
+      "url": "https://ai.arq.br/email-logo.png",
+      "width": 512,
+      "height": 512
+    }
+  },
+  "publisher": {
+    "@type": "Organization",
+    "@id": "https://ai.arq.br/#org",
+    "name": "AI.arq",
+    "url": "https://ai.arq.br/",
+    "logo": {
+      "@type": "ImageObject",
+      "url": "https://ai.arq.br/email-logo.png",
+      "width": 512,
+      "height": 512
+    }
+  },
+  "image": "https://ai.arq.br/blog/og/revisao-na-planilha-de-quantitativos-cinco-conferencias.png",
+  "url": "https://ai.arq.br/blog/posts/revisao-na-planilha-de-quantitativos-cinco-conferencias.html",
+  "mainEntityOfPage": {
+    "@type": "WebPage",
+    "@id": "https://ai.arq.br/blog/posts/revisao-na-planilha-de-quantitativos-cinco-conferencias.html"
+  },
+  "keywords": "revisão do projeto na planilha de quantitativos, comparar duas planilhas excel procv, comparar revisões dwg, dwg compare autocad, o que mudou entre revisões do projeto, atualizar quantitativo depois da revisão, conferir planilha de orçamento",
+  "articleSection": "Quantitativos"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "AI.arq",
+      "item": "https://ai.arq.br/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Blog",
+      "item": "https://ai.arq.br/blog/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 3,
+      "name": "A revisão na planilha de quantitativos: cinco conferências antes de entregar",
+      "item": "https://ai.arq.br/blog/posts/revisao-na-planilha-de-quantitativos-cinco-conferencias.html"
+    }
+  ]
+}
+</script>
+</head>
+<body class="bg-white text-gray-900 antialiased">
+
+
+<nav class="sticky top-0 z-50 border-b bg-white/90 backdrop-blur-md">
+  <div class="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
+    <a href="/" class="flex items-center gap-2 no-underline">
+      <div class="flex h-9 w-9 items-center justify-center rounded-lg gradient-main text-white font-bold text-sm">AI</div>
+      <span class="text-xl font-bold text-gray-900">AI<span class="gradient-text">.arq</span></span>
+    </a>
+    <div class="hidden md:flex items-center gap-8 text-sm text-gray-600">
+      <a href="/#como-funciona" class="hover:text-indigo-600 transition">Como Funciona</a>
+      <a href="/precos.html" class="hover:text-indigo-600 transition">Planos</a>
+      <a href="/blog/" class="text-indigo-600 font-medium transition">Blog</a>
+      <a href="/faq.html" class="hover:text-indigo-600 transition">FAQ</a>
+    </div>
+    <div class="flex items-center gap-3">
+      <a href="/login.html" class="text-sm text-gray-600 hover:text-gray-900 px-3 py-2 rounded-lg hover:bg-gray-100 transition">Entrar</a>
+      <a href="/login.html?novo=1" class="text-sm gradient-main text-white px-4 py-2 rounded-lg font-medium transition shadow-sm">Comece Grátis</a>
+    </div>
+  </div>
+</nav>
+
+
+<!-- Guard JS: se publish_date > hoje, redireciona pra /blog -->
+<script>
+(function () {
+  const meta = document.querySelector('meta[name="publish-date"]');
+  if (!meta) return;
+  // 27/09/2026: meia-noite de Brasília, o MESMO relógio do hoje_editorial()
+  // do gerador. Às 10h, o post do dia já estava no ar (deploy das 06h) e
+  // quem abria entre 06h e 10h era mandado de volta pro /blog/.
+  const pubDate = new Date(meta.content + 'T00:00:00-03:00');
+  if (pubDate > new Date()) {
+    document.documentElement.style.display = 'none';
+    window.location.replace('/blog/');
+  }
+})();
+</script>
+
+<article class="mx-auto max-w-3xl px-4 py-12">
+  <!-- Breadcrumb -->
+  <nav class="text-sm text-gray-500 mb-6">
+    <a href="/" class="hover:text-indigo-600">Início</a>
+    <span class="mx-2">›</span>
+    <a href="/blog/" class="hover:text-indigo-600">Blog</a>
+    <span class="mx-2">›</span>
+    <span class="text-gray-700">Quantitativos</span>
+  </nav>
+
+  <!-- Categoria -->
+  <span class="inline-block bg-indigo-100 text-indigo-700 text-xs font-semibold uppercase tracking-wide px-3 py-1 rounded-full mb-4">Quantitativos</span>
+
+  <!-- Título -->
+  <h1 class="text-3xl md:text-4xl font-bold text-gray-900 leading-tight mb-4">A revisão na planilha de quantitativos: cinco conferências antes de entregar</h1>
+
+  <!-- Meta -->
+  <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-500 mb-10 pb-6 border-b">
+    <span>📅 24/01/2027</span>
+    <span>·</span>
+    <span>⏱️ 5 min de leitura</span>
+  </div>
+
+  <div class="aiarq-resposta">
+    <div class="aiarq-resposta-rotulo">Resposta curta</div>
+    <p>Antes de entregar a planilha, confira cinco coisas sobre a revisão do projeto: se a planilha diz de qual arquivo e de qual revisão saiu, se a revisão do carimbo da prancha é a mesma que está escrita na planilha, o que mudou no desenho entre as duas revisões, quais linhas mudaram ou entraram na planilha nova e quais linhas saíram.</p>
+  </div>
+
+  <!-- Intro destacada -->
+  <p class="text-xl text-gray-700 leading-relaxed mb-8 italic">Na <a href="/blog/posts/soma-da-planilha-de-quantitativos-cinco-conferencias.html">primeira semana</a> a conta errava sozinha: a soma. Na <a href="/blog/posts/unidade-na-planilha-de-quantitativos-cinco-conferencias.html">segunda</a>, a conta estava certa e a linha errava: a unidade. Aqui a planilha inteira pode estar certa, só que pra um desenho que já mudou. O levantamento foi feito numa revisão, o projeto ganhou outra, e a planilha ficou na anterior. Nada acusa: a contagem estava certa, a soma fecha e a unidade é a da linha. Serve com ou sem o AI.arq.
+
+Os exemplos usam a coluna B como descrição e a coluna D como quantidade, e duas abas na mesma pasta de trabalho: RevA, com a planilha anterior, e a aba da planilha nova. Troque pelos nomes da sua planilha.</p>
+
+  <!-- Corpo -->
+  <div class="prose-aiarq">
+    <h2>1. De qual arquivo e de qual revisão a planilha saiu</h2><p>A primeira conferência não tem fórmula: é ler o topo da planilha. Ele diz de qual arquivo o levantamento foi feito? Três linhas resolvem, antes de qualquer número:</p><ul><li>o nome do arquivo que foi levantado;</li><li>a revisão escrita no carimbo da prancha, se houver;</li><li>a data em que o arquivo chegou.</li></ul><p>Sem isso, ninguém sabe dizer se aquele total ainda vale, nem quem levantou.</p><p>Uma fórmula ajuda com a outra metade: de qual arquivo de planilha saiu a cópia impressa ou o PDF. =CÉL("nome.arquivo";A1) escreve na célula a pasta, o nome do arquivo e a aba. Ela só mostra alguma coisa depois que a planilha foi salva, e a Microsoft avisa que esse tipo de informação não funciona no Excel pra Web.</p><h2>2. O carimbo da prancha × o que está escrito na planilha</h2><p>Toda vez que chega uma prancha, compare a revisão do carimbo com a que está no topo da planilha. Se forem diferentes, a planilha descreve um desenho que não é mais o que vai pra obra, e as três conferências seguintes dizem o tamanho da diferença.</p><p>Vale também o caminho mais curto: pedir a quem projetou a lista do que mudou entre as duas revisões. A própria ajuda do AutoCAD reconhece o problema: com o projeto andando, fica mais difícil lembrar o que mudou de uma revisão pra outra.</p><h2>3. O que mudou no desenho</h2><p>Com o DWG das duas revisões, o AutoCAD compara um desenho com o outro. É a ferramenta DWG Compare (comando COMPARE, na versão em inglês): você abre o desenho atual e aponta o desenho de comparação. O resultado aparece no desenho aberto, com as diferenças agrupadas dentro de nuvens de revisão e separadas por cor. No padrão:</p><ul><li>verde: o que só existe no desenho atual;</li><li>vermelho: o que só existe no desenho comparado;</li><li>cinza: o que é igual nos dois.</li></ul><p>Um cuidado que a ajuda destaca: layer desligado ou congelado no desenho atual fica fora do resultado da comparação. Ligue os layers antes de comparar, ou a mudança que está num layer desligado não aparece.</p><p>Se você só recebeu PDF, esta conferência não existe. É mais um motivo pra <a href="/blog/posts/como-pedir-arquivo-dwg-a-quem-projetou.html">pedir o DWG a quem projetou</a>, das duas revisões.</p><h2>4. O que mudou e o que entrou na planilha</h2><p>Com a planilha anterior na aba RevA, uma fórmula na planilha nova busca, pra cada linha, a quantidade que ela tinha antes:</p><ul><li><strong>=SEERRO(PROCV(B2;RevA!B:D;3;FALSO);"nova")</strong></li></ul><p>O PROCV procura a descrição da linha (B2) na primeira coluna do intervalo da aba anterior e devolve o que está na terceira coluna dele, a quantidade. O resultado se lê assim:</p><ul><li>o mesmo número da coluna D: a linha não mudou;</li><li>outro número: mudou. No exemplo, a porta P2 tinha 6 na revisão A e tem 8 na B;</li><li>“nova”: a linha não existia na revisão A.</li></ul><p>Com o resultado da busca na coluna E, =SEERRO(D2-E2;"") numa coluna ao lado mostra a diferença das linhas que existiam (no exemplo, 2) e fica vazia nas novas.</p><p>O FALSO no fim é obrigatório. É ele que pede a correspondência exata. Sem ele, o PROCV faz a correspondência aproximada, que supõe a primeira coluna em ordem, e a Microsoft avisa que, fora de ordem, o valor devolvido pode ser inesperado. No nosso teste, procurando uma porta que não existia na revisão A, a fórmula sem o FALSO devolveu 6: a quantidade de outra porta.</p><h2>5. O que saiu da planilha</h2><p>A fórmula anterior só enxerga as linhas da planilha nova. A linha que existia e sumiu precisa da conta ao contrário, feita na aba anterior:</p><ul><li><strong>=CONT.SE(RevB!B:B;B2)</strong> conta quantas vezes a descrição da linha aparece na planilha nova (aqui, na aba RevB).</li></ul><p>Deu 0: a linha saiu. Pode ter sido retirada do projeto, ou esquecida no levantamento novo. As duas hipóteses pedem a mesma coisa: voltar ao desenho.</p><h2>Três armadilhas da comparação</h2><p>A comparação é por texto, e texto engana:</p><ul><li><strong>Espaço no fim.</strong> “Rodapé” e “Rodapé ” (com um espaço sobrando) são textos diferentes pro Excel. No teste, a linha com o espaço apareceu como “nova”. =ARRUMAR(B2) tira os espaços das pontas; compare pela coluna arrumada.</li><li><strong>Descrição repetida.</strong> Se duas linhas têm a mesma descrição, a busca não distingue uma da outra: as duas recebem o mesmo número. =CONT.SE(B:B;B2) maior que 1 acusa a repetição. Compare por um código de item, ou junte a descrição com o ambiente.</li><li><strong>Descrição reescrita.</strong> Se a linha mudou de nome entre as revisões, ela aparece como “nova” de um lado e como linha que saiu do outro. As conferências 4 e 5 juntas mostram o par.</li></ul><h2>Uma página pra guardar</h2><div class="aiarq-tabela"><table><thead><tr><th scope="col">Conferência</th><th scope="col">Fórmula ou gesto</th><th scope="col">O que tem de dar</th></tr></thead><tbody><tr><td>De onde a planilha saiu</td><td>ler o topo: arquivo, revisão, data</td><td>os três escritos</td></tr><tr><td>Carimbo × planilha</td><td>comparar a revisão do carimbo com a do topo</td><td>a mesma</td></tr><tr><td>O que mudou no desenho</td><td>DWG Compare, com os layers ligados</td><td>nuvens só onde você espera mudança</td></tr><tr><td>O que mudou e entrou</td><td>=SEERRO(PROCV(B2;RevA!B:D;3;FALSO);"nova")</td><td>o mesmo número da linha, ou uma mudança que você sabe explicar</td></tr><tr><td>O que saiu</td><td>=CONT.SE(RevB!B:B;B2) na aba anterior</td><td>1, ou uma saída que você sabe explicar</td></tr></tbody></table></div><h2>Onde o AI.arq entra</h2><p>Na planilha do AI.arq, cada linha leva o nome do arquivo de onde saiu, no fim da coluna REF., depois da referência de preço. Com vários arquivos no mesmo projeto, dá pra olhar uma linha sozinha e saber de qual deles ela veio. Dois limites, pra ninguém contar com o que não existe: nome com mais de 35 caracteres sai cortado no fim, e o AI.arq não compara duas revisões. Cada envio é um levantamento novo, e a comparação entre as duas planilhas, com as fórmulas acima, é sua. A revisão final continua sendo de arquiteto ou engenheiro habilitado.</p><p>Antes da planilha vem o arquivo: <a href="/blog/posts/conferir-dwg-dxf-antes-de-levantar-quantitativo.html">Antes de levantar o quantitativo: 10 conferências no DWG e no DXF</a>.</p>
+  </div>
+
+  <!-- Compartilhar (28/08/2026) -->
+  <!-- Por que WhatsApp e copiar link, e NAO comentario nem curtida: o Pedro
+       perguntou os tres. Comentario num blog com poucos leitores por dia deixa
+       secao vazia, que grita "site morto" - mesma razao pela qual a comunidade
+       ficou pra depois. Curtida com contador em 0 ou 1 e pior que contador
+       nenhum. Ja compartilhar nao tem estado: nao precisa de backend, nao tem
+       o que moderar, nao guarda dado de ninguem - e no Brasil e por WhatsApp
+       que conteudo profissional circula.
+       Os dois botoes tem data-track, entao o clique vira evento sozinho pelo
+       ouvinte delegado do aiarq-utils.js (que passou a carregar no blog hoje).
+       Sem isso a gente poria o botao no escuro, como quase aconteceu. -->
+  <div class="mt-12 flex flex-wrap items-center gap-3 border-t border-gray-200 pt-6">
+    <span class="text-sm text-gray-500 font-medium">Achou útil? Compartilhe:</span>
+    <a id="btn-zap" data-track="compartilhar-whatsapp" target="_blank" rel="noopener"
+       href="#"
+       class="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-gray-300 text-sm font-semibold text-gray-700 no-underline hover:bg-gray-50 transition">
+      <svg class="w-4 h-4 text-green-600" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 14.4c-.3-.2-1.7-.9-2-1-.3-.1-.5-.1-.7.1-.2.3-.7 1-.9 1.2-.2.2-.3.2-.6.1-.3-.2-1.2-.5-2.3-1.4-.9-.8-1.4-1.7-1.6-2-.2-.3 0-.5.1-.6l.5-.5c.1-.2.2-.3.3-.5 0-.2 0-.4-.1-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6c-.2 0-.5.1-.8.4-.3.3-1 1-1 2.4s1.1 2.8 1.2 3c.2.2 2.1 3.2 5.1 4.4.7.3 1.3.5 1.7.6.7.2 1.4.2 1.9.1.6-.1 1.7-.7 2-1.4.2-.7.2-1.2.2-1.4-.1-.1-.3-.2-.5-.3z"/><path d="M12 2a10 10 0 00-8.6 15.1L2 22l5-1.3A10 10 0 1012 2zm0 18.2c-1.6 0-3.1-.4-4.4-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1112 20.2z"/></svg>
+      WhatsApp
+    </a>
+    <button type="button" id="btn-copiar" data-track="copiar-link-do-post"
+       class="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-gray-300 text-sm font-semibold text-gray-700 hover:bg-gray-50 transition cursor-pointer">
+      <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+      <span id="txt-copiar">Copiar link</span>
+    </button>
+  </div>
+
+  <!-- CTA -->
+  <div class="mt-12 p-8 rounded-2xl bg-gradient-to-br from-indigo-50 to-cyan-50 border-2 border-indigo-100">
+    <h3 class="text-xl font-bold text-gray-900 mb-3">⚡ Pronto pra acelerar seu trabalho?</h3>
+    <p class="text-gray-700 mb-5">Quer ver na sua prancha? Sobe o DWG ou DXF no AI.arq e receba a planilha de quantitativos por disciplina, com o que veio MEDIDO da geometria separado do que é estimativa. Grátis e ilimitado durante o beta, sem cartão.</p>
+    <div class="flex flex-wrap items-center gap-3">
+      <a href="/login.html?novo=1" data-track="blog-cta-cadastro" class="inline-flex items-center gap-2 gradient-main text-white font-semibold px-6 py-3 rounded-xl no-underline shadow-btn">
+        Começar grátis
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 8l4 4m0 0l-4 4m4-4H3"/></svg>
+      </a>
+      <!-- Caminho de baixo atrito: leitor orgânico que não quer se cadastrar
+           ainda vê a planilha de exemplo (sem login) em vez de bater no muro.
+           11/10/2026: o botão dizia que o quantitativo era de verdade, e a página
+           de destino se declara "EXEMPLO — projeto fictício". Agora diz o que ela é. -->
+      <a href="/exemplo.html" data-track="blog-cta-exemplo" class="inline-flex items-center gap-2 px-6 py-3 rounded-xl border-2 border-indigo-200 text-indigo-700 font-semibold no-underline hover:bg-indigo-50">
+        Ver um quantitativo de exemplo →
+      </a>
+    </div>
+    <p class="mt-3 text-xs text-gray-500">Grátis no beta, quantos projetos quiser. Sem cartão. O exemplo abre sem cadastro.</p>
+  </div>
+
+  
+    <aside class="aiarq-sources mt-12 p-6 rounded-2xl bg-gray-50 border border-gray-200">
+      <h3 class="flex items-center gap-2 text-sm font-bold text-gray-900 uppercase tracking-wide mb-5">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
+        Fontes &amp; Referências
+      </h3>
+      <div><div class="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-2">Web</div><ul class="space-y-1.5 text-sm text-gray-700"><li><a href="https://support.microsoft.com/pt-br/excel/functions/vlookup-function" target="_blank" rel="noopener nofollow" class="text-indigo-600 hover:text-indigo-800">PROCV (Função PROCV)</a> <span class="text-gray-500">&middot; Microsoft</span> &mdash; <span class="text-gray-600">Procura um valor na primeira coluna de um intervalo e devolve o valor de outra coluna da mesma linha; sem o quarto argumento a correspondência é aproximada e supõe a primeira coluna em ordem.</span></li><li><a href="https://support.microsoft.com/pt-br/excel/functions/iferror-function" target="_blank" rel="noopener nofollow" class="text-indigo-600 hover:text-indigo-800">Função SEERRO</a> <span class="text-gray-500">&middot; Microsoft</span> &mdash; <span class="text-gray-600">Devolve um valor escolhido quando a fórmula dá erro; senão, devolve o resultado da fórmula.</span></li><li><a href="https://support.microsoft.com/pt-br/excel/get-started/use-the-countif-function-in-microsoft-excel" target="_blank" rel="noopener nofollow" class="text-indigo-600 hover:text-indigo-800">Função CONT.SE</a> <span class="text-gray-500">&middot; Microsoft</span> &mdash; <span class="text-gray-600">Conta as células de um intervalo que correspondem a um critério.</span></li><li><a href="https://support.microsoft.com/pt-br/excel/functions/cell-function" target="_blank" rel="noopener nofollow" class="text-indigo-600 hover:text-indigo-800">Função CÉL</a> <span class="text-gray-500">&middot; Microsoft</span> &mdash; <span class="text-gray-600">Devolve informações de uma célula, entre elas o nome do arquivo com o caminho; fica vazio enquanto a planilha não foi salva e não funciona no Excel pra Web.</span></li><li><a href="https://help.autodesk.com/cloudhelp/2026/ENU/AutoCAD-Core/files/GUID-2D69E78D-5C82-464F-B864-CD29D5720EB9.htm" target="_blank" rel="noopener nofollow" class="text-indigo-600 hover:text-indigo-800">About Comparing Differences Between Drawings (DWG Compare)</a> <span class="text-gray-500">&middot; Autodesk</span> &mdash; <span class="text-gray-600">A comparação identifica o que foi modificado, acrescentado ou removido entre dois desenhos, com as diferenças em nuvens de revisão.</span></li><li><a href="https://help.autodesk.com/cloudhelp/2026/ENU/AutoCAD-Core/files/GUID-744D8A49-D582-4C06-80B1-6B0313E92CA2.htm" target="_blank" rel="noopener nofollow" class="text-indigo-600 hover:text-indigo-800">To Work with Comparing Drawings</a> <span class="text-gray-500">&middot; Autodesk</span> &mdash; <span class="text-gray-600">Cores padrão da comparação (vermelho, verde e cinza) e o aviso de que layer desligado ou congelado no desenho atual fica fora do resultado.</span></li></ul></div>
+      <p class="mt-4 text-xs text-gray-400 italic">
+        Última atualização: 24/01/2027. Normas e documentos citados podem ter sido revisados após esta data — sempre consulte a versão vigente.
+      </p>
+    </aside>
+    
+
+  <!-- Leia também (posts relacionados) -->
+  
+    <section class="aiarq-related mt-16 pt-8 border-t border-gray-200">
+      <h2 class="flex items-center gap-2 text-lg font-bold text-gray-900 mb-5">
+        <svg class="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg>
+        Leia também
+      </h2>
+      <div class="grid gap-4 sm:grid-cols-3">
+        
+        <a href="/blog/posts/disciplinas-obra-retrofit-comercial.html" class="aiarq-related-card block p-5 rounded-xl bg-white border border-gray-200 hover:border-indigo-400 hover:shadow-md transition no-underline">
+          <span class="inline-block bg-indigo-100 text-indigo-700 text-xs font-semibold uppercase tracking-wide px-2.5 py-1 rounded-full mb-3">Tipologias</span>
+          <div class="font-semibold text-gray-900 leading-snug">Disciplinas em obra de retrofit comercial: lista completa</div>
+        </a>
+        <a href="/blog/posts/extrair-quantitativo-do-dwg-automatico-sem-bim.html" class="aiarq-related-card block p-5 rounded-xl bg-white border border-gray-200 hover:border-indigo-400 hover:shadow-md transition no-underline">
+          <span class="inline-block bg-indigo-100 text-indigo-700 text-xs font-semibold uppercase tracking-wide px-2.5 py-1 rounded-full mb-3">Quantitativos</span>
+          <div class="font-semibold text-gray-900 leading-snug">Como extrair o quantitativo de um DWG/DXF automaticamente, sem BIM</div>
+        </a>
+        <a href="/blog/posts/ia-arquitetura-o-que-muda-2026.html" class="aiarq-related-card block p-5 rounded-xl bg-white border border-gray-200 hover:border-indigo-400 hover:shadow-md transition no-underline">
+          <span class="inline-block bg-indigo-100 text-indigo-700 text-xs font-semibold uppercase tracking-wide px-2.5 py-1 rounded-full mb-3">Tendências</span>
+          <div class="font-semibold text-gray-900 leading-snug">IA na Arquitetura em 2026: Ferramentas, Workflow e O Que Realmente Muda</div>
+        </a>
+      </div>
+    </section>
+    
+
+  <!-- Voltar ao blog -->
+  <div class="mt-12 text-center">
+    <a href="/blog/" class="text-indigo-600 hover:text-indigo-800 font-medium no-underline">← Ver mais artigos</a>
+  </div>
+</article>
+
+
+<footer class="border-t bg-gray-50 mt-20">
+  <div class="mx-auto max-w-6xl px-4 py-12 grid gap-8 md:grid-cols-4">
+    <div>
+      <div class="flex items-center gap-2 mb-3">
+        <div class="flex h-8 w-8 items-center justify-center rounded-lg gradient-main text-white font-bold text-xs">AI</div>
+        <span class="text-lg font-bold text-gray-900">AI<span class="gradient-text">.arq</span></span>
+      </div>
+      <p class="text-sm text-gray-500">Quantitativo de obra com IA, direto do seu CAD.</p>
+    </div>
+    <div>
+      <h2 class="text-sm font-semibold text-gray-900 mb-3">Produto</h2>
+      <ul class="space-y-2 text-sm text-gray-600">
+        <li><a href="/" class="hover:text-indigo-600">Início</a></li>
+        <li><a href="/#como-funciona" class="hover:text-indigo-600">Como funciona</a></li>
+        <li><a href="/precos.html" class="hover:text-indigo-600">Preços</a></li>
+        <li><a href="/login.html" class="hover:text-indigo-600">Entrar</a></li>
+      </ul>
+    </div>
+    <div>
+      <h2 class="text-sm font-semibold text-gray-900 mb-3">Conteúdo</h2>
+      <ul class="space-y-2 text-sm text-gray-600">
+        <li><a href="/blog/" class="hover:text-indigo-600">Blog</a></li>
+        <li><a href="/faq.html" class="hover:text-indigo-600">FAQ</a></li>
+        <li><a href="/sobre.html" class="hover:text-indigo-600">Sobre</a></li>
+        <li><a href="javascript:void(0)" onclick="aiArqContactOpen()" class="hover:text-indigo-600">Contato</a></li>
+      </ul>
+    </div>
+    <div>
+      <h2 class="text-sm font-semibold text-gray-900 mb-3">Legal</h2>
+      <ul class="space-y-2 text-sm text-gray-600">
+        <li><a href="/termos.html" class="hover:text-indigo-600">Termos</a></li>
+        <li><a href="/privacidade.html" class="hover:text-indigo-600">Privacidade</a></li>
+        <li><a href="/licencas.html" class="hover:text-indigo-600">Licenças</a></li>
+      </ul>
+    </div>
+  </div>
+  <div class="border-t bg-gray-100">
+    <div class="mx-auto max-w-6xl px-4 py-4 text-center text-xs text-gray-500">
+      &copy; 2026 ai.arq.br · Todos os direitos reservados<br>
+        Serviço prestado por <strong>Pedro Zellmer</strong> · Rio de Janeiro/RJ · <a href="mailto:contato@ai.arq.br" class="hover:text-gray-600">contato@ai.arq.br</a>
+    </div>
+  </div>
+</footer>
+
+
+<!-- WhatsApp + Modal de contato (os mesmos do resto do site). O chat público saiu do site em
+     21/07 (0 lead) e só tinha sobrado aqui, por herança do modelo do blog — trocado em 27/09. -->
+<script src="/whatsapp-button.js" defer></script>
+<script src="/contact-modal.js"></script>
+<script src="/cookie-consent.js" defer></script>
+<!-- 28/08/2026 - TELEMETRIA NO BLOG. O blog e a MAIOR porta de entrada do
+     produto: no dia 28/08, TODAS as paginas que gente de verdade abriu eram
+     post de blog (zero na home, zero no cadastro). E os 26 posts nao mediam
+     nada - todo numero de funil ignorava a principal fonte de visita.
+     Nao bastou incluir o arquivo: o guarda do supabase-js dentro dele fazia
+     `return` em pagina estatica, antes de definir o `trackEvent`. A telemetria
+     foi movida pra ANTES desse guarda no mesmo commit.
+     O `cookie-consent.js` acima ja roda aqui; o `trackEvent` so grava com o
+     "sim" do visitante. -->
+<script src="/aiarq-utils.js"></script>
+<script>
+  (function () {
+    try {
+      var p = location.pathname;
+      var slug = (p.split('/').pop() || 'index').replace(/[.]html$/, '').slice(0, 40);
+      if (window.trackEvent) window.trackEvent('view_blog_post', { campo: slug });
+    } catch (e) { }
+  })();
+
+  // Compartilhar (28/08/2026). Sem backend, sem estado, sem dado guardado.
+  (function () {
+    try {
+      // 'url' e montada AQUI e nao no HTML: o link precisa ser o CANONICO, sem
+      // o ?semcache=... ou ?utm=... que a pessoa tenha na barra - senao o
+      // compartilhamento propaga parametro de teste.
+      var url = (document.querySelector('link[rel=canonical]') || {}).href
+                || (location.origin + location.pathname);
+      var titulo = (document.title || '').split('|')[0].trim();
+      var zap = document.getElementById('btn-zap');
+      if (zap) zap.href = 'https://wa.me/?text=' + encodeURIComponent(titulo + ' ' + url);
+
+      var btn = document.getElementById('btn-copiar');
+      var txt = document.getElementById('txt-copiar');
+      if (btn && txt) {
+        btn.addEventListener('click', function () {
+          function ok() {
+            var antes = txt.textContent;
+            txt.textContent = 'Link copiado!';
+            setTimeout(function () { txt.textContent = antes; }, 2000);
+          }
+          // navigator.clipboard so existe em HTTPS e pode ser negado; o
+          // fallback cobre navegador velho e permissao recusada.
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(url).then(ok).catch(function () { copiaAntiga(); });
+          } else { copiaAntiga(); }
+          function copiaAntiga() {
+            try {
+              var c = document.createElement('textarea');
+              c.value = url; c.setAttribute('readonly', '');
+              c.style.position = 'fixed'; c.style.opacity = '0';
+              document.body.appendChild(c); c.select();
+              document.execCommand('copy'); document.body.removeChild(c); ok();
+            } catch (e) { txt.textContent = 'Copie da barra do navegador'; }
+          }
+        });
+      }
+    } catch (e) { }
+  })();
+</script>
+</body>
+</html>

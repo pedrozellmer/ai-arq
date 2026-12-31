@@ -3398,6 +3398,95 @@
           "description": "Duas linhas com o aviso “unidade difere”: sanca de gesso em m com composição por m², e demolição de alvenaria em m² com composição por m³."
         }
       ]
+    },
+    {
+      "slug": "revisao-na-planilha-de-quantitativos-cinco-conferencias",
+      "title": "A revisão na planilha de quantitativos: cinco conferências antes de entregar",
+      "description": "A planilha pode estar certa pra um desenho que já mudou. Cinco conferências: de qual arquivo e revisão ela saiu, o carimbo contra a planilha, o que mudou no desenho, o que mudou e entrou na planilha, e o que saiu.",
+      "resposta_curta": "Antes de entregar a planilha, confira cinco coisas sobre a revisão do projeto: se a planilha diz de qual arquivo e de qual revisão saiu, se a revisão do carimbo da prancha é a mesma que está escrita na planilha, o que mudou no desenho entre as duas revisões, quais linhas mudaram ou entraram na planilha nova e quais linhas saíram.",
+      "keywords": "revisão do projeto na planilha de quantitativos, comparar duas planilhas excel procv, comparar revisões dwg, dwg compare autocad, o que mudou entre revisões do projeto, atualizar quantitativo depois da revisão, conferir planilha de orçamento",
+      "category": "Quantitativos",
+      "publish_date": "2027-01-24",
+      "intro": "Na <a href=\"/blog/posts/soma-da-planilha-de-quantitativos-cinco-conferencias.html\">primeira semana</a> a conta errava sozinha: a soma. Na <a href=\"/blog/posts/unidade-na-planilha-de-quantitativos-cinco-conferencias.html\">segunda</a>, a conta estava certa e a linha errava: a unidade. Aqui a planilha inteira pode estar certa, só que pra um desenho que já mudou. O levantamento foi feito numa revisão, o projeto ganhou outra, e a planilha ficou na anterior. Nada acusa: a contagem estava certa, a soma fecha e a unidade é a da linha. Serve com ou sem o AI.arq.\n\nOs exemplos usam a coluna B como descrição e a coluna D como quantidade, e duas abas na mesma pasta de trabalho: RevA, com a planilha anterior, e a aba da planilha nova. Troque pelos nomes da sua planilha.",
+      "sections": [
+        {
+          "h2": "1. De qual arquivo e de qual revisão a planilha saiu",
+          "body": "A primeira conferência não tem fórmula: é ler o topo da planilha. Ele diz de qual arquivo o levantamento foi feito? Três linhas resolvem, antes de qualquer número:\n\n- o nome do arquivo que foi levantado;\n- a revisão escrita no carimbo da prancha, se houver;\n- a data em que o arquivo chegou.\n\nSem isso, ninguém sabe dizer se aquele total ainda vale, nem quem levantou.\n\nUma fórmula ajuda com a outra metade: de qual arquivo de planilha saiu a cópia impressa ou o PDF. =CÉL(\"nome.arquivo\";A1) escreve na célula a pasta, o nome do arquivo e a aba. Ela só mostra alguma coisa depois que a planilha foi salva, e a Microsoft avisa que esse tipo de informação não funciona no Excel pra Web."
+        },
+        {
+          "h2": "2. O carimbo da prancha × o que está escrito na planilha",
+          "body": "Toda vez que chega uma prancha, compare a revisão do carimbo com a que está no topo da planilha. Se forem diferentes, a planilha descreve um desenho que não é mais o que vai pra obra, e as três conferências seguintes dizem o tamanho da diferença.\n\nVale também o caminho mais curto: pedir a quem projetou a lista do que mudou entre as duas revisões. A própria ajuda do AutoCAD reconhece o problema: com o projeto andando, fica mais difícil lembrar o que mudou de uma revisão pra outra."
+        },
+        {
+          "h2": "3. O que mudou no desenho",
+          "body": "Com o DWG das duas revisões, o AutoCAD compara um desenho com o outro. É a ferramenta DWG Compare (comando COMPARE, na versão em inglês): você abre o desenho atual e aponta o desenho de comparação. O resultado aparece no desenho aberto, com as diferenças agrupadas dentro de nuvens de revisão e separadas por cor. No padrão:\n\n- verde: o que só existe no desenho atual;\n- vermelho: o que só existe no desenho comparado;\n- cinza: o que é igual nos dois.\n\nUm cuidado que a ajuda destaca: layer desligado ou congelado no desenho atual fica fora do resultado da comparação. Ligue os layers antes de comparar, ou a mudança que está num layer desligado não aparece.\n\nSe você só recebeu PDF, esta conferência não existe. É mais um motivo pra <a href=\"/blog/posts/como-pedir-arquivo-dwg-a-quem-projetou.html\">pedir o DWG a quem projetou</a>, das duas revisões."
+        },
+        {
+          "h2": "4. O que mudou e o que entrou na planilha",
+          "body": "Com a planilha anterior na aba RevA, uma fórmula na planilha nova busca, pra cada linha, a quantidade que ela tinha antes:\n\n- **=SEERRO(PROCV(B2;RevA!B:D;3;FALSO);\"nova\")**\n\nO PROCV procura a descrição da linha (B2) na primeira coluna do intervalo da aba anterior e devolve o que está na terceira coluna dele, a quantidade. O resultado se lê assim:\n\n- o mesmo número da coluna D: a linha não mudou;\n- outro número: mudou. No exemplo, a porta P2 tinha 6 na revisão A e tem 8 na B;\n- “nova”: a linha não existia na revisão A.\n\nCom o resultado da busca na coluna E, =SEERRO(D2-E2;\"\") numa coluna ao lado mostra a diferença das linhas que existiam (no exemplo, 2) e fica vazia nas novas.\n\nO FALSO no fim é obrigatório. É ele que pede a correspondência exata. Sem ele, o PROCV faz a correspondência aproximada, que supõe a primeira coluna em ordem, e a Microsoft avisa que, fora de ordem, o valor devolvido pode ser inesperado. No nosso teste, procurando uma porta que não existia na revisão A, a fórmula sem o FALSO devolveu 6: a quantidade de outra porta."
+        },
+        {
+          "h2": "5. O que saiu da planilha",
+          "body": "A fórmula anterior só enxerga as linhas da planilha nova. A linha que existia e sumiu precisa da conta ao contrário, feita na aba anterior:\n\n- **=CONT.SE(RevB!B:B;B2)** conta quantas vezes a descrição da linha aparece na planilha nova (aqui, na aba RevB).\n\nDeu 0: a linha saiu. Pode ter sido retirada do projeto, ou esquecida no levantamento novo. As duas hipóteses pedem a mesma coisa: voltar ao desenho."
+        },
+        {
+          "h2": "Três armadilhas da comparação",
+          "body": "A comparação é por texto, e texto engana:\n\n- **Espaço no fim.** “Rodapé” e “Rodapé ” (com um espaço sobrando) são textos diferentes pro Excel. No teste, a linha com o espaço apareceu como “nova”. =ARRUMAR(B2) tira os espaços das pontas; compare pela coluna arrumada.\n- **Descrição repetida.** Se duas linhas têm a mesma descrição, a busca não distingue uma da outra: as duas recebem o mesmo número. =CONT.SE(B:B;B2) maior que 1 acusa a repetição. Compare por um código de item, ou junte a descrição com o ambiente.\n- **Descrição reescrita.** Se a linha mudou de nome entre as revisões, ela aparece como “nova” de um lado e como linha que saiu do outro. As conferências 4 e 5 juntas mostram o par."
+        },
+        {
+          "h2": "Uma página pra guardar",
+          "body": "| Conferência | Fórmula ou gesto | O que tem de dar |\n| De onde a planilha saiu | ler o topo: arquivo, revisão, data | os três escritos |\n| Carimbo × planilha | comparar a revisão do carimbo com a do topo | a mesma |\n| O que mudou no desenho | DWG Compare, com os layers ligados | nuvens só onde você espera mudança |\n| O que mudou e entrou | =SEERRO(PROCV(B2;RevA!B:D;3;FALSO);\"nova\") | o mesmo número da linha, ou uma mudança que você sabe explicar |\n| O que saiu | =CONT.SE(RevB!B:B;B2) na aba anterior | 1, ou uma saída que você sabe explicar |"
+        },
+        {
+          "h2": "Onde o AI.arq entra",
+          "body": "Na planilha do AI.arq, cada linha leva o nome do arquivo de onde saiu, no fim da coluna REF., depois da referência de preço. Com vários arquivos no mesmo projeto, dá pra olhar uma linha sozinha e saber de qual deles ela veio. Dois limites, pra ninguém contar com o que não existe: nome com mais de 35 caracteres sai cortado no fim, e o AI.arq não compara duas revisões. Cada envio é um levantamento novo, e a comparação entre as duas planilhas, com as fórmulas acima, é sua. A revisão final continua sendo de arquiteto ou engenheiro habilitado.\n\nAntes da planilha vem o arquivo: <a href=\"/blog/posts/conferir-dwg-dxf-antes-de-levantar-quantitativo.html\">Antes de levantar o quantitativo: 10 conferências no DWG e no DXF</a>."
+        }
+      ],
+      "cta": "Quer ver na sua prancha? Sobe o DWG ou DXF no AI.arq e receba a planilha de quantitativos por disciplina, com o que veio MEDIDO da geometria separado do que é estimativa. Grátis e ilimitado durante o beta, sem cartão.",
+      "sources": [
+        {
+          "type": "official",
+          "title": "PROCV (Função PROCV)",
+          "url": "https://support.microsoft.com/pt-br/excel/functions/vlookup-function",
+          "publisher": "Microsoft",
+          "description": "Procura um valor na primeira coluna de um intervalo e devolve o valor de outra coluna da mesma linha; sem o quarto argumento a correspondência é aproximada e supõe a primeira coluna em ordem."
+        },
+        {
+          "type": "official",
+          "title": "Função SEERRO",
+          "url": "https://support.microsoft.com/pt-br/excel/functions/iferror-function",
+          "publisher": "Microsoft",
+          "description": "Devolve um valor escolhido quando a fórmula dá erro; senão, devolve o resultado da fórmula."
+        },
+        {
+          "type": "official",
+          "title": "Função CONT.SE",
+          "url": "https://support.microsoft.com/pt-br/excel/get-started/use-the-countif-function-in-microsoft-excel",
+          "publisher": "Microsoft",
+          "description": "Conta as células de um intervalo que correspondem a um critério."
+        },
+        {
+          "type": "official",
+          "title": "Função CÉL",
+          "url": "https://support.microsoft.com/pt-br/excel/functions/cell-function",
+          "publisher": "Microsoft",
+          "description": "Devolve informações de uma célula, entre elas o nome do arquivo com o caminho; fica vazio enquanto a planilha não foi salva e não funciona no Excel pra Web."
+        },
+        {
+          "type": "official",
+          "title": "About Comparing Differences Between Drawings (DWG Compare)",
+          "url": "https://help.autodesk.com/cloudhelp/2026/ENU/AutoCAD-Core/files/GUID-2D69E78D-5C82-464F-B864-CD29D5720EB9.htm",
+          "publisher": "Autodesk",
+          "description": "A comparação identifica o que foi modificado, acrescentado ou removido entre dois desenhos, com as diferenças em nuvens de revisão."
+        },
+        {
+          "type": "official",
+          "title": "To Work with Comparing Drawings",
+          "url": "https://help.autodesk.com/cloudhelp/2026/ENU/AutoCAD-Core/files/GUID-744D8A49-D582-4C06-80B1-6B0313E92CA2.htm",
+          "publisher": "Autodesk",
+          "description": "Cores padrão da comparação (vermelho, verde e cinza) e o aviso de que layer desligado ou congelado no desenho atual fica fora do resultado."
+        }
+      ]
     }
   ]
 }
