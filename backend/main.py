@@ -827,6 +827,9 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:peca-de-montagem",
     # 30/12: marca de estaca do Civil 3D contada como peça (com a chave em 0, contada)
     "motor:marca-do-civil3d",
+    # 31/12: as duas leituras de infraestrutura (com a chave em 0, só registro)
+    "motor:comprimento-por-diametro",
+    "motor:volume-por-secoes",
     # 17/12: cotas com fatores diferentes no mesmo modelo e unidade sem prova
     # (com a chave em 0, só anota)
     "motor:escalas-misturadas",
@@ -1379,6 +1382,64 @@ def _escalas_misturadas_resumo(extraction) -> str:
     return ("liga=%s regua=%s pilares=%d fatores=[%s]" % (
         em.get("liga"), em.get("regua"), _pilares_contados(extraction),
         str(em.get("texto") or "")[:200]))[:400]
+
+
+def _comprimento_por_diametro_resumo(extraction) -> str:
+    """O corpo do log `motor:comprimento-por-diametro`, ou '' quando o arquivo
+    não tem rótulo de diâmetro COM comprimento.
+
+    31/12/2026: o rótulo "Ø 450mm … 15.00m" escrito ao lado de cada trecho de
+    rede (`dxf_infra.comprimento_por_diametro`). `amarrados` = rótulos cujo
+    comprimento escrito bateu com o do trecho ao lado, em rede aceita;
+    `sem_trecho`, `ambiguo`, `conflito` e `fora` = os que não amarraram e por
+    quê; `estouro` = 1 quando o arquivo era grande demais e a régua desistiu;
+    `ex` traz, por rede, o comprimento de cada diâmetro e o que ficou sem
+    rótulo. Com COMPRIMENTO_POR_DIAMETRO em 0 é só aqui que isso aparece."""
+    try:
+        reg = dict((getattr(extraction, "metadata", None) or {}).get("comprimento_por_diametro") or {})
+    except Exception:
+        return ""
+    if not reg:
+        return ""
+    redes = dict(reg.get("layers") or {})
+    ex = []
+    for _lay in sorted(redes)[:4]:
+        _r = dict(redes[_lay] or {})
+        ex.append("%s: %s sem=%s m/%s de %s m" % (
+            str(_lay)[:28],
+            ",".join("ø%s=%s" % _kv for _kv in dict(_r.get("por_diametro") or {}).items()),
+            _r.get("sem_rotulo_m"), _r.get("sem_rotulo_trechos"), _r.get("total_m")))
+    return ("liga=%s rotulos=%s so_diametro=%s amarrados=%s sem_trecho=%s ambiguo=%s "
+            "conflito=%s fora=%s estouro=%s redes=%d ex=[%s]" % (
+                reg.get("liga"), reg.get("rotulos"), reg.get("so_diametro"), reg.get("amarrados"),
+                reg.get("sem_trecho"), reg.get("ambiguo"), reg.get("conflito"), reg.get("fora"),
+                reg.get("estouro"), len(redes), "; ".join(ex)))[:700]
+
+
+def _volume_por_secoes_resumo(extraction) -> str:
+    """O corpo do log `motor:volume-por-secoes`, ou '' quando o arquivo não é
+    folha de seções transversais com hachura de corte ou de aterro.
+
+    31/12/2026: o volume pela semi-soma das seções
+    (`dxf_infra.volumes_por_secoes`). `provadas` = seções com a escala conferida
+    pelos rótulos de distância e cota; `saltos` = intervalos não integrados por
+    faltar seção; `fora` = hachuras fora de moldura; `sem_titulo` e
+    `titulo_duplo` = molduras com hachura que ficaram sem posição;
+    `repetidas` = molduras com a posição de outra (dois eixos na folha). Com
+    VOLUME_POR_SECOES em 0 é só aqui que isso aparece."""
+    try:
+        reg = dict((getattr(extraction, "metadata", None) or {}).get("volumes_por_secoes") or {})
+    except Exception:
+        return ""
+    if not reg:
+        return ""
+    return ("liga=%s secoes=%s provadas=%s formato=%s extensao_m=%s passo_m=%s saltos=%s "
+            "corte_m3=%s aterro_m3=%s corte_m2=%s aterro_m2=%s hachuras=%s fora=%s "
+            "titulo_duplo=%s sem_titulo=%s repetidas=%s escala_h=%s escala_v=%s" % tuple(
+                reg.get(_k) for _k in (
+                    "liga", "secoes", "provadas", "formato", "extensao_m", "passo_m", "saltos",
+                    "corte_m3", "aterro_m3", "corte_m2", "aterro_m2", "hachuras", "fora",
+                    "titulo_duplo", "sem_titulo", "repetidas", "escala_h", "escala_v")))[:600]
 
 
 def _marca_do_civil3d_resumo(extraction) -> str:
@@ -11722,6 +11783,11 @@ _CHAVES_AVALIAVEIS = frozenset({
     # 30/12: a marca de estaca do Civil 3D (bloco "AeccTick…", em cada estaca e
     # ponto notável do alinhamento) não entra na contagem de blocos
     "MARCA_DO_CIVIL3D_NAO_CONTA",
+    # 31/12: o comprimento da rede separado pelo diâmetro escrito ao lado de cada
+    # trecho, e o volume de corte e aterro pelas seções transversais (seções do
+    # prompt; ver `dxf_infra`)
+    "COMPRIMENTO_POR_DIAMETRO",
+    "VOLUME_POR_SECOES",
     # 17/12: com planta e detalhes em escalas diferentes no mesmo modelo e a
     # unidade sem prova, a contagem e a seção do pilar não saem como medidas
     "PILAR_EM_ESCALA_MISTURADA_NAO_E_MEDIDO",
@@ -18847,6 +18913,21 @@ def process_job(job_id: str, file_paths: list[str], work_dir: str,
                                     job_id, severity="info")
                         except Exception as _ec3d:
                             print(f"[marca-do-civil3d] log falhou (nao-fatal): {_ec3d}")
+                        # 31/12: as duas leituras de infraestrutura — com as chaves
+                        # em 0 é aqui que se lê o que elas diriam. Try próprio.
+                        try:
+                            for _st_inf, _tx_inf in (
+                                    ("motor:comprimento-por-diametro",
+                                     _comprimento_por_diametro_resumo(extraction)),
+                                    ("motor:volume-por-secoes",
+                                     _volume_por_secoes_resumo(extraction))):
+                                if _tx_inf:
+                                    _log_error(
+                                        _st_inf,
+                                        "arq=%s %s" % (os.path.basename(dxf_path), _tx_inf),
+                                        job_id, severity="info")
+                        except Exception as _einf:
+                            print(f"[leituras-de-infra] log falhou (nao-fatal): {_einf}")
                         # 17/12: planta e detalhes em escalas diferentes no mesmo
                         # modelo, unidade sem prova — com a chave em 0 é aqui que
                         # se lê o que ela rebaixaria. Try próprio.

@@ -325,6 +325,10 @@ class DXFExtraction:
                                            "pecas_de_montagem",
                                            # 30/12: registro do log `motor:marca-do-civil3d`
                                            "marcas_do_civil3d",
+                                           # 31/12: registros dos logs `motor:comprimento-por-diametro`
+                                           # e `motor:volume-por-secoes` (ditos em português
+                                           # no prompt só com a chave ligada)
+                                           "comprimento_por_diametro", "volumes_por_secoes",
                                            # 17/12: registro do log `motor:escalas-misturadas`
                                            "escalas_misturadas",
                                            # 14/12: registro do log `motor:etiqueta-entre-desenhos`
@@ -929,6 +933,23 @@ class DXFExtraction:
                              f"item a partir delas; se criar, marque 'estimado' e "
                              f"escreva na observação exatamente: origem=anotacao)")
             lines.append("")
+
+        # 31/12: as duas leituras de infraestrutura (ver `dxf_infra`). Só entram
+        # no prompt com a chave ligada — o registro traz `liga`, porque o prompt
+        # é refeito no servidor; em 0, nada muda aqui.
+        try:
+            _cpd = (self.metadata or {}).get("comprimento_por_diametro") or {}
+            _vps = (self.metadata or {}).get("volumes_por_secoes") or {}
+            if _cpd.get("liga") or _vps.get("liga"):
+                import dxf_infra as _infra
+                for _reg_i, _f_i in ((_cpd, _infra.linhas_do_comprimento_por_diametro),
+                                     (_vps, _infra.linhas_do_volume_por_secoes)):
+                    _ls_i = _f_i(_reg_i) if _reg_i.get("liga") else []
+                    if _ls_i:
+                        lines.extend(_ls_i)
+                        lines.append("")
+        except Exception as _einf:
+            logger.warning("[leituras-de-infra] prompt falhou (não-fatal): %s", _einf)
 
         # Hatch areas
         areas_by_layer = self.get_areas_by_layer()
@@ -14563,6 +14584,31 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
                 metadata["perimetro_em_sombra"] = _reg_per
         except Exception as _eper:
             logger.warning("[perimetro-em-sombra] falhou (não-fatal): %s", _eper)
+
+    # 31/12: duas leituras de projeto de INFRAESTRUTURA (ver `dxf_infra`): o
+    # comprimento da rede separado pelo diâmetro escrito ao lado de cada trecho,
+    # e o volume de corte e aterro pela semi-soma das seções transversais.
+    # 🔑 COMPRIMENTO_POR_DIAMETRO e VOLUME_POR_SECOES nascem em 0: em 0 só o
+    # registro dos logs `motor:comprimento-por-diametro` e
+    # `motor:volume-por-secoes`; em 1 o registro vira seção do prompt. A chave é
+    # lida AQUI, no filho, e viaja no registro (`liga`).
+    try:
+        import dxf_infra as _infra
+        _tr_i, _rt_i = _infra.trechos_e_rotulos(walls, texts)
+        _cpd = _infra.comprimento_por_diametro(_tr_i, _rt_i, unit_factor) if _tr_i else {}
+        if _cpd:
+            _cpd["liga"] = int(os.environ.get("COMPRIMENTO_POR_DIAMETRO", "0").strip() == "1")
+            metadata["comprimento_por_diametro"] = _cpd
+    except Exception as _ecpd:
+        logger.warning("[comprimento-por-diametro] falhou (não-fatal): %s", _ecpd)
+    try:
+        import dxf_infra as _infra
+        _vps = _infra.secoes_do_modelo(msp, unit_factor, _hatch_area, _hatch_bbox)
+        if _vps:
+            _vps["liga"] = int(os.environ.get("VOLUME_POR_SECOES", "0").strip() == "1")
+            metadata["volumes_por_secoes"] = _vps
+    except Exception as _evps:
+        logger.warning("[volume-por-secoes] falhou (não-fatal): %s", _evps)
 
     return DXFExtraction(
         filename=os.path.basename(filepath),
