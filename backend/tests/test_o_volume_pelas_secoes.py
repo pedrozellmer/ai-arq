@@ -293,6 +293,29 @@ def test_a_secao_desenhada_duas_vezes_entra_pelo_meio_e_a_diferenca_e_dita():
          if not k.startswith("incerteza")}) == []
 
 
+def test_a_secao_repetida_com_ATERRO_diferente_tambem_e_medida_e_barrada():
+    # a seção 2 (corte 30, aterro 5) de novo, mais acima, com outro aterro
+    def com_a_segunda(aterro):
+        m, t, h, p = _dados()
+        m.append((120.0, 40.0, 170.0, 56.0))
+        t.append((140.0, 56.2, 2, 0.0))
+        h.append(("corte", 128.0, 44.0, 30.0))
+        h.append(("aterro", 155.0, 44.0, aterro))
+        p.extend((x, y + 40.0, d, c) for x, y, d, c in list(p[8:12]))
+        return inf.volumes_por_secoes(m, t, h, p)
+    # o meio é 5,1: 51 + 101 + 150 + 100 = 402; a meia diferença, 0,1, dá ± 2
+    r = com_a_segunda(5.2)
+    assert (r["repetidas"], r["provadas"], r["corte_m3"], r["incerteza_corte_m3"]) == (1, 6, 1500.0, 0.0)
+    assert (r["aterro_m3"], r["incerteza_aterro_m3"]) == (402.0, 2.0)
+    linhas = inf.linhas_do_volume_por_secoes(dict(r, liga=1))
+    assert len(linhas) == 3 and linhas[1].endswith("± 0 m³ no corte e ± 2 m³ no aterro)")
+    # 🧪 CONTROLE: com 7 o aterro pode variar 20 em 420 (4,8%) — o corte não
+    # mudou, e mesmo assim o prompt não recebe
+    r = com_a_segunda(7.0)
+    assert (r["aterro_m3"], r["incerteza_aterro_m3"], r["incerteza_corte_m3"]) == (420.0, 20.0, 0.0)
+    assert inf.linhas_do_volume_por_secoes(dict(r, liga=1)) == []
+
+
 def test_dois_eixos_na_mesma_folha_o_registro_diz_e_o_prompt_nao_recebe():
     # a 2ª fileira repete as posições da 1ª com o triplo de corte (outro eixo)
     m, t, h, p = _dados()

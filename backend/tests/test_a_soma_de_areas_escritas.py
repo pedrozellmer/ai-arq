@@ -75,6 +75,7 @@ def test_sem_pagina_vale_o_arquivo_de_uma_prancha_so():
 
 def test_o_nome_do_arquivo_nao_depende_de_caixa():
     assert _conta([_linha(arquivo="PLANTA.PDF")], _PRANCHA)["todas"] == 1
+    assert _conta([_linha()], {(" Planta.PDF ", 0): _PRANCHA[("planta.pdf", 0)]})["todas"] == 1
 
 
 @pytest.mark.parametrize("linha", [
