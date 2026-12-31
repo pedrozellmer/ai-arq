@@ -239,13 +239,14 @@ def test_nunca_levanta():
 
 # ── no extrator inteiro ───────────────────────────────────────────────────────
 
-def _doc(com_rotulos=True):
-    """Planta de drenagem em metros: a galeria em 4 trechos entre poços, as duas
-    guias da rua e, com `com_rotulos`, o rótulo de 3 trechos e a altura de um poço."""
+def _doc(com_rotulos=True, e=1.0):
+    """Planta de drenagem: a galeria em 4 trechos entre poços, as duas guias da
+    rua e, com `com_rotulos`, o rótulo de 3 trechos e a altura de um poço.
+    `e` = unidades do desenho por metro (1 = metros; 100 = centímetros)."""
     doc = ezdxf.new("R2018")
-    doc.header["$INSUNITS"] = 6
+    doc.header["$INSUNITS"] = 6 if e == 1.0 else 5
     msp = doc.modelspace()
-    for lay, pts, _comp in _rede():
+    for lay, pts, _comp in _rede(e):
         if lay == "REDE":
             msp.add_lwpolyline(list(pts), dxfattribs={"layer": "REDE-PLUVIAL"})
         else:
@@ -255,8 +256,8 @@ def _doc(com_rotulos=True):
                             (22, 1, "Ø 400mm i= 0.010m/m 15.00m"),
                             (44, 1, "Ø 600mm i= 0.020m/m 25.00m"),
                             (31, -1.5, "(Ø600) h=2.26m")):
-            msp.add_mtext(texto, dxfattribs={"layer": "REDE-TEXTO", "char_height": 0.3,
-                                             "insert": (x, y)})
+            msp.add_mtext(texto, dxfattribs={"layer": "REDE-TEXTO", "char_height": 0.3 * e,
+                                             "insert": (x * e, y * e)})
     return doc
 
 
@@ -336,6 +337,12 @@ def test_com_a_chave_ligada_o_comprimento_de_cada_diametro_prova_o_selo(tmp_path
     trecho = fonte[fonte.index("in _provas_cpd("):][:700]
     assert "_cinza_ig" in trecho and "_nao_prova_ig" in trecho and "_layer_sem_nome(_lyr)" in trecho
     assert '_indice_geom["comprimento"].append' in trecho
+
+
+def test_o_desenho_em_centimetro_passa_pelo_extrator_com_o_fator_dele(tmp_path, monkeypatch):
+    ex = _extrai(tmp_path, monkeypatch, "0", e=100.0)
+    assert float(ex.metadata["fator_para_metros"]) == 0.01
+    assert ex.metadata["comprimento_por_diametro"] == dict(_REGISTRO, liga=0)
 
 
 def test_CONTROLE_sem_rotulo_com_comprimento_nao_ha_registro_nem_secao(tmp_path, monkeypatch):

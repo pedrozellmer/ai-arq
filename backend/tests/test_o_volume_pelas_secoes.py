@@ -297,36 +297,36 @@ def test_retangulo_de_quatro_linhas():
 
 # ── no extrator inteiro ───────────────────────────────────────────────────────
 
-def _doc(com_hachura=True, com_pontos=True, layer_da_chamada="ST-PONTO"):
+def _doc(com_hachura=True, com_pontos=True, layer_da_chamada="ST-PONTO", e=1.0):
     """A folha de `_dados` desenhada: molduras em 4 linhas, a malha dentro delas,
     a moldura da folha em polilinha fechada, os títulos, as hachuras e os rótulos
     de ponto com a linha de chamada."""
     doc = ezdxf.new("R2018")
-    doc.header["$INSUNITS"] = 6
+    doc.header["$INSUNITS"] = 6 if e == 1.0 else 5    # `e` = 100: centímetros
     msp = doc.modelspace()
-    molduras, titulos, hach, pontos = _dados()
-    msp.add_lwpolyline([(-10, -10), (400, -10), (400, 30), (-10, 30)], close=True,
-                       dxfattribs={"layer": "FOLHA"})
+    molduras, titulos, hach, pontos = _dados(e=e)
+    msp.add_lwpolyline([(-10 * e, -10 * e), (400 * e, -10 * e), (400 * e, 30 * e), (-10 * e, 30 * e)],
+                       close=True, dxfattribs={"layer": "FOLHA"})
     for i, (x0, y0, x1, y1) in enumerate(molduras):
         for a, b in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)),
                      ((x0, y1), (x0, y0))):
             msp.add_line(a, b, dxfattribs={"layer": "ST-MOLDURA"})
         for y in (4, 8, 12):
-            msp.add_line((x0, y), (x1, y), dxfattribs={"layer": "ST-MALHA"})
-        msp.add_mtext("%d+0.00" % i, dxfattribs={"layer": "ST-TITULO", "char_height": 0.4,
+            msp.add_line((x0, y * e), (x1, y * e), dxfattribs={"layer": "ST-MALHA"})
+        msp.add_mtext("%d+0.00" % i, dxfattribs={"layer": "ST-TITULO", "char_height": 0.4 * e,
                                                  "insert": (titulos[i][0], titulos[i][1])})
     if com_hachura:
         for tipo, cx, cy, area in hach:
-            meia = area / 4.0                           # retângulo de altura 2
+            meia = area / (4.0 * e)                     # retângulo de altura 2 (m)
             h = msp.add_hatch(dxfattribs={"layer": "ST-HACHURA (%s)" % tipo})
-            h.paths.add_polyline_path([(cx - meia, cy - 1), (cx + meia, cy - 1),
-                                       (cx + meia, cy + 1), (cx - meia, cy + 1)], is_closed=True)
+            h.paths.add_polyline_path([(cx - meia, cy - e), (cx + meia, cy - e),
+                                       (cx + meia, cy + e), (cx - meia, cy + e)], is_closed=True)
     if com_pontos:
         for x, y, dist, cota in pontos:
             msp.add_mtext("DIST:%.3f COTA:%.3f" % (dist, cota),
-                          dxfattribs={"layer": "ST-PONTO", "char_height": 0.4,
-                                      "insert": (x + 1.0, y + 1.5)})
-            msp.add_line((x + 0.9, y + 1.4), (x, y), dxfattribs={"layer": layer_da_chamada})
+                          dxfattribs={"layer": "ST-PONTO", "char_height": 0.4 * e,
+                                      "insert": (x + 1.0 * e, y + 1.5 * e)})
+            msp.add_line((x + 0.9 * e, y + 1.4 * e), (x, y), dxfattribs={"layer": layer_da_chamada})
     return doc
 
 
@@ -386,6 +386,17 @@ def test_a_linha_de_chamada_num_layer_irmao_do_texto_tambem_prova(tmp_path, monk
     # 🧪 CONTROLE: num layer sem parentesco a linha não é chamada de rótulo
     ex = _extrai(tmp_path, monkeypatch, "0", layer_da_chamada="OUTRA-COISA")
     assert ex.metadata["volumes_por_secoes"]["provadas"] == 0
+
+
+def test_o_desenho_em_centimetro_passa_pelo_extrator_com_o_fator_dele(tmp_path, monkeypatch):
+    # com os pontos, a prova da escala dá o mesmo registro do desenho em metros
+    ex = _extrai(tmp_path, monkeypatch, "0", e=100.0)
+    assert float(ex.metadata["fator_para_metros"]) == 0.01
+    assert ex.metadata["volumes_por_secoes"] == dict(_REG, liga=0)
+    # sem os pontos vale o fator do arquivo: o volume é o mesmo, não provado
+    ex = _extrai(tmp_path, monkeypatch, "0", e=100.0, com_pontos=False)
+    r = ex.metadata["volumes_por_secoes"]
+    assert (r["corte_m3"], r["aterro_m3"], r["provadas"]) == (1500.0, 400.0, 0)
 
 
 def test_cada_secao_do_prompt_obedece_a_sua_chave(tmp_path, monkeypatch):
