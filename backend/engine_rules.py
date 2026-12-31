@@ -1617,17 +1617,16 @@ def _valor_da_parcela(pedaco, primeiro):
     return v, "=" in trecho
 
 
-def soma_escrita_que_nao_fecha(obs, quantidade):
-    """(soma das parcelas, total escrito, nº de parcelas) quando a observação traz
-    "a + b + … = T", T é a quantidade da linha e as parcelas NÃO somam T. None
-    em todos os outros casos — inclusive quando a conta não se lê com certeza."""
+def _somas_escritas_da_linha(obs, quantidade):
+    """Gera (parcelas, total) de cada soma "a + b + … = T" da observação em que T
+    é a quantidade da linha e a conta se lê com certeza. Não julga se fecha."""
     try:
         q = float(quantidade)
     except (TypeError, ValueError):
-        return None
+        return
     texto = str(obs or "")
     if "+" not in texto or "=" not in texto:
-        return None
+        return
     for m in _RE_TOTAL_ESCRITO.finditer(texto):
         total = num_br_para_float(m.group(1))
         if total is None or abs(total - q) >= 0.011:
@@ -1647,10 +1646,91 @@ def soma_escrita_que_nao_fecha(obs, quantidade):
         # únicos falsos alarmes da medida, um deles na única linha com selo.
         if total < 1000 and all(v >= _CONTA_ID_MIN and v == int(v) for v, _ig in lidos):
             continue
-        soma = sum(v for v, _ig in lidos)
-        if abs(soma - total) > 0.011 + 0.005 * len(lidos):
-            return round(soma, 2), total, len(lidos)
+        yield [v for v, _ig in lidos], total
+
+
+def _soma_fecha(parcelas, total):
+    return abs(sum(parcelas) - total) <= 0.011 + 0.005 * len(parcelas)
+
+
+def soma_escrita_que_nao_fecha(obs, quantidade):
+    """(soma das parcelas, total escrito, nº de parcelas) quando a observação traz
+    "a + b + … = T", T é a quantidade da linha e as parcelas NÃO somam T. None
+    em todos os outros casos — inclusive quando a conta não se lê com certeza."""
+    for parcelas, total in _somas_escritas_da_linha(obs, quantidade):
+        if not _soma_fecha(parcelas, total):
+            return round(sum(parcelas), 2), total, len(parcelas)
     return None
+
+
+# ── A SOMA DE ÁREAS ESCRITAS NA PRANCHA (31/12/2026) — SÓ REGISTRO ───────────
+# Estudo de infra, frente 1: em PDF a área de uma linha costuma ser a soma das
+# áreas ESCRITAS na prancha ("12,50 + 8,30 + 4,20 = 25,00 m²"). A regra da soma
+# tira o selo dessas linhas, e com razão: somar não é ler. O que este registro
+# mede é se haveria prova barata para elas — cada parcela está no texto do PDF
+# daquela prancha? e o total? — sem geometria (a produção não mede preenchimento
+# de PDF). 🪤 A IA pode escrever uma divisão coerente que não está no desenho:
+# por isso conta à parte quem tem TODAS as parcelas no texto, quem tem só
+# algumas e quem não tem nenhuma. Nada muda na linha.
+def soma_de_areas_escritas_na_prancha(linhas, numeros_por_prancha=None):
+    """Conta as linhas em m² cuja observação traz uma soma que FECHA na
+    quantidade, e quantas parcelas dela estão no texto da prancha.
+
+    `linhas`: dicts com `arquivo`, `pagina`, `unidade`, `quantidade`, `texto`,
+    `selo`, `origem` (o formato de `selo_da_tabela_impressa`).
+    `numeros_por_prancha`: {(arquivo, pagina): frozenset de centésimos}.
+    Devolve {} quando nenhuma linha tem a soma; senão
+    {linhas, todas, total_escrito, parcial, nenhuma, sem_texto, com_selo, ex}.
+    """
+    nums = {(str(a or "").strip().lower(), p): v
+            for (a, p), v in dict(numeros_por_prancha or {}).items()}
+    reg = {"linhas": 0, "todas": 0, "total_escrito": 0, "parcial": 0,
+           "nenhuma": 0, "sem_texto": 0, "com_selo": 0, "ex": []}
+    for l in linhas or ():
+        if str(l.get("origem") or "") == "revisao_cliente":
+            continue
+        if str(l.get("unidade") or "").strip().lower() not in FLOOR_M2_UNITS:
+            continue
+        soma = next((s for s in _somas_escritas_da_linha(
+            l.get("texto"), l.get("quantidade")) if _soma_fecha(*s)), None)
+        if not soma:
+            continue
+        parcelas, total = soma
+        reg["linhas"] += 1
+        if str(l.get("selo") or "") == "confirmado":
+            reg["com_selo"] += 1
+        arq = str(l.get("arquivo") or "").strip().lower()
+        pg = l.get("pagina")
+        if pg is not None:
+            da_prancha = nums.get((arq, int(pg)))
+        else:
+            cands = [v for (a, _p), v in nums.items() if a == arq]
+            da_prancha = cands[0] if len(cands) == 1 else None
+        if not arq or da_prancha is None:
+            reg["sem_texto"] += 1
+            continue
+        achadas = sum(1 for v in parcelas if int(round(v * 100)) in da_prancha)
+        tem_total = int(round(total * 100)) in da_prancha
+        if achadas == len(parcelas):
+            reg["todas"] += 1
+        elif achadas:
+            reg["parcial"] += 1
+        else:
+            reg["nenhuma"] += 1
+        if tem_total:
+            reg["total_escrito"] += 1
+        if len(reg["ex"]) < 4:
+            reg["ex"].append("%d/%d%s" % (achadas, len(parcelas), "+T" if tem_total else ""))
+    return reg if reg["linhas"] else {}
+
+
+def resumo_da_soma_de_areas_escritas(reg):
+    """A linha do log `motor:soma-de-areas-escritas`."""
+    return ("linhas=%d todas=%d total_escrito=%d parcial=%d nenhuma=%d sem_texto=%d "
+            "com_selo=%d ex=[%s]" % (
+                reg.get("linhas", 0), reg.get("todas", 0), reg.get("total_escrito", 0),
+                reg.get("parcial", 0), reg.get("nenhuma", 0), reg.get("sem_texto", 0),
+                reg.get("com_selo", 0), ";".join(reg.get("ex") or ())))
 
 
 def selo_apos_soma_que_nao_fecha(conf, obs, quantidade):

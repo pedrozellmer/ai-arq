@@ -24938,6 +24938,37 @@ bloco — só cite os que estão no inventário deste arquivo."""
             print(f"[selo-da-tabela] job={job_id}: nao rodou (segue): {_etab}")
             _log_error("motor:selo-da-tabela", f"FALHOU: {_etab}", job_id)
 
+        # 31/12: a soma de ÁREAS escritas na prancha — as parcelas da conta que a
+        # observação escreve estão no texto do PDF? Só registro, sem chave.
+        try:
+            from engine_rules import (soma_de_areas_escritas_na_prancha as _soma_areas,
+                                      resumo_da_soma_de_areas_escritas as _soma_areas_res)
+            from analyzer import _pagina_do_ref_sheet as _pg_soma
+            try:
+                _nums_soma = dict(_numeros_do_texto_por_prancha)
+            except NameError:
+                _nums_soma = {}
+            if _nums_soma:
+                _linhas_soma = []
+                for _its in all_items:
+                    _rs_s = str(getattr(_its, "ref_sheet", "") or "")
+                    _cf_s2 = getattr(_its, "confidence", "")
+                    _linhas_soma.append({
+                        "arquivo": _rs_s.split(" (")[0].strip().lower(),
+                        "pagina": _pg_soma(_rs_s) if _rs_s else None,
+                        "unidade": getattr(_its, "unit", ""),
+                        "quantidade": getattr(_its, "quantity", 0),
+                        "texto": getattr(_its, "observations", ""),
+                        "selo": str(getattr(_cf_s2, "value", _cf_s2) or ""),
+                        "origem": getattr(_its, "origem", "")})
+                _reg_soma = _soma_areas(_linhas_soma, _nums_soma)
+                if _reg_soma:
+                    _log_error("motor:soma-de-areas-escritas", _soma_areas_res(_reg_soma),
+                               job_id, severity="info")
+        except Exception as _esoma:
+            _log_error("motor:soma-de-areas-escritas", f"FALHOU: {_esoma}", job_id,
+                       severity="warning")
+
         # ─────────────────────────────────────────────────────────────────
         # 🩸 A MESMA PEÇA COM SELO EM VÁRIAS PRANCHAS (27/09/2026) — depois das
         # duas portas que promovem (senão uma delas devolvia o selo) e antes de
