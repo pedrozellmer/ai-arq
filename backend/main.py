@@ -825,6 +825,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:etiqueta-entre-desenhos",
     # 16/12: perfil e parafuso de caixilho contados como peça (com a chave em 0, contados)
     "motor:peca-de-montagem",
+    # 30/12: marca de estaca do Civil 3D contada como peça (com a chave em 0, contada)
+    "motor:marca-do-civil3d",
     # 17/12: cotas com fatores diferentes no mesmo modelo e unidade sem prova
     # (com a chave em 0, só anota)
     "motor:escalas-misturadas",
@@ -1377,6 +1379,26 @@ def _escalas_misturadas_resumo(extraction) -> str:
     return ("liga=%s regua=%s pilares=%d fatores=[%s]" % (
         em.get("liga"), em.get("regua"), _pilares_contados(extraction),
         str(em.get("texto") or "")[:200]))[:400]
+
+
+def _marca_do_civil3d_resumo(extraction) -> str:
+    """O corpo do log `motor:marca-do-civil3d`, ou '' quando o arquivo não tem
+    bloco do Civil 3D entre os contados.
+
+    30/12/2026: os blocos "AeccTick…" que o Civil 3D põe em cada estaca e ponto
+    notável do alinhamento (`dwg_extractor.marcas_do_civil3d`). Com
+    MARCA_DO_CIVIL3D_NAO_CONTA em 0 eles seguem contados e é aqui que se lê o
+    alcance: `tipos` e `insercoes` são o que a chave tiraria, `outros` os
+    blocos "Aecc…" que não são marca (ficam), `ex` traz nome=inserções."""
+    try:
+        mc = dict((getattr(extraction, "metadata", None) or {}).get("marcas_do_civil3d") or {})
+    except Exception:
+        return ""
+    if not mc:
+        return ""
+    return ("liga=%s tipos=%s insercoes=%s outros=%s ex=[%s]" % (
+        mc.get("liga"), mc.get("tipos"), mc.get("insercoes"), mc.get("outros"),
+        "; ".join(str(_x)[:40] for _x in (mc.get("ex") or [])[:8])))[:600]
 
 
 def _procedencia_dos_blocos(extraction) -> str:
@@ -11697,6 +11719,9 @@ _CHAVES_AVALIAVEIS = frozenset({
     # 16/12: perfil, guarnição e parafuso de caixilho desenhados em tamanho
     # real, uma peça encostada na outra, não entram na contagem de blocos
     "PECA_DE_MONTAGEM_NAO_CONTA",
+    # 30/12: a marca de estaca do Civil 3D (bloco "AeccTick…", em cada estaca e
+    # ponto notável do alinhamento) não entra na contagem de blocos
+    "MARCA_DO_CIVIL3D_NAO_CONTA",
     # 17/12: com planta e detalhes em escalas diferentes no mesmo modelo e a
     # unidade sem prova, a contagem e a seção do pilar não saem como medidas
     "PILAR_EM_ESCALA_MISTURADA_NAO_E_MEDIDO",
@@ -18811,6 +18836,17 @@ def process_job(job_id: str, file_paths: list[str], work_dir: str,
                                     job_id, severity="info")
                         except Exception as _epm:
                             print(f"[peca-de-montagem] log falhou (nao-fatal): {_epm}")
+                        # 30/12: marca de estaca do Civil 3D contada como peça — com
+                        # a chave em 0 é aqui que se lê o que ela tiraria. Try próprio.
+                        try:
+                            _c3d_txt = _marca_do_civil3d_resumo(extraction)
+                            if _c3d_txt:
+                                _log_error(
+                                    "motor:marca-do-civil3d",
+                                    "arq=%s %s" % (os.path.basename(dxf_path), _c3d_txt),
+                                    job_id, severity="info")
+                        except Exception as _ec3d:
+                            print(f"[marca-do-civil3d] log falhou (nao-fatal): {_ec3d}")
                         # 17/12: planta e detalhes em escalas diferentes no mesmo
                         # modelo, unidade sem prova — com a chave em 0 é aqui que
                         # se lê o que ela rebaixaria. Try próprio.

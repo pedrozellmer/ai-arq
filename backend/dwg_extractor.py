@@ -323,6 +323,8 @@ class DXFExtraction:
                                            "planta_em_bloco_aberta",
                                            # 16/12: registro do log `motor:peca-de-montagem`
                                            "pecas_de_montagem",
+                                           # 30/12: registro do log `motor:marca-do-civil3d`
+                                           "marcas_do_civil3d",
                                            # 17/12: registro do log `motor:escalas-misturadas`
                                            "escalas_misturadas",
                                            # 14/12: registro do log `motor:etiqueta-entre-desenhos`
@@ -7227,6 +7229,58 @@ def pecas_de_montagem(insercoes, fator) -> dict:
         return vazio
 
 
+# 🩸 30/12/2026 — a MARCA DE ESTACA do Civil 3D contada como peça. O Civil 3D
+# desenha o estaqueamento do alinhamento com blocos do próprio programa: um
+# traço em cada estaca, um círculo ou um triângulo em cada ponto notável. O
+# nome deles começa por "AeccTick" ("Aecc" é o prefixo dos objetos do Civil
+# 3D). Entravam na contagem de blocos, e a planilha de dois projetos de
+# estrada e loteamento saiu com "marcos de estaqueamento, 506 un" e "pontos
+# notáveis, 48 un": 4 linhas, 3 delas com selo de medido.
+# 🔑 A régua olha só o COMEÇO do nome, depois do prefixo de referência
+# ("base$0$…", "base|…"): bloco de biblioteca com "aecctick" no meio do nome
+# não é dela. Outro bloco "Aecc…" que não seja "AeccTick…" FICA contado e só
+# entra no registro como `outros`: nenhum apareceu no banco até hoje, e é por
+# ali que se lê se a família é maior.
+_RE_NOME_DO_CIVIL3D = re.compile(r"(?:^|[$|])(aecc[a-z0-9_]*)", re.IGNORECASE)
+_PREFIXO_DA_MARCA_DO_CIVIL3D = "aecctick"
+
+
+def _nome_no_civil3d(nome) -> str:
+    """O nome do bloco a partir de "Aecc" (sem o prefixo de referência), ou ''
+    quando o nome não começa por "Aecc"."""
+    m = _RE_NOME_DO_CIVIL3D.search(str(nome or "").strip())
+    return m.group(1) if m else ""
+
+
+def nome_de_marca_do_civil3d(nome) -> bool:
+    """O bloco é a marca de estaca do Civil 3D ("AeccTick…")?"""
+    return _nome_no_civil3d(nome).lower().startswith(_PREFIXO_DA_MARCA_DO_CIVIL3D)
+
+
+def marcas_do_civil3d(contagem) -> dict:
+    """{'tipos': {nome: inserções}, 'outros': n} das marcas de estaca do Civil
+    3D entre os blocos contados. `contagem` = {nome do bloco: inserções};
+    `outros` = quantos tipos "Aecc…" não são marca (ficam contados). Nunca
+    levanta."""
+    tipos: dict = {}
+    outros = 0
+    try:
+        for nome, n in (contagem or {}).items():
+            if not _nome_no_civil3d(nome):
+                continue
+            if not nome_de_marca_do_civil3d(nome):
+                outros += 1
+                continue
+            try:
+                tipos[nome] = int(n or 0)
+            except (TypeError, ValueError):
+                tipos[nome] = 0
+    except Exception as e:
+        logger.warning("marcas_do_civil3d: %s", e)
+        return {"tipos": {}, "outros": 0}
+    return {"tipos": tipos, "outros": outros}
+
+
 #: Nome que o AutoCAD dá ao bloco criado por "Colar como bloco" (PASTEBLOCK):
 #: "A$C" + hexadecimal. Não é bloco de biblioteca (porta, louça): é um pedaço
 #: do DESENHO que alguém colou. O nome não diz nada — o conteúdo diz tudo.
@@ -12883,6 +12937,34 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
                         _reg.pop(_n, None)
     except Exception as _epm:
         logger.warning("[peca-de-montagem] falhou (não-fatal): %s", _epm)
+
+    # 30/12: a marca de estaca do Civil 3D ("AeccTick…": o traço, o círculo e o
+    # triângulo que o alinhamento põe em cada estaca e ponto notável) é anotação
+    # do eixo, não peça (ver `marcas_do_civil3d`).
+    # 🔑 MARCA_DO_CIVIL3D_NAO_CONTA (nasce 0): em 0 só anota, pro log
+    # `motor:marca-do-civil3d`; em 1 o tipo sai da contagem.
+    try:
+        _c3d = marcas_do_civil3d({_n: _i.get("count") for _n, _i in block_counter.items()})
+        if _c3d.get("tipos") or _c3d.get("outros"):
+            _c3d_liga = os.environ.get("MARCA_DO_CIVIL3D_NAO_CONTA", "0").strip() == "1"
+            _c3d_tipos = dict(_c3d["tipos"])
+            metadata["marcas_do_civil3d"] = {
+                "liga": int(_c3d_liga), "tipos": len(_c3d_tipos),
+                "insercoes": sum(_c3d_tipos.values()),
+                "outros": int(_c3d.get("outros") or 0),
+                # o nome vai a partir de "Aecc": o prefixo da referência é nome de arquivo
+                "ex": ["%s=%d" % (_nome_no_civil3d(_n)[:24], _v) for _n, _v in
+                       sorted(_c3d_tipos.items(), key=lambda kv: (-kv[1], kv[0]))[:8]],
+            }
+            if _c3d_liga and _c3d_tipos:
+                _desc["civil3d"] = metadata["marcas_do_civil3d"]["insercoes"]
+                for _n in _c3d_tipos:
+                    block_counter.pop(_n, None)
+                    # e dos registros de procedência, que o prompt lê pelo nome
+                    for _reg in (_dinamicos_contados, _espelhados):
+                        _reg.pop(_n, None)
+    except Exception as _ec3d:
+        logger.warning("[marca-do-civil3d] falhou (não-fatal): %s", _ec3d)
 
     def _median(xs: list) -> float:
         if not xs:
