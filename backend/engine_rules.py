@@ -1699,14 +1699,8 @@ def soma_de_areas_escritas_na_prancha(linhas, numeros_por_prancha=None):
         reg["linhas"] += 1
         if str(l.get("selo") or "") == "confirmado":
             reg["com_selo"] += 1
-        arq = str(l.get("arquivo") or "").strip().lower()
-        pg = l.get("pagina")
-        if pg is not None:
-            da_prancha = nums.get((arq, int(pg)))
-        else:
-            cands = [v for (a, _p), v in nums.items() if a == arq]
-            da_prancha = cands[0] if len(cands) == 1 else None
-        if not arq or da_prancha is None:
+        da_prancha = _numeros_da_prancha_da_linha(nums, l)
+        if da_prancha is None:
             reg["sem_texto"] += 1
             continue
         achadas = sum(1 for v in parcelas if int(round(v * 100)) in da_prancha)
@@ -1722,6 +1716,135 @@ def soma_de_areas_escritas_na_prancha(linhas, numeros_por_prancha=None):
         if len(reg["ex"]) < 4:
             reg["ex"].append("%d/%d%s" % (achadas, len(parcelas), "+T" if tem_total else ""))
     return reg if reg["linhas"] else {}
+
+
+def _numeros_da_prancha_da_linha(nums, l):
+    """Os centésimos escritos na prancha da linha `l`, ou None. `nums` já com o
+    nome do arquivo em minúsculas. Sem página, só vale o arquivo de UMA prancha."""
+    arq = str(l.get("arquivo") or "").strip().lower()
+    if not arq:
+        return None
+    pg = l.get("pagina")
+    if pg is not None:
+        return nums.get((arq, int(pg)))
+    cands = [v for (a, _p), v in nums.items() if a == arq]
+    return cands[0] if len(cands) == 1 else None
+
+
+# ── O COMPRIMENTO ESCRITO NA PRANCHA, EM LINHA EM BRANCO (31/12/2026) — SÓ REGISTRO
+# 🩸 31/12/2026 — job 1e7e4b59 (PDF de iluminação): cinco fitas de LED saíram em
+# branco com "Tamanho da fita indicado explicitamente na planta: 4,90m" na
+# observação, e o cliente digitou 4,90 na revisão. O comprimento de PDF é zerado
+# porque estimativa visual não é medida — mas número ESCRITO na prancha não é
+# estimativa. 📏 120 dias: 17 vezes, em 8 projetos, o cliente digitou numa linha
+# linear em branco o número que já estava na observação.
+# Este registro mede o que falta saber antes de qualquer regra: das linhas
+# lineares em branco, quantas citam UM comprimento, e em quantas esse número
+# está no texto do PDF daquela prancha. Nada muda na linha.
+#: "4,90m", "3,20 m", "12.5 metros" — com casa decimal (inteiro casa por acaso)
+_RE_COMPRIMENTO_DITO = _re.compile(
+    r"(?<![\w.,])(\d{1,4}[.,]\d{1,2})\s*(?:metros?|ml|m)(?![\w/])", _re.IGNORECASE)
+#: o que faz do número outra coisa: fator de uma conta, ou altura de instalação
+_RE_ANTES_NAO_E_COMPRIMENTO = _re.compile(
+    r"(?:[×*/+\-]|\dx|\bh\s*=|\baltura(?:\s+de)?)\s*$", _re.IGNORECASE)
+_RE_DEPOIS_NAO_E_COMPRIMENTO = _re.compile(
+    r"^\s*(?:[×x*/+]|d[oa]\s+(?:piso|ch[ãa]o|forro|teto|laje)|de\s+altura|acima|abaixo)",
+    _re.IGNORECASE)
+_RE_DIZ_ESCRITO = _re.compile(
+    r"(indicad|escrit|cotad|anotad|informad)[oa]s?\b[^.|;]{0,30}\b(planta|prancha|desenho|"
+    r"projeto|legenda|detalhe)", _re.IGNORECASE)
+_RE_NEGA_ESCRITO = _re.compile(r"\bn[ãa]o\s+(?:est[áa]\s+|foi\s+|h[áa]\s+)?$", _re.IGNORECASE)
+
+
+def comprimentos_ditos_na_observacao(obs) -> list:
+    """Os comprimentos com casa decimal que a observação cita, sem os que são
+    fator de conta ("3 × 1,20 m") ou altura ("a 1,10 m do piso"). Sem repetir."""
+    t = str(obs or "")
+    out = []
+    for m in _RE_COMPRIMENTO_DITO.finditer(t):
+        if _RE_ANTES_NAO_E_COMPRIMENTO.search(t[max(0, m.start() - 14):m.start()]):
+            continue
+        if _RE_DEPOIS_NAO_E_COMPRIMENTO.match(t[m.end():m.end() + 16]):
+            continue
+        v = _decimal_do_token(m.group(1))
+        if v is not None and v > 0 and v not in out:
+            out.append(v)
+    return out
+
+
+def a_observacao_diz_que_esta_escrito(obs) -> bool:
+    """"indicado explicitamente na planta", "cotado no detalhe" — e não negado."""
+    t = str(obs or "")
+    return any(not _RE_NEGA_ESCRITO.search(t[max(0, m.start() - 12):m.start()])
+               for m in _RE_DIZ_ESCRITO.finditer(t))
+
+
+def comprimento_escrito_em_linha_em_branco(linhas, numeros_por_prancha=None):
+    """Conta as linhas lineares EM BRANCO e, das que citam um só comprimento,
+    em quantas ele está no texto da prancha.
+
+    `linhas` e `numeros_por_prancha` como em `soma_de_areas_escritas_na_prancha`.
+    Devolve {} sem linha linear em branco que cite comprimento; senão
+    {brancas, um, varios, no_texto, diz_escrito, fora_do_texto, sem_texto}:
+    `um`/`varios` = citam um / mais de um comprimento; das de `um`: `no_texto`
+    (o número está no texto do PDF da prancha; `diz_escrito` = e a observação
+    afirma que está escrito), `fora_do_texto`, `sem_texto` (prancha sem texto).
+    """
+    nums = {(str(a or "").strip().lower(), p): v
+            for (a, p), v in dict(numeros_por_prancha or {}).items()}
+    reg = {"brancas": 0, "um": 0, "varios": 0, "no_texto": 0, "diz_escrito": 0,
+           "fora_do_texto": 0, "sem_texto": 0}
+    for l in linhas or ():
+        if str(l.get("origem") or "") == "revisao_cliente":
+            continue
+        if str(l.get("unidade") or "").strip().lower() not in UNIDADES_SO_COMPRIMENTO:
+            continue
+        try:
+            if float(l.get("quantidade") or 0) != 0:
+                continue
+        except (TypeError, ValueError):
+            continue
+        reg["brancas"] += 1
+        ditos = comprimentos_ditos_na_observacao(l.get("texto"))
+        if len(ditos) > 1:
+            reg["varios"] += 1
+        if len(ditos) != 1:
+            continue
+        reg["um"] += 1
+        da_prancha = _numeros_da_prancha_da_linha(nums, l)
+        if da_prancha is None:
+            reg["sem_texto"] += 1
+        elif int(round(ditos[0] * 100)) in da_prancha:
+            reg["no_texto"] += 1
+            if a_observacao_diz_que_esta_escrito(l.get("texto")):
+                reg["diz_escrito"] += 1
+        else:
+            reg["fora_do_texto"] += 1
+    return reg if (reg["um"] or reg["varios"]) else {}
+
+
+def resumo_do_comprimento_escrito_em_branco(reg):
+    """A linha do log `motor:comprimento-escrito-em-branco`."""
+    return ("brancas=%d um=%d varios=%d no_texto=%d diz_escrito=%d fora_do_texto=%d "
+            "sem_texto=%d" % tuple(reg.get(k, 0) for k in (
+                "brancas", "um", "varios", "no_texto", "diz_escrito", "fora_do_texto",
+                "sem_texto")))
+
+
+# ── FITA DE LED SE MEDE EM METRO (31/12/2026) ───────────────────────────────
+# 🩸 31/12/2026 — job 1e7e4b59: 16 linhas de fita de LED em metro saíram com
+# "⚠ Revisar: luminárias se contam em 'un', não em metros". A regra de
+# disciplina × unidade acusa QUALQUER linha de Iluminação em metro.
+# 📏 120 dias: o aviso saiu 23 vezes, em 4 projetos — as 23 em fita de LED,
+# onde o metro é a unidade certa. Chave AVISO_DE_UN_POUPA_FITA_DE_LED.
+_RE_FITA_OU_PERFIL = _re.compile(r"\b(?:fitas?|perfil|perfis)\b", _re.IGNORECASE)
+_RE_LED = _re.compile(r"\bleds?\b", _re.IGNORECASE)
+
+
+def luminaria_que_se_mede_em_metro(descricao) -> bool:
+    """Fita ou perfil de LED: luminária LINEAR, que se compra por metro."""
+    d = str(descricao or "")
+    return bool(_RE_FITA_OU_PERFIL.search(d) and _RE_LED.search(d))
 
 
 def resumo_da_soma_de_areas_escritas(reg):

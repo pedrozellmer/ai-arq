@@ -11817,6 +11817,9 @@ _CHAVES_AVALIAVEIS = frozenset({
     # 30/12: projeto de pavimentação, drenagem, terraplenagem ou topografia
     # ganha o aviso de que o produto foi feito pra arquitetura e interiores
     "AVISA_PROJETO_DE_INFRA",
+    # 31/12: fita e perfil de LED em metro não levam o aviso "luminárias se
+    # contam em 'un'"
+    "AVISO_DE_UN_POUPA_FITA_DE_LED",
 })
 _CHAVES_DA_AVALIACAO: dict = {}        # job de avaliação → {chave: "0" | "1"}
 
@@ -22828,8 +22831,20 @@ bloco — só cite os que estão no inventário deste arquivo."""
         # cliente vê, não.
         flagged_count = 0
         laje_area = project_data.total_area or 0
+        # 🛑 AVISO_DE_UN_POUPA_FITA_DE_LED NASCE DESLIGADA: com 0 só conta as
+        # fitas e perfis de LED em metro que levam o aviso de "un"; com 1 elas
+        # deixam de levar (e de perder o selo por isso).
+        _fitas_em_metro = 0
+        _fita_liga = _chave_do_job(job_id, "AVISO_DE_UN_POUPA_FITA_DE_LED") == "1"
+        from engine_rules import luminaria_que_se_mede_em_metro as _fita_de_led
         for it in all_items:
             plausible, reason = _check_plausibility(it, laje_area)
+            if (not plausible
+                    and reason == _DISCIPLINE_UNIT_MISMATCHES[("Iluminação", "m")]
+                    and _fita_de_led(getattr(it, "description", ""))):
+                _fitas_em_metro += 1
+                if _fita_liga:
+                    continue
             if not plausible:
                 try:
                     from models import Confidence
@@ -22842,6 +22857,10 @@ bloco — só cite os que estão no inventário deste arquivo."""
                 flagged_count += 1
         if flagged_count > 0:
             print(f"[plausibilidade] {flagged_count} itens flagados pra revisão")
+        if _fitas_em_metro:
+            _log_error("motor:aviso-de-un-em-fita-de-led",
+                       "linhas=%d liga=%d" % (_fitas_em_metro, int(_fita_liga)),
+                       job_id, severity="info")
 
         # ── Calibração por DENSIDADE (ratios qty/área) ──
         # Compara a densidade (qty/área) de cada item contra benchmarks
@@ -25232,6 +25251,35 @@ bloco — só cite os que estão no inventário deste arquivo."""
                            job_id, severity="info")
         except Exception as _ecb:
             print(f"[contagem-com-bloco-citado] nao-fatal: {_ecb}")
+
+        # 31/12: o comprimento ESCRITO na prancha em linha linear em branco — o
+        # número que a observação cita está no texto do PDF? Só registro.
+        try:
+            from engine_rules import (comprimento_escrito_em_linha_em_branco as _compr_esc,
+                                      resumo_do_comprimento_escrito_em_branco as _compr_esc_res)
+            from analyzer import _pagina_do_ref_sheet as _pg_ce
+            try:
+                _nums_ce = dict(_numeros_do_texto_por_prancha)
+            except NameError:
+                _nums_ce = {}
+            if _nums_ce:
+                _linhas_ce = []
+                for _itc in all_items:
+                    _rs_c = str(getattr(_itc, "ref_sheet", "") or "")
+                    _linhas_ce.append({
+                        "arquivo": _rs_c.split(" (")[0].strip().lower(),
+                        "pagina": _pg_ce(_rs_c) if _rs_c else None,
+                        "unidade": getattr(_itc, "unit", ""),
+                        "quantidade": getattr(_itc, "quantity", 0),
+                        "texto": getattr(_itc, "observations", ""),
+                        "origem": getattr(_itc, "origem", "")})
+                _reg_ce = _compr_esc(_linhas_ce, _nums_ce)
+                if _reg_ce:
+                    _log_error("motor:comprimento-escrito-em-branco", _compr_esc_res(_reg_ce),
+                               job_id, severity="info")
+        except Exception as _ece:
+            _log_error("motor:comprimento-escrito-em-branco", f"FALHOU: {_ece}", job_id,
+                       severity="warning")
 
         # ── A CONTA NA OBSERVAÇÃO DA LINHA EM BRANCO (instrumento) ──────────
         # 🩸 15/12/2026 (job f16acc83): linha em branco com a conta pronta na
