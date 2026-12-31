@@ -11711,6 +11711,9 @@ _CHAVES_AVALIAVEIS = frozenset({
     # 29/12: quem informou bem mais área do que a planta deu (1,5× a 25×) é
     # avisado de que a base usada foi a da planta
     "AVISA_AREA_INFORMADA_MAIOR",
+    # 30/12: projeto de pavimentação, drenagem, terraplenagem ou topografia
+    # ganha o aviso de que o produto foi feito pra arquitetura e interiores
+    "AVISA_PROJETO_DE_INFRA",
 })
 _CHAVES_DA_AVALIACAO: dict = {}        # job de avaliação → {chave: "0" | "1"}
 
@@ -22924,6 +22927,34 @@ bloco — só cite os que estão no inventário deste arquivo."""
                            severity="info")
         except Exception as _evp:
             print(f"[verbas-preliminares] nao-fatal: {_evp}")
+
+        # ── 30/12: PROJETO DE INFRAESTRUTURA OU DE TERRENO ──────────────────
+        # 🩸 job f686a51a: um levantamento topográfico de lote foi lido como
+        # projeto de arquitetura, sem uma palavra sobre o alcance do produto.
+        # A régua e a medida estão em `engine_rules.projeto_de_infra_ou_terreno`.
+        # 🛑 AVISA_PROJETO_DE_INFRA NASCE DESLIGADA: com 0 só registra; com 1
+        # o aviso entra nos avisos do projeto. Nenhuma linha da planilha muda.
+        try:
+            from engine_rules import (projeto_de_infra_ou_terreno as _proj_infra,
+                                      aviso_de_projeto_de_infra as _aviso_infra)
+            _pinf = _proj_infra([getattr(_it_pinf, "description", "") for _it_pinf in all_items])
+            if _pinf:
+                try:
+                    _pinf_liga = _chave_do_job(job_id, "AVISA_PROJETO_DE_INFRA") == "1"
+                except NameError:
+                    import os as _os_pinf
+                    _pinf_liga = _os_pinf.environ.get("AVISA_PROJETO_DE_INFRA", "0") == "1"
+                if _pinf_liga and _pinf["avisa"]:
+                    project_data.warnings = (project_data.warnings or []) + [
+                        _aviso_infra(_pinf)]
+                _log_error("motor:projeto-de-infra",
+                           "linhas=%d de_infra=%d fracao=%.2f avisa=%d liga=%d"
+                           % (_pinf["linhas"], _pinf["de_infra"], _pinf["fracao"],
+                              int(_pinf["avisa"]), int(_pinf_liga)),
+                           job_id, severity="info")
+        except Exception as _epinf:
+            _log_error("motor:projeto-de-infra", f"FALHOU: {_epinf}", job_id,
+                       severity="warning")
 
         # ── PAREDE MENOR QUE O PERÍMETRO POSSÍVEL (regra nº1) ───────────────
         # 🩸 04/09/2026, no 1º projeto da cliente-22: 17,18 m de

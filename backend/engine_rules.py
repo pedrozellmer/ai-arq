@@ -12116,3 +12116,70 @@ def aviso_de_blocos_sem_linha(faltam, teto: int = 8) -> str:
             "da planilha cita o bloco: %s%s. Pode ser anotação do desenho ou algo fora do "
             "seu escopo — mas, se for peça da obra, confira: pode ter ficado de fora do "
             "levantamento." % (lista, mais))
+
+
+# ── PROJETO DE INFRAESTRUTURA OU DE TERRENO (30/12/2026) ──────────────────────
+# 🩸 30/12/2026 — job f686a51a: um levantamento topográfico de lote entrou como
+# projeto de arquitetura. Saíram 10 linhas, 3 medidas, e nenhuma palavra
+# dizendo que o produto foi feito pra edificação.
+# 📏 Toda a história (571 projetos de cliente concluídos com itens, de 21/04 a
+# 30/12/2026), contando as linhas cuja DESCRIÇÃO fala de pavimentação,
+# drenagem pluvial, terraplenagem ou topografia: seis projetos ficam entre 50%
+# e 81% das linhas (pavimento de via, drenagem, loteamento, eixo viário,
+# levantamento de lote) e, lidos um a um, os seis são de infraestrutura ou de
+# terreno. O seguinte com pelo menos 3 linhas assim tem 24%; depois, 15%. O
+# corte do aviso fica no meio do vão.
+# 🪤 A lista de palavras foi escrita olhando esses mesmos projetos, e a
+# contagem foi feita no banco com a mesma lista (não com esta função): o que
+# segura a régua é o vão largo, não a lista. Palavra solta não decide nada —
+# "guia" é perfil de drywall, "imprimação asfáltica" é impermeabilização,
+# "aterro" é contrapiso: 268 projetos têm ao menos uma linha que casa.
+# 🚫 Das 18 linhas em m³ desses seis projetos nenhuma saiu medida (13 em
+# branco). O motor mede comprimento, área e contagem; não há modelo de terreno
+# nem cálculo de corte e aterro.
+RX_LINHA_DE_INFRA = _re.compile(
+    r"(topogr|planialtim|terraplen|aterro|talude|greide|pavimenta|meio[- ]fio|"
+    r"\bguia\b|sarjet|cbuq|asf[aá]lt|sub-?leito|sub-?base|bica corrida|"
+    r"imprima[çc]|drenagem pluvial|galeria|bueiro|boca de lobo|po[çc]o de visita|"
+    r"loteamento|estaqueamento|curvas? de n[ií]vel|poligonal|movimento de terra|"
+    r"fresagem|escava[çc][aã]o mec|corte e aterro|bota[- ]fora)", _re.I)
+#: Menos linhas que isto não dizem de que é o projeto.
+MIN_LINHAS_DE_INFRA = 3
+#: Fração das linhas a partir da qual o projeto é de infraestrutura ou terreno.
+FRACAO_DE_INFRA = 0.40
+#: A partir daqui o caso é REGISTRADO, pra medir o vão com o que chegar (na
+#: história, 7 projetos em 571; só o registro, nunca o aviso).
+FRACAO_DE_INFRA_REGISTRADA = 0.20
+
+
+def projeto_de_infra_ou_terreno(descricoes):
+    """O que as linhas da planilha dizem sobre o projeto ser de infraestrutura
+    ou de terreno: {"linhas", "de_infra", "fracao", "avisa"}; None quando há
+    menos de 3 linhas desse tipo ou elas são menos de 20% da planilha.
+
+    `descricoes` = a descrição de cada linha final. `avisa` só é True de 40%
+    pra cima; entre 20% e 40% o caso é só registrado.
+    """
+    linhas = [str(d) for d in (descricoes or ()) if str(d or "").strip()]
+    if not linhas:
+        return None
+    de_infra = sum(1 for d in linhas if RX_LINHA_DE_INFRA.search(d))
+    if de_infra < MIN_LINHAS_DE_INFRA:
+        return None
+    fracao = de_infra / len(linhas)
+    if fracao < FRACAO_DE_INFRA_REGISTRADA:
+        return None
+    return {"linhas": len(linhas), "de_infra": de_infra, "fracao": fracao,
+            "avisa": fracao >= FRACAO_DE_INFRA}
+
+
+def aviso_de_projeto_de_infra(info) -> str:
+    """A frase do aviso de projeto ('' quando o caso não é de aviso)."""
+    if not info or not info.get("avisa"):
+        return ""
+    return ("Este projeto parece ser de infraestrutura ou de terreno: %d das %d linhas "
+            "são de pavimentação, drenagem, terraplenagem ou topografia. O AI.arq foi "
+            "feito pra arquitetura e interiores. Ele mede comprimento, área e contagem "
+            "no desenho, mas não calcula volume de terra (corte e aterro) nem espessura "
+            "de camada: confira essas linhas e preencha as que saíram em branco."
+            % (info["de_infra"], info["linhas"]))
