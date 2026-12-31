@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """Gerador de planilha .xlsx de quantitativos (aba 'Orçamento' pronta pro orçamentista preencher preços)."""
+import re
+
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
@@ -118,6 +120,58 @@ def _especificacao_texto(item) -> str:
     return texto
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+#  O NOME DO ARQUIVO NA COLUNA REF. (31/12/2026)
+# ─────────────────────────────────────────────────────────────────────────────
+# 🩸 A coluna cortava o `ref_sheet` nos 35 primeiros caracteres e punha "...".
+# O que se perde é o FIM, e é no fim que o nome de arquivo de projeto costuma
+# carregar o que distingue um do outro: a revisão e a extensão. Junto ia o
+# complemento que `analyzer.monta_ref_sheet` põe entre parênteses, e nele a
+# PÁGINA do PDF de várias páginas ("p3"), que é o que diz de qual folha a
+# linha saiu.
+# 📏 Medido no banco em 31/12/2026 (projetos de cliente de dezembro, sem
+# avaliação): 14.241 linhas com a prancha gravada; em 7.400 (48 projetos) o
+# nome do arquivo sozinho passa de 35 caracteres e saía sem o fim; em 2.301 o
+# complemento sumia inteiro. Passam de 60 caracteres 1.395 nomes (12 projetos);
+# o maior tem 100.
+# 🔑 A regra: o nome inteiro até 60 caracteres; acima disso corta o MEIO e
+# guarda o começo e o fim. A página fica sempre. A dica da prancha (o que a IA
+# leu no carimbo, até 60 caracteres na origem) fica até 30.
+# 🚫 O que NÃO faz: não mexe no que se grava (`ref_sheet` é chave da tela e do
+# checkpoint) nem na tela, que já mostra o nome inteiro.
+#: tamanho máximo do nome do arquivo na coluna; acima disso sai começo + … + fim.
+REF_NOME_MAX = 60
+#: quantos caracteres do FIM do nome sobrevivem ao corte (revisão + extensão).
+REF_NOME_FIM = 30
+#: tamanho máximo da dica da prancha dentro dos parênteses.
+REF_DICA_MAX = 30
+#: "arquivo.ext (complemento)": o nome vai até a ÚLTIMA extensão seguida de " (",
+#: então "planta (1).dwg" continua sendo nome e "planta (1).dwg (p2)" separa certo.
+_RE_NOME_E_COMPLEMENTO = re.compile(r"^(?P<arq>.*\.[A-Za-z0-9]{2,5}) \((?P<comp>.*)\)$", re.S)
+#: a página no COMEÇO do complemento, como `analyzer.monta_ref_sheet` escreve.
+_RE_PAGINA_NO_COMPLEMENTO = re.compile(r"^(?P<pag>p[1-9]\d*)(?: · (?P<dica>.*))?$", re.S)
+
+
+def nome_da_prancha_na_ref(ref_sheet) -> str:
+    """O nome da prancha como sai na coluna REF.: sem perder o fim do nome do
+    arquivo nem a página. Recebe o nome JÁ limpo do sufixo do conversor."""
+    nome = str(ref_sheet or "").strip()
+    if not nome:
+        return ""
+    m = _RE_NOME_E_COMPLEMENTO.match(nome)
+    arq, comp = (m.group("arq"), m.group("comp").strip()) if m else (nome, "")
+    if len(arq) > REF_NOME_MAX:
+        arq = arq[:REF_NOME_MAX - REF_NOME_FIM - 1] + "…" + arq[-REF_NOME_FIM:]
+    if not comp:
+        return arq
+    mp = _RE_PAGINA_NO_COMPLEMENTO.match(comp)
+    pag, dica = (mp.group("pag"), (mp.group("dica") or "").strip()) if mp else ("", comp)
+    if len(dica) > REF_DICA_MAX:
+        dica = dica[:REF_DICA_MAX].rstrip() + "…"
+    # `comp` não é vazio aqui, então sempre há página ou dica pra mostrar.
+    return "%s (%s)" % (arq, " · ".join(x for x in (pag, dica) if x))
+
+
 def _build_ref_text(item) -> str:
     """Monta texto da coluna REF combinando código SINAPI + ref do projeto.
 
@@ -169,9 +223,11 @@ def _build_ref_text(item) -> str:
         # que a tela e o aviso de "caderno repetido" usam.
         from engine_rules import nome_que_o_cliente_enviou
         _nome = nome_que_o_cliente_enviou(item.ref_sheet)
-        # Encurta nome se muito longo
-        ref = _nome[:35] + '...' if len(_nome) > 35 else _nome
-        parts.append(ref)
+        # 31/12/2026: o corte nos 35 primeiros caracteres comia a revisão, a
+        # extensão e a página. Ver `nome_da_prancha_na_ref`.
+        ref = nome_da_prancha_na_ref(_nome)
+        if ref:
+            parts.append(ref)
 
     return ' · '.join(parts) if parts else ''
 
