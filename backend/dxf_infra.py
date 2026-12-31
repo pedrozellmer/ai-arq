@@ -147,11 +147,14 @@ def comprimento_por_diametro(trechos, rotulos, fator=1.0) -> dict:
     Devolve {} sem rótulo com comprimento; senão o registro: `layers` =
     {layer: {total_m, por_diametro {mm: m}, trechos {mm: n}, sem_rotulo_m,
     sem_rotulo_trechos}} e os contadores (rotulos, so_diametro, amarrados,
-    sem_trecho, ambiguo, conflito, fora, estouro). `estouro` = 1 quando o
+    sem_trecho, ambiguo, desempate, conflito, fora, estouro; e `ambiguos_ex`,
+    os layers em disputa, quando sobra rótulo ambíguo). `desempate` = rótulos
+    em disputa que ficaram com o único trecho de rede já provada (ver abaixo);
+    `estouro` = 1 quando o
     arquivo pede mais de `MAX_COMPARACOES` contas: aí não há layer nenhum."""
     uf = float(fator or 0) or 1.0
     cont = {"rotulos": 0, "so_diametro": 0, "amarrados": 0, "sem_trecho": 0,
-            "ambiguo": 0, "conflito": 0, "fora": 0, "estouro": 0}
+            "ambiguo": 0, "desempate": 0, "conflito": 0, "fora": 0, "estouro": 0}
     tr = []
     for t in trechos or ():
         try:
@@ -168,6 +171,7 @@ def comprimento_por_diametro(trechos, rotulos, fator=1.0) -> dict:
                max(q[0] for q in t[1]), max(q[1] for q in t[1])) for t in tr]
     contas = 0
     dono: dict = {}
+    pendentes = []
     for r in list(rotulos or ())[:MAX_ROTULOS]:
         try:
             x, y, d, comp = float(r[0]), float(r[1]), int(r[2]), r[3]
@@ -199,16 +203,44 @@ def comprimento_por_diametro(trechos, rotulos, fator=1.0) -> dict:
             continue
         cands.sort()
         if len(cands) > 1 and cands[1][0] < RAZAO_AMBIGUO * cands[0][0] + FOLGA_M:
-            cont["ambiguo"] += 1
+            _lim = RAZAO_AMBIGUO * cands[0][0] + FOLGA_M
+            pendentes.append((d, [i for dist, i in cands if dist < _lim]))
             continue
         dono.setdefault(cands[0][1], []).append(d)
     if cont["rotulos"] - cont["so_diametro"] <= 0:
         return {}
+    # 🩸 31/12 (avaliação no arquivo real, job 7feb3e3f): um rótulo ficou entre o
+    # trecho da galeria e uma linha do MESMO comprimento num layer vizinho. O
+    # desempate é a própria rede: se, dos trechos em disputa, UM SÓ está num
+    # layer que os rótulos sem disputa já provaram ser rede, o rótulo é dele.
+    if pendentes:
+        redes = set(_redes_dos_donos(tr, dono)[0])
+        amb_ex = []
+        for d, disputa in pendentes:
+            da_rede = [i for i in disputa if tr[i][0] in redes]
+            if len(da_rede) == 1:
+                dono.setdefault(da_rede[0], []).append(d)
+                cont["desempate"] += 1
+            else:
+                cont["ambiguo"] += 1
+                if len(amb_ex) < 3:
+                    amb_ex.append("|".join(sorted({tr[i][0] for i in disputa}))[:80])
+        if amb_ex:
+            cont["ambiguos_ex"] = amb_ex
+    layers, conflito, fora, amarrados = _redes_dos_donos(tr, dono)
+    cont["conflito"], cont["fora"], cont["amarrados"] = conflito, fora, amarrados
+    return dict(cont, layers=layers)
+
+
+def _redes_dos_donos(tr, dono) -> tuple:
+    """(layers, conflito, fora, amarrados) de `comprimento_por_diametro`, dado
+    `dono` = {índice do trecho: [diâmetros dos rótulos amarrados nele]}."""
+    conflito = fora = amarrados = 0
     # trecho com dois diâmetros diferentes não é de nenhum
     diam_do_trecho = {}
     for i, ds in dono.items():
         if len(set(ds)) > 1:
-            cont["conflito"] += len(ds)
+            conflito += len(ds)
         else:
             diam_do_trecho[i] = (ds[0], len(ds))
     por_layer: dict = {}
@@ -232,9 +264,9 @@ def comprimento_por_diametro(trechos, rotulos, fator=1.0) -> dict:
         if not reg["n"]:
             continue
         if reg["n"] < MIN_AMARRADOS or reg["amarrado_m"] < FRACAO_MIN * reg["total_m"]:
-            cont["fora"] += reg["rot"]
+            fora += reg["rot"]
             continue
-        cont["amarrados"] += reg["rot"]
+        amarrados += reg["rot"]
         layers[lay] = {
             "total_m": round(reg["total_m"], 2),
             "por_diametro": {str(d): round(v, 2) for d, v in sorted(reg["por_diametro"].items())},
@@ -242,7 +274,7 @@ def comprimento_por_diametro(trechos, rotulos, fator=1.0) -> dict:
             "sem_rotulo_m": round(reg["sem_rotulo_m"], 2),
             "sem_rotulo_trechos": reg["sem_rotulo_trechos"],
         }
-    return dict(cont, layers=layers)
+    return layers, conflito, fora, amarrados
 
 
 def trechos_e_rotulos(walls, texts) -> tuple:
@@ -299,6 +331,19 @@ def provas_do_comprimento_por_diametro(reg) -> list:
     return out
 
 
+def frase_da_prova_por_diametro(layer, diametro, metros) -> str:
+    """A observação que a linha "por diâmetro" leva — a forma que as réguas do
+    selo reconhecem como MEDIÇÃO ("layer 'X' = N m") e que cita o layer.
+
+    🩸 31/12 (avaliação no arquivo real, job 7feb3e3f): a IA abriu a linha certa
+    ("Ø450 = 159,96 m, 10 trechos") com a observação nas palavras dela ("layer
+    'X', comprimento medido por rótulo de diâmetro … conforme textos …") — e a
+    rede da procedência rebaixou a linha como "número LIDO de um texto". A frase
+    vai PRONTA no prompt, uma por diâmetro, pra ser copiada."""
+    return "Fonte: comprimento por diâmetro, Ø%s no layer '%s' = %s m" % (
+        diametro, layer, ("%.2f" % float(metros)).replace(".", ","))
+
+
 def linhas_do_comprimento_por_diametro(reg) -> list:
     """A seção do prompt (só com a chave ligada), ou [] sem layer amarrado."""
     layers = dict((reg or {}).get("layers") or {})
@@ -308,18 +353,21 @@ def linhas_do_comprimento_por_diametro(reg) -> list:
            "trecho; o comprimento escrito confere com o medido):"]
     for lay in sorted(layers):
         r = layers[lay]
-        partes = ["Ø%s = %.2f m (%s trecho(s))" % (d, float(v), (r.get("trechos") or {}).get(d, "?"))
-                  for d, v in (r.get("por_diametro") or {}).items()]
+        out.append("  %s:" % lay)
+        for d, v in (r.get("por_diametro") or {}).items():
+            # 🪤 depois da palavra "layer" vem SEMPRE o nome real, entre aspas: a
+            # régua que lê a observação da linha (`_LAYER_RE`, main.py) toma por
+            # nome de layer a palavra que vier ali
+            out.append("    Ø%s = %.2f m (%s trecho(s)) — observação da linha: \"%s\"" % (
+                d, float(v), (r.get("trechos") or {}).get(d, "?"),
+                frase_da_prova_por_diametro(lay, d, v)))
         if float(r.get("sem_rotulo_m") or 0) > 0:
-            partes.append("sem rótulo de diâmetro = %.2f m (%s trecho(s))" % (
-                float(r["sem_rotulo_m"]), r.get("sem_rotulo_trechos", "?")))
-        out.append("  %s: %s" % (lay, "; ".join(partes)))
-    # 🪤 sem "layer <palavra>" no texto: a régua que lê a observação da linha
-    # (`_LAYER_RE`, main.py) tomaria a palavra seguinte por nome de layer
-    out.append("  → para estas redes abra UMA LINHA POR DIÂMETRO, com o comprimento acima (medido), "
-               "em vez de uma linha só com o total, e cite na observação o nome da rede como "
-               "está acima. O comprimento sem rótulo vai em linha própria, sem diâmetro, como "
-               "ESTIMADO.")
+            out.append("    sem rótulo de diâmetro = %.2f m (%s trecho(s)) — linha própria, sem "
+                       "diâmetro, ESTIMADO" % (float(r["sem_rotulo_m"]),
+                                               r.get("sem_rotulo_trechos", "?")))
+    out.append("  → para estas redes abra UMA LINHA POR DIÂMETRO com o comprimento acima (MEDIDO), em "
+               "vez de uma linha só com o total, e comece a observação pela frase dada, copiada "
+               "como está, sem mudar o número.")
     return out
 
 
@@ -338,6 +386,11 @@ TITULO_ATE = 0.25
 RAZAO_TITULO = 1.5
 #: intervalo maior que isto × o passo mais comum é seção faltando: não integra
 SALTO = 5.0
+#: a hachura que cobre a moldura inteira é amostra de legenda, não seção
+AMOSTRA_COBRE = 0.9
+#: posição repetida em duas molduras: a seção do prompt só sai se a diferença
+#: possível no volume ficar abaixo desta fração dele
+TOL_REPETIDA = 0.01
 #: par de pontos só serve de prova com esta distância escrita entre eles (m)
 MIN_DELTA_DIST_M = 1.0
 MIN_DELTA_COTA_M = 0.3
@@ -448,7 +501,10 @@ def volumes_por_secoes(molduras, titulos, hachuras, pontos=(), fator=1.0) -> dic
 
     Cada hachura vai pra MENOR moldura que contém o centro dela; cada título,
     pra moldura mais perto (a até `TITULO_ATE` × a altura), e moldura com duas
-    posições diferentes sai. Seção sem hachura (terreno no greide) entra com
+    posições diferentes sai. Moldura que a hachura cobre inteira é
+    amostra de legenda (`amostras`) e não conta. A posição que aparece em duas
+    molduras (`repetidas`) entra pelo meio das duas áreas, e o quanto isso pode
+    mexer no volume vai em `incerteza_corte_m3` e `incerteza_aterro_m3`. Seção sem hachura (terreno no greide) entra com
     área zero quando tem o tamanho das outras; moldura com hachura e sem título
     é contada em `sem_titulo` e fica fora. A escala de cada seção sai dos
     `pontos` dentro dela (ver `_inclinacao_mediana`): com prova, a área é a
@@ -459,12 +515,19 @@ def volumes_por_secoes(molduras, titulos, hachuras, pontos=(), fator=1.0) -> dic
     Devolve {} com menos de `MIN_SECOES` seções; senão o registro."""
     uf = float(fator or 0) or 1.0
     rets = []
+    # 🩸 31/12 (arquivo real, job ba56dfbd): a moldura de cada seção vinha
+    # desenhada DUAS vezes, uma em cima da outra, em dois layers. O título ficava
+    # à mesma distância das duas — "entre duas molduras" — e nenhuma seção ganhava
+    # posição. Molduras coincidentes são uma só.
+    vistas = set()
     for r in molduras or ():
         try:
             x0, y0, x1, y1 = (float(v) for v in r[:4])
         except (TypeError, ValueError):
             continue
-        if x1 > x0 and y1 > y0:
+        chave = (round(x0, 2), round(y0, 2), round(x1, 2), round(y1, 2))
+        if x1 > x0 and y1 > y0 and chave not in vistas:
+            vistas.add(chave)
             rets.append((x0, y0, x1, y1))
     if len(rets) < MIN_SECOES or not titulos or not hachuras:
         return {}
@@ -472,7 +535,8 @@ def volumes_por_secoes(molduras, titulos, hachuras, pontos=(), fator=1.0) -> dic
     if len(grade.grandes) * (len(hachuras) + len(titulos) + len(pontos or ())) > MAX_CONTAS:
         return {}                                      # caro demais: desiste
     areas: dict = {}
-    n_dentro = fora = 0
+    n_da_moldura: dict = {}
+    n_dentro = fora = amostras = 0
     for h in hachuras:
         try:
             tipo, cx, cy, a = str(h[0]), float(h[1]), float(h[2]), float(h[3])
@@ -485,8 +549,18 @@ def volumes_por_secoes(molduras, titulos, hachuras, pontos=(), fator=1.0) -> dic
             fora += 1
             continue
         n_dentro += 1
+        n_da_moldura[k] = n_da_moldura.get(k, 0) + 1
         reg = areas.setdefault(k, {"corte": 0.0, "aterro": 0.0})
         reg[tipo] += a
+    # 🩸 31/12 (arquivo real, job ba56dfbd): o quadradinho da LEGENDA ("corte",
+    # "aterro") é uma moldura com hachura e sem posição — contava como seção sem
+    # título. A hachura da legenda cobre a moldura inteira; a de seção, nunca.
+    for k in list(areas):
+        r = rets[k]
+        if areas[k]["corte"] + areas[k]["aterro"] >= AMOSTRA_COBRE * (r[2] - r[0]) * (r[3] - r[1]):
+            amostras += 1
+            n_dentro -= n_da_moldura.get(k, 0)
+            del areas[k]
     if len(areas) < MIN_SECOES:
         return {}
     larg = _mediana([rets[k][2] - rets[k][0] for k in areas])
@@ -519,15 +593,13 @@ def volumes_por_secoes(molduras, titulos, hachuras, pontos=(), fator=1.0) -> dic
             continue                                   # entre duas molduras
         posicoes.setdefault(k1, set()).add((a, b))
     duplo = sum(1 for v in posicoes.values() if len(v) > 1)
-    secoes = {k: next(iter(v)) for k, v in posicoes.items() if len(v) == 1}
+    unicas = {k: next(iter(v)) for k, v in posicoes.items() if len(v) == 1}
+    em_km = bool(unicas) and max(b for _a, b in unicas.values()) >= 20.0
+    formato = "km" if em_km else "estaca"
+    secoes = {k: a * (1000.0 if em_km else 20.0) + b for k, (a, b) in unicas.items()}
     sem_titulo = sum(1 for k in areas if k not in posicoes)
     if len(secoes) < MIN_SECOES:
         return {}
-    # a mesma posição em duas molduras: dois eixos na mesma folha (ou a seção
-    # desenhada duas vezes) — a semi-soma misturaria os dois
-    repetidas = len(secoes) - len(set(secoes.values()))
-    em_km = max(b for _a, b in secoes.values()) >= 20.0
-    passo_da_estaca = 1000.0 if em_km else 20.0
     # a escala de cada seção, pelos rótulos de ponto
     por_secao: dict = {}
     for q in pontos or ():
@@ -538,26 +610,37 @@ def volumes_por_secoes(molduras, titulos, hachuras, pontos=(), fator=1.0) -> dic
         k = grade.menor_que_contem((x, y))
         if k in secoes and len(por_secao.setdefault(k, [])) < MAX_PONTOS_POR_SECAO:
             por_secao[k].append((x, y, dist, cota))
-    linhas = []
+    por_pos: dict = {}
     esc_h, esc_v = [], []
-    provadas = 0
-    for k, (a, b) in secoes.items():
+    for k, pos_m in secoes.items():
         reg = areas.get(k) or {"corte": 0.0, "aterro": 0.0}
         pts = por_secao.get(k) or []
         sh = _inclinacao_mediana([(p[2], p[0]) for p in pts], MIN_DELTA_DIST_M)
         sv = _inclinacao_mediana([(p[3], p[1]) for p in pts], MIN_DELTA_COTA_M)
-        if sh and sv and sh > 0 and sv > 0:
+        provada = bool(sh and sv and sh > 0 and sv > 0)
+        if provada:
             div = sh * sv
-            provadas += 1
             esc_h.append(sh * uf)
             esc_v.append(sv * uf)
         else:
             div = 1.0 / (uf * uf)
-        linhas.append((a * passo_da_estaca + b, reg["corte"] / div, reg["aterro"] / div))
+        por_pos.setdefault(pos_m, []).append((reg["corte"] / div, reg["aterro"] / div, provada))
+    # 🩸 31/12 (arquivo real, job ba56dfbd): a primeira e a última seção vinham
+    # desenhadas DUAS vezes, com áreas diferentes, e nada no desenho diz qual
+    # vale. A posição repetida entra pelo MEIO das duas áreas, e a meia diferença
+    # é integrada à parte: é o quanto o volume pode variar (`incerteza_*_m3`).
+    linhas = []
+    provadas = 0
+    for pos_m, v in por_pos.items():
+        cs, ats = [x[0] for x in v], [x[1] for x in v]
+        linhas.append((pos_m, (min(cs) + max(cs)) / 2.0, (min(ats) + max(ats)) / 2.0,
+                       (max(cs) - min(cs)) / 2.0, (max(ats) - min(ats)) / 2.0))
+        provadas += all(x[2] for x in v)
     linhas.sort()
+    repetidas = len(secoes) - len(linhas)
     passos = Counter(round(q[0] - p[0], 1) for p, q in zip(linhas, linhas[1:]) if q[0] - p[0] > 0.05)
     passo = passos.most_common(1)[0][0] if passos else 0.0
-    v_corte = v_aterro = extensao = 0.0
+    v_corte = v_aterro = extensao = inc_corte = inc_aterro = 0.0
     saltos = 0
     for p, q in zip(linhas, linhas[1:]):
         d = q[0] - p[0]
@@ -569,15 +652,18 @@ def volumes_por_secoes(molduras, titulos, hachuras, pontos=(), fator=1.0) -> dic
         extensao += d
         v_corte += (p[1] + q[1]) / 2.0 * d
         v_aterro += (p[2] + q[2]) / 2.0 * d
+        inc_corte += (p[3] + q[3]) / 2.0 * d
+        inc_aterro += (p[4] + q[4]) / 2.0 * d
     return {
-        "secoes": len(linhas), "provadas": provadas, "formato": "km" if em_km else "estaca",
+        "secoes": len(linhas), "provadas": provadas, "formato": formato,
         "inicio_m": round(linhas[0][0], 2), "fim_m": round(linhas[-1][0], 2),
         "extensao_m": round(extensao, 2), "passo_m": passo, "saltos": saltos,
         "corte_m2": round(sum(x[1] for x in linhas), 2),
         "aterro_m2": round(sum(x[2] for x in linhas), 2),
         "corte_m3": round(v_corte, 1), "aterro_m3": round(v_aterro, 1),
-        "hachuras": n_dentro, "fora": fora, "titulo_duplo": duplo, "sem_titulo": sem_titulo,
-        "repetidas": repetidas,
+        "hachuras": n_dentro, "fora": fora, "amostras": amostras,
+        "titulo_duplo": duplo, "sem_titulo": sem_titulo, "repetidas": repetidas,
+        "incerteza_corte_m3": round(inc_corte, 1), "incerteza_aterro_m3": round(inc_aterro, 1),
         "escala_h": round(_mediana(esc_h), 4) if esc_h else None,
         "escala_v": round(_mediana(esc_v), 4) if esc_v else None,
     }
@@ -784,27 +870,45 @@ def secoes_do_modelo(msp, fator, area_da_hachura=None, caixa_da_hachura=None) ->
                             melhor = (d, q)
             if melhor is not None:
                 pontos.append((melhor[1][0], melhor[1][1], dist, cota))
-    return volumes_por_secoes(molduras, titulos, hach, pontos, fator)
+    reg = volumes_por_secoes(molduras, titulos, hach, pontos, fator)
+    # 🩸 31/12: no arquivo real a leitura desistia CALADA (sem registro, sem log)
+    # e só baixando o arquivo deu pra saber por quê. O arquivo que tem hachura de
+    # corte ou de aterro E título de posição e mesmo assim não fechou deixa dito
+    # com quantas peças ficou.
+    return reg or {"desistiu": 1, "hachuras": len(hach), "titulos": len(titulos),
+                   "molduras": len(molduras), "pontos": len(pontos)}
 
 
 def linhas_do_volume_por_secoes(reg) -> list:
     """A seção do prompt (só com a chave ligada), ou [] quando o registro não
     tem TODAS as seções provadas, tem seção faltando no meio, tem moldura com
     hachura que ficou sem posição (sem título, ou com dois) ou tem a mesma
-    posição em duas molduras."""
+    posição em duas molduras com áreas que mexem no volume mais que
+    `TOL_REPETIDA`."""
     r = dict(reg or {})
     n = int(r.get("secoes") or 0)
     if (n < MIN_SECOES or int(r.get("provadas") or 0) != n or int(r.get("saltos") or 0)
-            or int(r.get("sem_titulo") or 0) or int(r.get("titulo_duplo") or 0)
-            or int(r.get("repetidas") or 0)):
+            or int(r.get("sem_titulo") or 0) or int(r.get("titulo_duplo") or 0)):
         return []
+    corte, aterro = float(r.get("corte_m3") or 0), float(r.get("aterro_m3") or 0)
+    ressalva = ""
+    rep = int(r.get("repetidas") or 0)
+    if rep:
+        if "incerteza_corte_m3" not in r or "incerteza_aterro_m3" not in r:
+            return []
+        ic, ia = float(r["incerteza_corte_m3"] or 0), float(r["incerteza_aterro_m3"] or 0)
+        if ic > TOL_REPETIDA * corte or ia > TOL_REPETIDA * aterro:
+            return []
+        if ic > 0 or ia > 0:
+            ressalva = (" (%d seção(ões) aparecem duas vezes no desenho, com áreas diferentes; os "
+                        "volumes usam o meio das duas e podem variar ± %.0f m³ no corte e ± %.0f "
+                        "m³ no aterro)" % (rep, ic, ia))
     return [
         "VOLUME DE TERRAPLENAGEM PELAS SEÇÕES TRANSVERSAIS (área de corte e de aterro de cada "
         "seção × distância entre seções, pela semi-soma; a escala de cada seção foi conferida "
         "pelos rótulos de distância e cota dos pontos):",
-        "  %d seções em %.2f m: CORTE = %.0f m³; ATERRO = %.0f m³" % (
-            n, float(r.get("extensao_m") or 0), float(r.get("corte_m3") or 0),
-            float(r.get("aterro_m3") or 0)),
+        "  %d seções em %.2f m: CORTE = %.0f m³; ATERRO = %.0f m³%s" % (
+            n, float(r.get("extensao_m") or 0), corte, aterro, ressalva),
         "  → use estes dois volumes como MEDIDOS, em linhas separadas de corte e de aterro; não "
         "estime o volume por área média × extensão.",
     ]

@@ -97,7 +97,7 @@ def _rotulos(escala=1.0):
 _REDE = {"total_m": 62.6, "por_diametro": {"400": 29.6, "600": 24.7},
          "trechos": {"400": 2, "600": 1}, "sem_rotulo_m": 8.3, "sem_rotulo_trechos": 1}
 _CONT = {"rotulos": 4, "so_diametro": 1, "amarrados": 3, "sem_trecho": 0, "ambiguo": 0,
-         "conflito": 0, "fora": 0, "estouro": 0}
+         "desempate": 0, "conflito": 0, "fora": 0, "estouro": 0}
 
 
 def test_separa_o_comprimento_pelo_diametro_do_rotulo():
@@ -150,6 +150,32 @@ def test_entre_dois_trechos_iguais_o_rotulo_nao_decide():
     tr[1] = ("REDE", ((0, 2.6), (15, 2.6)), 15.0)
     r = inf.comprimento_por_diametro(tr, rot)
     assert r["ambiguo"] == 0 and r["amarrados"] == 3
+
+
+def test_na_disputa_com_a_linha_de_outro_layer_o_rotulo_fica_com_a_rede_ja_provada():
+    # ao lado do 1º trecho da galeria há uma linha de 15 m de OUTRO layer, à
+    # mesma distância do rótulo: sozinho, o rótulo não decide
+    tr = _rede() + [("EIXO-DA-RUA", ((0, 2), (15, 2)), 15.0)]
+    r = inf.comprimento_por_diametro(tr, _rotulos())
+    # os outros dois rótulos provam que REDE é a rede: o da disputa é dela
+    assert r == dict(_CONT, desempate=1, layers={"REDE": _REDE})
+    # 🧪 CONTROLE 1: sem os outros rótulos não há rede provada — fica ambíguo
+    r = inf.comprimento_por_diametro(tr, _rotulos()[:1])
+    assert (r["ambiguo"], r["desempate"], r["layers"]) == (1, 0, {})
+    assert r["ambiguos_ex"] == ["EIXO-DA-RUA|REDE"]
+    # 🧪 CONTROLE 2: a disputa entre DOIS trechos da própria rede continua ambígua
+    tr = _rede() + [("REDE", ((0, 2), (15, 2)), 15.0)]
+    r = inf.comprimento_por_diametro(tr, _rotulos())
+    assert (r["ambiguo"], r["desempate"], r["amarrados"]) == (1, 0, 2)
+    assert r["ambiguos_ex"] == ["REDE"]
+    # 🧪 CONTROLE 3: nem quando os dois layers em disputa são rede provada
+    tr = _rede() + [("OUTRA", ((0, 2), (15, 2)), 15.0), ("OUTRA", ((0, 90), (20, 90)), 20.0),
+                    ("OUTRA", ((30, 90), (60, 90)), 30.0)]
+    rot = _rotulos() + [(10, 91, 300, 20.0), (45, 91, 300, 30.0)]
+    r = inf.comprimento_por_diametro(tr, rot)
+    assert (r["ambiguo"], r["desempate"]) == (1, 0)
+    assert r["layers"]["OUTRA"]["por_diametro"] == {"300": 50.0}
+    assert r["layers"]["REDE"]["por_diametro"] == {"400": 14.6, "600": 24.7}
 
 
 def test_trecho_com_dois_diametros_nao_e_de_nenhum():
@@ -299,16 +325,48 @@ def test_chave_em_1_a_secao_entra_no_prompt_e_o_resto_fica_igual(tmp_path, monke
     assert ex.metadata["comprimento_por_diametro"] == dict(_REGISTRO, liga=1)
     assert _resto(ex) == _resto(antes)
     p, p0 = ex.to_structured_prompt(), antes.to_structured_prompt()
-    assert ("  REDE-PLUVIAL: Ø400 = 29.60 m (2 trecho(s)); Ø600 = 24.70 m (1 trecho(s)); "
-            "sem rótulo de diâmetro = 8.30 m (1 trecho(s))") in p
+    assert ("    Ø400 = 29.60 m (2 trecho(s)) — observação da linha: \"Fonte: comprimento por "
+            "diâmetro, Ø400 no layer 'REDE-PLUVIAL' = 29,60 m\"") in p
+    assert ("    Ø600 = 24.70 m (1 trecho(s)) — observação da linha: \"Fonte: comprimento por "
+            "diâmetro, Ø600 no layer 'REDE-PLUVIAL' = 24,70 m\"") in p
+    assert ("    sem rótulo de diâmetro = 8.30 m (1 trecho(s)) — linha própria, sem diâmetro, "
+            "ESTIMADO") in p
     assert p.count(_TITULO) == 1
     # a seção é a única diferença, e fica logo depois dos comprimentos
     novas = [ln for ln in p.split("\n") if ln not in p0.split("\n")]
-    assert len(novas) == 3 and novas[0].startswith(_TITULO)
-    assert "cite na observação o nome da rede" in novas[2]
+    assert len(novas) == 6 and novas[0].startswith(_TITULO)
+    assert novas[1] == "  REDE-PLUVIAL:"
+    assert "comece a observação pela frase dada" in novas[5]
     assert p.index("COMPRIMENTOS POR LAYER:") < p.index(_TITULO)
-    # 🪤 o texto não põe palavra depois de "layer" (a régua da observação a leria)
-    assert not any("layer" in ln.lower() for ln in novas)
+    # 🪤 depois da palavra "layer" só vem o nome real (a régua da observação lê
+    # a palavra que vier ali como nome de layer)
+    import main
+    assert {m.upper() for ln in novas for m in main._LAYER_RE.findall(ln)} == {"REDE-PLUVIAL"}
+
+
+def test_a_frase_pronta_passa_nas_reguas_do_selo(tmp_path, monkeypatch):
+    import engine_rules as er
+    frase = inf.frase_da_prova_por_diametro("REDE-PLUVIAL", "400", 29.6)
+    assert frase == "Fonte: comprimento por diâmetro, Ø400 no layer 'REDE-PLUVIAL' = 29,60 m"
+
+    def linha(obs, selo="confirmado"):
+        return {"description": "Galeria Ø400", "unit": "m", "quantity": 29.6, "confidence": selo,
+                "origem": "dxf_geom", "observations": obs}
+    # a rede da procedência não rebaixa a linha que traz a frase — mesmo com a IA
+    # citando, depois, os textos de declividade
+    resto = " (2 trechos). Declividades conforme textos da prancha: i=0,010 m/m."
+    assert er.selos_sem_geometria([linha(frase + resto)]) == []
+    # e, se a IA deixou a linha estimada, a chave do selo promove pelo índice
+    provas = [("REDE-PLUVIAL", 29.6), ("REDE-PLUVIAL", 24.7)]
+    assert [x["indice"] for x in er.selo_com_prova_da_geometria(
+        [linha(frase + resto, "estimado")], {"comprimento": provas})] == [0]
+    # 🧪 CONTROLE: a observação que a IA escreveu sozinha na avaliação real é rebaixada
+    da_ia = ("Fonte: layer 'REDE-PLUVIAL', comprimento medido por rótulo de diâmetro Ø400 = "
+             "29,60 m (2 trechos). Declividades conforme textos da prancha: i=0,010 m/m.")
+    assert [x["indice"] for x in er.selos_sem_geometria([linha(da_ia)])] == [0]
+    # 🧪 CONTROLE: sem o comprimento do diâmetro no índice, a chave não promove
+    assert er.selo_com_prova_da_geometria(
+        [linha(frase + resto, "estimado")], {"comprimento": [("REDE-PLUVIAL", 62.6)]}) == []
 
 
 def test_com_a_chave_ligada_o_comprimento_de_cada_diametro_prova_o_selo(tmp_path, monkeypatch):
@@ -372,8 +430,8 @@ def test_a_linha_do_log(tmp_path, monkeypatch):
     import main
     ex = _extrai(tmp_path, monkeypatch, "0")
     assert main._comprimento_por_diametro_resumo(ex) == (
-        "liga=0 rotulos=4 so_diametro=1 amarrados=3 sem_trecho=0 ambiguo=0 conflito=0 fora=0 "
-        "estouro=0 redes=1 ex=[REDE-PLUVIAL: ø400=29.6,ø600=24.7 sem=8.3 m/1 de 62.6 m]")
+        "liga=0 rotulos=4 so_diametro=1 amarrados=3 sem_trecho=0 ambiguo=0 desempate=0 conflito=0 "
+        "fora=0 estouro=0 redes=1 ex=[REDE-PLUVIAL: ø400=29.6,ø600=24.7 sem=8.3 m/1 de 62.6 m] amb=[]")
     ex = _extrai(tmp_path, monkeypatch, "1")
     assert main._comprimento_por_diametro_resumo(ex).startswith("liga=1 rotulos=4 ")
     assert main._comprimento_por_diametro_resumo(

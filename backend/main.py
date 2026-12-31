@@ -830,6 +830,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     # 31/12: as duas leituras de infraestrutura (com a chave em 0, só registro)
     "motor:comprimento-por-diametro",
     "motor:volume-por-secoes",
+    # 31/12: sombra da área da hachura com mais de um contorno (só registro)
+    "motor:hachura-par-impar",
     # 17/12: cotas com fatores diferentes no mesmo modelo e unidade sem prova
     # (com a chave em 0, só anota)
     "motor:escalas-misturadas",
@@ -1392,7 +1394,8 @@ def _comprimento_por_diametro_resumo(extraction) -> str:
     rede (`dxf_infra.comprimento_por_diametro`). `amarrados` = rótulos cujo
     comprimento escrito bateu com o do trecho ao lado, em rede aceita;
     `sem_trecho`, `ambiguo`, `conflito` e `fora` = os que não amarraram e por
-    quê; `estouro` = 1 quando o arquivo era grande demais e a régua desistiu;
+    quê (`amb` = os layers em disputa); `desempate` = os em disputa que ficaram
+    com o único trecho de rede já provada; `estouro` = 1 quando o arquivo era grande demais e a régua desistiu;
     `ex` traz, por rede, o comprimento de cada diâmetro e o que ficou sem
     rótulo. Com COMPRIMENTO_POR_DIAMETRO em 0 é só aqui que isso aparece."""
     try:
@@ -1410,10 +1413,11 @@ def _comprimento_por_diametro_resumo(extraction) -> str:
             ",".join("ø%s=%s" % _kv for _kv in dict(_r.get("por_diametro") or {}).items()),
             _r.get("sem_rotulo_m"), _r.get("sem_rotulo_trechos"), _r.get("total_m")))
     return ("liga=%s rotulos=%s so_diametro=%s amarrados=%s sem_trecho=%s ambiguo=%s "
-            "conflito=%s fora=%s estouro=%s redes=%d ex=[%s]" % (
+            "desempate=%s conflito=%s fora=%s estouro=%s redes=%d ex=[%s] amb=[%s]" % (
                 reg.get("liga"), reg.get("rotulos"), reg.get("so_diametro"), reg.get("amarrados"),
-                reg.get("sem_trecho"), reg.get("ambiguo"), reg.get("conflito"), reg.get("fora"),
-                reg.get("estouro"), len(redes), "; ".join(ex)))[:700]
+                reg.get("sem_trecho"), reg.get("ambiguo"), reg.get("desempate"),
+                reg.get("conflito"), reg.get("fora"), reg.get("estouro"), len(redes),
+                "; ".join(ex), "; ".join(str(_a) for _a in (reg.get("ambiguos_ex") or []))))[:800]
 
 
 def _volume_por_secoes_resumo(extraction) -> str:
@@ -1425,21 +1429,29 @@ def _volume_por_secoes_resumo(extraction) -> str:
     pelos rótulos de distância e cota; `saltos` = intervalos não integrados por
     faltar seção; `fora` = hachuras fora de moldura; `sem_titulo` e
     `titulo_duplo` = molduras com hachura que ficaram sem posição;
-    `repetidas` = molduras com a posição de outra (dois eixos na folha). Com
-    VOLUME_POR_SECOES em 0 é só aqui que isso aparece."""
+    `repetidas` = molduras com a posição de outra (a seção desenhada duas
+    vezes), e `inc_corte`/`inc_aterro` = o quanto isso pode mexer no volume;
+    `amostras` = molduras de legenda; `desistiu=1` = o arquivo tem hachura de
+    corte ou aterro e título de posição, e a conta não fechou (vêm só as
+    contagens das peças). Com VOLUME_POR_SECOES em 0 é só aqui que isso aparece."""
     try:
         reg = dict((getattr(extraction, "metadata", None) or {}).get("volumes_por_secoes") or {})
     except Exception:
         return ""
     if not reg:
         return ""
+    if reg.get("desistiu"):
+        return "liga=%s desistiu=1 hachuras=%s titulos=%s molduras=%s pontos=%s" % tuple(
+            reg.get(_k) for _k in ("liga", "hachuras", "titulos", "molduras", "pontos"))
     return ("liga=%s secoes=%s provadas=%s formato=%s extensao_m=%s passo_m=%s saltos=%s "
-            "corte_m3=%s aterro_m3=%s corte_m2=%s aterro_m2=%s hachuras=%s fora=%s "
-            "titulo_duplo=%s sem_titulo=%s repetidas=%s escala_h=%s escala_v=%s" % tuple(
+            "corte_m3=%s aterro_m3=%s corte_m2=%s aterro_m2=%s hachuras=%s fora=%s amostras=%s "
+            "titulo_duplo=%s sem_titulo=%s repetidas=%s inc_corte=%s inc_aterro=%s "
+            "escala_h=%s escala_v=%s" % tuple(
                 reg.get(_k) for _k in (
                     "liga", "secoes", "provadas", "formato", "extensao_m", "passo_m", "saltos",
                     "corte_m3", "aterro_m3", "corte_m2", "aterro_m2", "hachuras", "fora",
-                    "titulo_duplo", "sem_titulo", "repetidas", "escala_h", "escala_v")))[:600]
+                    "amostras", "titulo_duplo", "sem_titulo", "repetidas", "incerteza_corte_m3",
+                    "incerteza_aterro_m3", "escala_h", "escala_v")))[:600]
 
 
 def _marca_do_civil3d_resumo(extraction) -> str:
@@ -18996,6 +19008,18 @@ def process_job(job_id: str, file_paths: list[str], work_dir: str,
                                     job_id, severity="info")
                         except Exception as _eps:
                             print(f"[perimetro-em-sombra] log falhou (nao-fatal): {_eps}")
+                        # 31/12: SOMBRA da hachura com mais de um contorno — a área
+                        # de hoje × a par-ímpar (ver `dxf_hachura_sombra`). Só mede.
+                        try:
+                            _rhs = (extraction.metadata or {}).get("hachura_par_impar_sombra")
+                            if _rhs:
+                                from dxf_hachura_sombra import resumo_do_registro as _hach_resumo
+                                _log_error(
+                                    "motor:hachura-par-impar",
+                                    "arq=%s %s" % (os.path.basename(dxf_path), _hach_resumo(_rhs)),
+                                    job_id, severity="info")
+                        except Exception as _ehs:
+                            print(f"[hachura-par-impar] log falhou (nao-fatal): {_ehs}")
                         # 11/10: a seção AMBIENTE ↔ ÁREA ESCRITA, em números. Try
                         # próprio, como os vizinhos.
                         try:

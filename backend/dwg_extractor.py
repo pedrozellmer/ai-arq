@@ -329,6 +329,8 @@ class DXFExtraction:
                                            # e `motor:volume-por-secoes` (ditos em português
                                            # no prompt só com a chave ligada)
                                            "comprimento_por_diametro", "volumes_por_secoes",
+                                           # 31/12: registro do log `motor:hachura-par-impar`
+                                           "hachura_par_impar_sombra",
                                            # 17/12: registro do log `motor:escalas-misturadas`
                                            "escalas_misturadas",
                                            # 14/12: registro do log `motor:etiqueta-entre-desenhos`
@@ -13764,11 +13766,21 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
 
     # ---- Hatches ----------------------------------------------------------
     hatches: list[HatchArea] = []
+    # 31/12: SOMBRA da hachura com mais de um contorno (ver `dxf_hachura_sombra`):
+    # compara a área de hoje com a par-ímpar e SÓ REGISTRA — não muda `hatches`.
+    _sombra_hach = None
+    try:
+        from dxf_hachura_sombra import SombraDaHachura as _SombraHach
+        _sombra_hach = _SombraHach(area_factor)
+    except Exception as _esh:
+        logger.warning("[hachura-par-impar] não montou (não-fatal): %s", _esh)
 
     for hatch in msp.query("HATCH"):
         try:
             _area_crua = _hatch_area(hatch)          # unidade do desenho²
             area = _area_crua * area_factor          # m²
+            if _sombra_hach is not None:
+                _sombra_hach.olha(hatch, _area_crua)
             pattern = ""
             try:
                 pattern = hatch.dxf.pattern_name
@@ -13798,6 +13810,13 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
                 ))
         except Exception:
             continue
+    if _sombra_hach is not None:
+        try:
+            _reg_sh = _sombra_hach.registro()
+            if _reg_sh:
+                metadata["hachura_par_impar_sombra"] = _reg_sh
+        except Exception as _esh:
+            logger.warning("[hachura-par-impar] registro falhou (não-fatal): %s", _esh)
     hatches, _amostras = separar_amostras_de_legenda(hatches)
     if _amostras:
         # rastro: sem isto "a legenda virou piso" só se descobre baixando o arquivo

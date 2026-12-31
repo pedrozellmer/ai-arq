@@ -88,8 +88,9 @@ def _dados(corte=_CORTE, aterro=_ATERRO, e=1.0, ev=1.0, titulo="%d+0.00", com_po
 
 _REG = {"secoes": 6, "provadas": 6, "formato": "estaca", "inicio_m": 0.0, "fim_m": 100.0,
         "extensao_m": 100.0, "passo_m": 20.0, "saltos": 0, "corte_m2": 80.0, "aterro_m2": 20.0,
-        "corte_m3": 1500.0, "aterro_m3": 400.0, "hachuras": 7, "fora": 0, "titulo_duplo": 0,
-        "sem_titulo": 0, "repetidas": 0, "escala_h": 1.0, "escala_v": 1.0}
+        "corte_m3": 1500.0, "aterro_m3": 400.0, "hachuras": 7, "fora": 0, "amostras": 0,
+        "titulo_duplo": 0, "sem_titulo": 0, "repetidas": 0, "incerteza_corte_m3": 0.0,
+        "incerteza_aterro_m3": 0.0, "escala_h": 1.0, "escala_v": 1.0}
 
 
 def test_a_semi_soma_das_secoes():
@@ -222,16 +223,87 @@ def test_a_area_da_hachura_e_par_impar_ilha_soma_e_furo_desconta():
     assert inf.area_e_caixa_da_hachura(msp.add_hatch()) == (0.0, ())
 
 
+def test_a_moldura_desenhada_duas_vezes_e_uma_so():
+    # 🩸 arquivo real: a moldura de cada seção em dois layers, uma em cima da
+    # outra — o título ficava "entre duas" e a leitura desistia
+    m, t, h, p = _dados()
+    assert inf.volumes_por_secoes(m + m, t, h, p) == _REG
+    assert inf.volumes_por_secoes(m + [tuple(v + 0.001 for v in r) for r in m], t, h, p) == _REG
+    # 🧪 CONTROLE: a 2ª moldura 0,3 pra cima NÃO é a mesma: o título cai dentro
+    # dela, a hachura fica na 1ª, e nenhuma das duas fecha uma seção
+    m2 = [(x0, y0 + 0.3, x1, y1 + 0.3) for x0, y0, x1, y1 in m]
+    r = inf.volumes_por_secoes(m + m2, t, h, p)
+    assert (r["sem_titulo"], r["corte_m3"], r["aterro_m3"]) == (5, 0.0, 0.0)
+
+
+def test_a_amostra_da_legenda_nao_e_secao_sem_titulo():
+    # 🩸 arquivo real: o quadradinho "corte" da legenda, de 16,4 × 4,4, coberto
+    # pela hachura — contava como moldura com hachura e sem título
+    m, t, h, p = _dados()
+    m.append((200.0, 100.0, 216.4, 104.4))
+    h.append(("corte", 208.2, 102.2, 72.16))
+    r = inf.volumes_por_secoes(m, t, h, p)
+    assert r == dict(_REG, amostras=1)
+    assert len(inf.linhas_do_volume_por_secoes(dict(r, liga=1))) == 3
+    # 🧪 CONTROLE: a hachura que cobre só metade da moldura é seção sem título
+    h[-1] = ("corte", 208.2, 102.2, 36.0)
+    r = inf.volumes_por_secoes(m, t, h, p)
+    assert r == dict(_REG, sem_titulo=1, hachuras=8)
+    assert inf.linhas_do_volume_por_secoes(dict(r, liga=1)) == []
+
+
+def test_a_secao_desenhada_duas_vezes_entra_pelo_meio_e_a_diferenca_e_dita():
+    # 🩸 arquivo real: a 1ª e a última estaca desenhadas duas vezes, com áreas
+    # diferentes. Aqui a seção 0 (corte 10) de novo, mais acima, com corte 12
+    def com_a_segunda(corte):
+        m, t, h, p = _dados()
+        m.append((0.0, 40.0, 50.0, 56.0))
+        t.append((20.0, 56.2, 0, 0.0))
+        h.append(("corte", 8.0, 44.0, corte))
+        p.extend((x, y + 40.0, d, c) for x, y, d, c in list(p[:4]))
+        return inf.volumes_por_secoes(m, t, h, p)
+    r = com_a_segunda(12.0)
+    # o meio é 11: (11+20)/2·20 = 310 no 1º trecho; a meia diferença, 1, dá ± 10
+    assert r == dict(_REG, repetidas=1, hachuras=8, corte_m2=81.0, corte_m3=1510.0,
+                     incerteza_corte_m3=10.0)
+    linhas = inf.linhas_do_volume_por_secoes(dict(r, liga=1))
+    assert len(linhas) == 3
+    assert linhas[1] == ("  6 seções em 100.00 m: CORTE = 1510 m³; ATERRO = 400 m³ (1 seção(ões) "
+                         "aparecem duas vezes no desenho, com áreas diferentes; os volumes usam o "
+                         "meio das duas e podem variar ± 10 m³ no corte e ± 0 m³ no aterro)")
+    # 🧪 CONTROLE: com 40 na segunda, o volume pode variar 9% — o prompt não recebe
+    r = com_a_segunda(40.0)
+    assert (r["corte_m3"], r["incerteza_corte_m3"], r["repetidas"]) == (1650.0, 150.0, 1)
+    assert inf.linhas_do_volume_por_secoes(dict(r, liga=1)) == []
+    # 🧪 CONTROLE: a mesma área nas duas não muda nada, e o prompt não fala nisso
+    r = com_a_segunda(10.0)
+    assert r == dict(_REG, repetidas=1, hachuras=8)
+    assert inf.linhas_do_volume_por_secoes(dict(r, liga=1)) == \
+        inf.linhas_do_volume_por_secoes(dict(_REG, liga=1))
+    # sem a prova da escala na segunda, a posição não é provada
+    m, t, h, p = _dados()
+    m.append((0.0, 40.0, 50.0, 56.0))
+    t.append((20.0, 56.2, 0, 0.0))
+    h.append(("corte", 8.0, 44.0, 12.0))
+    r = inf.volumes_por_secoes(m, t, h, p)
+    assert (r["secoes"], r["provadas"]) == (6, 5)
+    # registro antigo, sem a incerteza: o prompt não recebe
+    assert inf.linhas_do_volume_por_secoes(
+        {k: v for k, v in dict(_REG, repetidas=1, liga=1).items()
+         if not k.startswith("incerteza")}) == []
+
+
 def test_dois_eixos_na_mesma_folha_o_registro_diz_e_o_prompt_nao_recebe():
-    # a 2ª fileira repete as posições da 1ª (outro eixo): a semi-soma misturaria
+    # a 2ª fileira repete as posições da 1ª com o triplo de corte (outro eixo)
     m, t, h, p = _dados()
     sobe = 40.0
     m2 = [(x0, y0 + sobe, x1, y1 + sobe) for x0, y0, x1, y1 in m]
     t2 = [(x, y + sobe, a, b) for x, y, a, b in t]
-    h2 = [(tipo, x, y + sobe, a) for tipo, x, y, a in h]
+    h2 = [(tipo, x, y + sobe, a * (3.0 if tipo == "corte" else 1.0)) for tipo, x, y, a in h]
     p2 = [(x, y + sobe, d, c) for x, y, d, c in p]
     r = inf.volumes_por_secoes(m + m2, t + t2, h + h2, p + p2)
-    assert (r["secoes"], r["provadas"], r["repetidas"]) == (12, 12, 6)
+    assert (r["secoes"], r["provadas"], r["repetidas"]) == (6, 6, 6)
+    assert (r["corte_m3"], r["incerteza_corte_m3"]) == (3000.0, 1500.0)
     assert inf.linhas_do_volume_por_secoes(dict(r, liga=1)) == []
     # 🧪 CONTROLE: com as posições da 2ª fileira em sequência, é um eixo só
     t3 = [(x, y, a + 6, b) for x, y, a, b in t2]
@@ -442,6 +514,22 @@ def test_CONTROLE_folha_sem_hachura_de_corte_ou_aterro_nao_tem_registro(tmp_path
         assert _TITULO not in ex.to_structured_prompt(), valor
 
 
+def test_a_leitura_que_desiste_deixa_dito_com_o_que_ficou(tmp_path, monkeypatch):
+    # 🩸 arquivo real: tinha hachura de corte e de aterro e título de posição, a
+    # conta não fechou e não ficou registro nem log — só baixando o arquivo
+    import main
+    monkeypatch.setattr(inf, "_retangulos_de_linhas", lambda _linhas: [])
+    for valor in ("0", "1"):
+        ex = _extrai(tmp_path, monkeypatch, valor)
+        assert ex.metadata["volumes_por_secoes"] == {
+            "desistiu": 1, "hachuras": 7, "titulos": 6, "molduras": 1, "pontos": 24,
+            "liga": int(valor)}
+        assert _TITULO not in ex.to_structured_prompt()
+        assert main._volume_por_secoes_resumo(ex) == (
+            "liga=%s desistiu=1 hachuras=7 titulos=6 molduras=1 pontos=24" % valor)
+    assert inf.linhas_do_volume_por_secoes(dict(ex.metadata["volumes_por_secoes"])) == []
+
+
 def test_a_regua_que_falha_nao_derruba_a_extracao(tmp_path, monkeypatch):
     def quebra(*_a, **_k):
         raise RuntimeError("de propósito")
@@ -459,7 +547,8 @@ def test_a_linha_do_log(tmp_path, monkeypatch):
     assert main._volume_por_secoes_resumo(ex) == (
         "liga=0 secoes=6 provadas=6 formato=estaca extensao_m=100.0 passo_m=20.0 saltos=0 "
         "corte_m3=1500.0 aterro_m3=400.0 corte_m2=80.0 aterro_m2=20.0 hachuras=7 fora=0 "
-        "titulo_duplo=0 sem_titulo=0 repetidas=0 escala_h=1.0 escala_v=1.0")
+        "amostras=0 titulo_duplo=0 sem_titulo=0 repetidas=0 inc_corte=0.0 inc_aterro=0.0 "
+        "escala_h=1.0 escala_v=1.0")
     ex = _extrai(tmp_path, monkeypatch, "1")
     assert main._volume_por_secoes_resumo(ex).startswith("liga=1 secoes=6 provadas=6 ")
     assert main._volume_por_secoes_resumo(
