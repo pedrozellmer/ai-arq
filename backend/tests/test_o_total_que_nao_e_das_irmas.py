@@ -419,10 +419,9 @@ def test_a_avaliacao_liga_a_chave_so_no_filhote(monkeypatch, logs):
 
 
 def test_a_chave_e_o_log_estao_registrados():
-    from _corpo import fonte
-    src = fonte("main.py")
-    i = src.index("_CHAVES_DA_AVALIACAO: dict = {}")
-    assert '    "%s",\n})\n' % CHAVE in src[i - 400:i]      # na lista que a avaliação aceita
+    # 🪤 01/01: a 1ª versão exigia a chave como ÚLTIMA da lista no fonte, e a
+    # chave seguinte que entrou depois dela derrubou este teste sem mexer na regra.
+    assert CHAVE in main._CHAVES_AVALIAVEIS                 # na lista que a avaliação aceita
     assert _STAGE in main._STAGES_DIAGNOSTICO
 
 
