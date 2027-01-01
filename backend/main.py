@@ -832,6 +832,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:volume-por-secoes",
     # 31/12: o selo do volume pelas seções (com a chave em 0, só conta)
     "motor:selo-do-volume-por-secoes",
+    # 31/12: o volume provado que a regra dos 100% tomou por total (em 0, só conta)
+    "motor:total-de-volume-provado",
     # 31/12: sombra da área da hachura com mais de um contorno (só registro)
     "motor:hachura-par-impar",
     # 17/12: cotas com fatores diferentes no mesmo modelo e unidade sem prova
@@ -11089,6 +11091,28 @@ def _fora_da_sobreposicao(job_id, volumes):
     vols = list(volumes)
     return lambda it: bool(_prova(getattr(it, "quantity", 0), getattr(it, "unit", ""),
                                   getattr(it, "observations", ""), vols))
+
+
+def _total_sem_o_volume_provado(job_id, achados, items, volumes) -> list:
+    """Os achados da regra dos 100% sem o volume que a leitura das seções
+    provou e que não é total de ninguém (`totais_que_sao_volume_provado`).
+    🔑 Só tira com VOLUME_DAS_SECOES_LEVA_SELO=1; em 0 devolve a lista como
+    veio e só conta, no log `motor:total-de-volume-provado`."""
+    if not achados or not volumes:
+        return achados
+    try:
+        from engine_rules import totais_que_sao_volume_provado as _fora_do_total
+        fora = set(_fora_do_total(achados, items, list(volumes)))
+    except Exception as _e:
+        print(f"[selo-do-volume] total de volume provado falhou (nao-fatal): {_e}")
+        return achados
+    if not fora:
+        return achados
+    liga = _chave_do_job(job_id, "VOLUME_DAS_SECOES_LEVA_SELO") == "1"
+    _log_error("motor:total-de-volume-provado",
+               "totais=%d poupados=%d liga=%d" % (len(achados), len(fora), int(liga)),
+               job_id, severity="info")
+    return [a for k, a in enumerate(achados) if k not in fora] if liga else achados
 
 
 def _apply_post_consolidation_rules(items: list, layer_inteiro: bool = False,
@@ -24340,6 +24364,14 @@ bloco — só cite os que estão no inventário deste arquivo."""
         try:
             from models import Confidence as _Conf
             _paifilho = _linhas_pai_e_filho(all_items)
+            # 31/12: o volume de corte ou de aterro que a leitura das seções
+            # provou só é total das irmãs se elas somam ELE. 🛑 Só tira com
+            # VOLUME_DAS_SECOES_LEVA_SELO=1 (ver `_total_sem_o_volume_provado`).
+            try:
+                _vols_pf = list(_indice_geom.get("volume") or [])
+            except NameError:
+                _vols_pf = []             # job sem CAD
+            _paifilho = _total_sem_o_volume_provado(job_id, _paifilho, all_items, _vols_pf)
             for _a in _paifilho:
                 _it = all_items[_a["indice"]]
                 # 🪤 O aviso vai no COMEÇO: a tela de revisão corta a observação
@@ -25011,11 +25043,11 @@ bloco — só cite os que estão no inventário deste arquivo."""
                         _alvo_sv.observations = _PREF_SV + ("%s. " % _pr["motivo"]) + str(
                             _alvo_sv.observations or "")
                 _log_error("motor:selo-do-volume-por-secoes",
-                           "volumes=%d casam=%d ja_brancas=%d com_marca=%d com_ressalva=%d "
-                           "repetidas=%d provadas=%d liga=%d" % (
-                               len(_vols_sv), _rv["casam"], _rv["ja_brancas"], _rv["com_marca"],
-                               _rv["com_ressalva"], _rv["repetidas"], len(_rv["promovidos"]),
-                               int(_liga_sv)),
+                           "volumes=%d casam=%d ja_brancas=%d com_total=%d com_marca=%d "
+                           "com_ressalva=%d repetidas=%d provadas=%d liga=%d" % (
+                               len(_vols_sv), _rv["casam"], _rv["ja_brancas"], _rv["com_total"],
+                               _rv["com_marca"], _rv["com_ressalva"], _rv["repetidas"],
+                               len(_rv["promovidos"]), int(_liga_sv)),
                            job_id, severity="info")
         except Exception as _esv:
             print(f"[selo-do-volume] job={job_id}: nao rodou (segue): {_esv}")

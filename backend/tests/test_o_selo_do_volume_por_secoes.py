@@ -552,8 +552,9 @@ def test_com_a_chave_em_0_a_porta_so_conta(monkeypatch):
     logs = _porta(itens, {"volume": list(_VOLS)})
     assert [_selo(i) for i in itens] == ["estimado", "estimado"]
     assert [i.observations for i in itens] == [_F_CORTE, _F_ATERRO]
-    assert logs == [(_STAGE, "volumes=2 casam=2 ja_brancas=0 com_marca=0 com_ressalva=0 "
-                             "repetidas=0 provadas=2 liga=0", "jobteste", {"severity": "info"})]
+    assert logs == [(_STAGE, "volumes=2 casam=2 ja_brancas=0 com_total=0 com_marca=0 "
+                             "com_ressalva=0 repetidas=0 provadas=2 liga=0", "jobteste",
+                     {"severity": "info"})]
 
 
 @pytest.mark.parametrize("valor", ["0", "2", "sim", "true", "on"])
@@ -587,8 +588,8 @@ def test_com_a_chave_em_1_a_linha_com_marca_continua_laranja(monkeypatch):
     marcada = _it(obs=_F_CORTE + " | " + er.MARCA_EXTRACAO_COM_RESSALVA)
     logs = _porta([marcada], {"volume": list(_VOLS)})
     assert _selo(marcada) == "estimado" and not marcada.observations.startswith("✓")
-    assert "casam=1 ja_brancas=0 com_marca=1 com_ressalva=0 repetidas=0 provadas=0 liga=1" in (
-        logs[0][1])
+    assert ("casam=1 ja_brancas=0 com_total=0 com_marca=1 com_ressalva=0 repetidas=0 "
+            "provadas=0 liga=1") in logs[0][1]
 
 
 def test_sem_volume_provado_a_porta_nao_roda_nem_grava_log(monkeypatch):

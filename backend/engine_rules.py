@@ -10745,10 +10745,43 @@ def prova_do_volume_por_secoes(quantity, unit, obs, volumes) -> str:
                 tipo, v, det))
 
 
+#: O começo do aviso da regra dos 100% (`linhas_pai_e_filho`). O texto inteiro é
+#: montado no main; o teste confere que os dois continuam dizendo a mesma coisa.
+MARCA_TOTAL_DAS_PARTES = "NÃO SOME COM AS DE BAIXO"
+
+
+def totais_que_sao_volume_provado(achados, items, volumes) -> list:
+    """Dos achados de `linhas_pai_e_filho`, os que NÃO são total de ninguém: a
+    linha é um volume que a leitura das seções provou e as irmãs não somam
+    esse volume. Devolve as posições em `achados`.
+
+    🩸 31/12/2026 (avaliação do selo do volume, rodovia): a IA escreveu
+    "total" na descrição do corte e criou ao lado, na mesma disciplina, o
+    transporte do excedente (corte − aterro). A diferença ficou dentro dos
+    35% da regra e o corte saiu com "parece ser o TOTAL de 1 linha" — de
+    uma linha que é OUTRO serviço. 🔑 O volume das seções é um número só,
+    medido de uma vez: ele só é o total das irmãs se elas somam ELE (a
+    folga de 0,5% da prova); 35% é folga de quadro lido, não de medida."""
+    fora = []
+    for k, a in enumerate(achados or []):
+        try:
+            it = items[a["indice"]]
+            if _bate(a.get("soma_partes"), a.get("quantidade")):
+                continue
+        except (IndexError, KeyError, TypeError):
+            continue
+        if prova_do_volume_por_secoes(_campo_do_item(it, "quantity", 0),
+                                      _campo_do_item(it, "unit", ""),
+                                      _campo_do_item(it, "observations", ""), volumes):
+            fora.append(k)
+    return fora
+
+
 def selo_do_volume_por_secoes(items, volumes) -> dict:
     """As linhas de corte e de aterro que o volume pelas seções prova.
 
-    Devolve {casam, ja_brancas, com_marca, com_ressalva, repetidas, promovidos}
+    Devolve {casam, ja_brancas, com_total, com_marca, com_ressalva, repetidas,
+    promovidos}
     — `promovidos` no formato de `selo_com_prova_da_geometria` ([{indice,
     descricao, unidade, motivo}]). Não altera item nenhum: quem promove é a
     porta (`_selo_medido_com_prova`, no main), e só com a chave ligada.
@@ -10757,9 +10790,12 @@ def selo_do_volume_por_secoes(items, volumes) -> dict:
     laranja, com número, sem marca de rebaixamento e sem dúvida do número na
     observação. 🪤 Um volume, UMA linha: duas linhas com o mesmo volume (a IA
     repetiu o total em cada categoria de material) não sobem — uma delas é
-    cópia e não dá pra saber qual."""
-    r = {"casam": 0, "ja_brancas": 0, "com_marca": 0, "com_ressalva": 0,
-         "repetidas": 0, "promovidos": []}
+    cópia e não dá pra saber qual.
+    🩸 31/12 (avaliação): a linha que a regra dos 100% marcou como TOTAL das
+    de baixo também não sobe — a regra rebaixa o total de propósito, e a
+    porta vinha depois e devolvia o selo por cima do aviso."""
+    r = {"casam": 0, "ja_brancas": 0, "com_total": 0, "com_marca": 0,
+         "com_ressalva": 0, "repetidas": 0, "promovidos": []}
     por_motivo, aptas = {}, []
     for i, it in enumerate(items or []):
         if str(_campo_do_item(it, "origem", "") or "").strip().lower() != "dxf_geom":
@@ -10782,6 +10818,9 @@ def selo_do_volume_por_secoes(items, volumes) -> dict:
             r["ja_brancas"] += 1
             continue
         if selo != "estimado":
+            continue
+        if MARCA_TOTAL_DAS_PARTES in obs:
+            r["com_total"] += 1
             continue
         if marca_de_rebaixamento(obs):
             r["com_marca"] += 1
