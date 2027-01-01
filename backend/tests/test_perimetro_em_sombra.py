@@ -390,8 +390,26 @@ def test_a_linha_do_log_traz_o_lado_do_erro_e_a_parede_antes_das_razoes():
     assert " menor=1 maior=0 parede_segs=12 parede_com_face=3 parede_bate3_cheia=3 " in meio
     assert (" parede_bate10_cheia=3 parede_menor=0 parede_maior=0 parede_perimetro_m=40.0 "
             "parede_porta_com_face=3 parede_porta_bate3_cheia=3 parede_porta_bate10_cheia=3 "
-            "parede_secs=") in meio
+            "parede_porta_perimetro_m=40.0 parede_secs=") in meio
     assert len(ln) < 900                                       # o log guarda 2000
+
+
+def test_na_parede_o_como_desenhado_e_a_porta_ficam_cada_um_no_seu_campo():
+    """A SALA 1 com o vão da porta aberto: como desenhado não fecha; com a
+    ponte da porta fecha. Os dois números da parede não se misturam."""
+    def _sala_aberta(msp):
+        for a, b in _sala_com_vao(0.9):
+            msp.add_line(a, b, dxfattribs={"layer": "ARQ-PAREDE"})
+    reg = ps.perimetro_em_sombra(_modelo(SALAS[1:], extra=_sala_aberta), _etiquetas(SALAS), 1.0)
+    assert (reg["com_face"], reg["porta_com_face"]) == (2, 3)
+    assert (reg["parede_com_face"], reg["parede_bate3_cheia"], reg["parede_bate10_cheia"]) == (2, 2, 2)
+    assert (reg["parede_perimetro_m"], reg["parede_area_m2"]) == (10.0 + 16.0, 18.0)
+    assert (reg["parede_porta_com_face"], reg["parede_porta_bate3_cheia"],
+            reg["parede_porta_bate10_cheia"], reg["parede_porta_perimetro_m"]) == (3, 3, 3, 40.0)
+    ln = ps.resumo_do_registro(reg)
+    assert " parede_com_face=2 parede_bate3_cheia=2 " in ln and " parede_perimetro_m=26.0 " in ln
+    assert " parede_porta_com_face=3 parede_porta_bate3_cheia=3 " in ln
+    assert " parede_porta_perimetro_m=40.0 " in ln
 
 
 def test_a_parede_sem_a_passada_da_porta_diz_que_pulou(monkeypatch):

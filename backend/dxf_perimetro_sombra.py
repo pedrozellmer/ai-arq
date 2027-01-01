@@ -278,9 +278,10 @@ def _resumo_da_parede(reg) -> str:
     if "parede_com_face" not in reg:
         return ""
     if "parede_porta_com_face" in reg:
-        porta = " parede_porta_com_face=%d parede_porta_bate3_cheia=%d parede_porta_bate10_cheia=%d" % (
-            reg.get("parede_porta_com_face", 0), reg.get("parede_porta_bate3_cheia", 0),
-            reg.get("parede_porta_bate10_cheia", 0))
+        porta = (" parede_porta_com_face=%d parede_porta_bate3_cheia=%d parede_porta_bate10_cheia=%d "
+                 "parede_porta_perimetro_m=%s" % (
+                     reg.get("parede_porta_com_face", 0), reg.get("parede_porta_bate3_cheia", 0),
+                     reg.get("parede_porta_bate10_cheia", 0), reg.get("parede_porta_perimetro_m", 0)))
     else:
         porta = " parede_porta=pulou"
     return (" parede_segs=%d parede_com_face=%d parede_bate3_cheia=%d parede_bate10_cheia=%d "
