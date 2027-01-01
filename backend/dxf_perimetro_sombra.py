@@ -30,6 +30,17 @@ zero). Só os traços em volta das etiquetas (15 m de margem), e desiste acima d
 mediana 1,2 s, máximo 26 s. Aqui são duas passadas; a 2ª não roda se a 1ª
 passou de 8 s.
 
+A LEITURA SÓ COM OS LAYERS DE PAREDE (01/01/2027)
+-------------------------------------------------
+Três semanas de registro: a área bate (±3 %) em 1 de cada 10 etiquetas. Nas que
+têm face em volta, o erro mais comum é a face sair MENOR que o cômodo, e 6
+arquivos nem foram medidos por ter traço demais. Hipótese: o traço de dentro do
+cômodo (móvel, paginação de piso, folha de porta) corta a face. Esta leitura
+repete a conta só com os traços dos layers que o motor já trata como parede
+(`engine_rules.layer_e_parede`) e grava os números ao lado, com `parede_` na
+frente. Roda também no arquivo que a leitura inteira pulou por tamanho. Só
+registro. 🪤 Desligar só ela: PERIMETRO_SOMBRA_SO_PAREDE=0.
+
 🪤 Desligar: PERIMETRO_EM_SOMBRA=0 no Render.
 """
 from __future__ import annotations
@@ -45,6 +56,7 @@ MARGEM_M = 15.0
 SNAP_M = 0.01      # cola pontas que quase se encontram (grade de 1 cm)
 PONTE_PORTA_M = 1.20       # a 2ª passada: liga pontas soltas a até isto (vão de porta)
 PORTA_SO_SE_ATE_S = 8.0    # a 2ª passada só roda se a 1ª custou até isto
+PAREDE_SO_SE_ATE_S = 12.0  # a leitura só de parede só roda se o arquivo custou até isto
 _CM = 100.0                # a conta é em centímetro (ver `medir`)
 _CM2 = _CM * _CM
 TOL_BATE = 0.03
@@ -68,12 +80,16 @@ def rotulos_de_ambiente(texts, fator) -> tuple:
     return rot, totais
 
 
-def segmentos_do_modelo(msp, fator, caixa, teto) -> list:
+def segmentos_do_modelo(msp, fator, caixa, teto, so_layer=None) -> list:
     """Os trechos retos de LINE e LWPOLYLINE do modelo, em METROS, que tocam a
     `caixa` (x0, y0, x1, y1). Para de ler ao passar de `teto` (o chamador vê pelo
-    tamanho). O arco fica de fora, como na sombra de cômodos."""
+    tamanho). O arco fica de fora, como na sombra de cômodos.
+
+    `so_layer`: função nome do layer → bool; com ela só entra o traço dos
+    layers que ela aceita (uma pergunta por nome de layer)."""
     x0, y0, x1, y1 = caixa
     segs = []
+    aceito = {}
 
     def _entra(a, b):
         return not (max(a[0], b[0]) < x0 or min(a[0], b[0]) > x1
@@ -83,6 +99,12 @@ def segmentos_do_modelo(msp, fator, caixa, teto) -> list:
         if len(segs) > teto:
             break
         try:
+            if so_layer is not None:
+                lay = str(e.dxf.layer)
+                if lay not in aceito:
+                    aceito[lay] = bool(so_layer(lay))
+                if not aceito[lay]:
+                    continue
             if e.dxftype() == "LINE":
                 pts = [(e.dxf.start[0] * fator, e.dxf.start[1] * fator),
                        (e.dxf.end[0] * fator, e.dxf.end[1] * fator)]
@@ -105,7 +127,8 @@ def _comparar(faces, rotulos) -> dict:
     from shapely.strtree import STRtree
 
     out = {"faces": len(faces), "com_face": 0, "bate3": 0, "bate3_cheia": 0, "bate10": 0,
-           "bate10_cheia": 0, "perimetro_m": 0.0, "area_m2": 0.0, "razoes": []}
+           "bate10_cheia": 0, "menor": 0, "maior": 0, "perimetro_m": 0.0, "area_m2": 0.0,
+           "razoes": []}
     if not faces:
         return out
     tree = STRtree(faces)
@@ -126,6 +149,10 @@ def _comparar(faces, rotulos) -> dict:
         out["bate3_cheia"] += int(b3c)
         out["bate10"] += int(abs(r - 1) <= TOL_PERTO)
         out["bate10_cheia"] += int(abs(rc - 1) <= TOL_PERTO)
+        # 01/01: para que lado a face erra. `razoes` guarda só as menores e
+        # puxava a leitura do registro para "menor"; estes dois contam todas.
+        out["menor"] += int(rc < 1 - TOL_PERTO)
+        out["maior"] += int(rc > 1 + TOL_PERTO)
         if b3 or b3c:
             out["perimetro_m"] += cheia.exterior.length / _CM
             out["area_m2"] += m2
@@ -173,6 +200,42 @@ def medir(segs, rotulos) -> dict:
     return out
 
 
+_DA_PAREDE = ("com_face", "bate3_cheia", "bate10_cheia", "menor", "maior", "perimetro_m",
+              "area_m2")
+_DA_PAREDE_COM_PORTA = ("porta_com_face", "porta_bate3_cheia", "porta_bate10_cheia",
+                        "porta_perimetro_m")
+
+
+def _leitura_so_de_parede(msp, fator, caixa, rot, t0) -> dict:
+    """A mesma conta só com o traço dos layers de parede → chaves `parede_*`
+    ({} com a leitura desligada). Nunca levanta: o registro da leitura inteira
+    não se perde por causa desta."""
+    if os.environ.get("PERIMETRO_SOMBRA_SO_PAREDE", "1") == "0":
+        return {}
+    if time.time() - t0 > PAREDE_SO_SE_ATE_S:
+        return {"parede_pulou": "tempo"}
+    t1 = time.time()
+    try:
+        from engine_rules import layer_e_parede
+        segs = segmentos_do_modelo(msp, fator, caixa, MAX_SEGS, so_layer=layer_e_parede)
+        out = {"parede_segs": len(segs)}
+        if len(segs) > MAX_SEGS:
+            out["parede_pulou"] = "segmentos-demais"
+        elif len(segs) < 4:
+            out["parede_pulou"] = "sem-traco"
+        else:
+            m = medir(segs, rot)
+            for k in _DA_PAREDE:
+                out["parede_" + k] = m[k]
+            if not m.get("porta_pulou"):
+                for k in _DA_PAREDE_COM_PORTA:
+                    out["parede_" + k] = m[k]
+        out["parede_secs"] = round(time.time() - t1, 1)
+        return out
+    except Exception as e:
+        return {"parede_pulou": "erro", "parede_erro": ("%s: %s" % (type(e).__name__, e))[:80]}
+
+
 def perimetro_em_sombra(msp, texts, fator) -> dict:
     """O registro deste arquivo, ou {} quando não há o que medir (menos de 3
     áreas escritas de ambiente, ou sem fator). Nunca levanta."""
@@ -195,6 +258,10 @@ def perimetro_em_sombra(msp, texts, fator) -> dict:
             out["pulou"] = "sem-traco"
         else:
             out.update(medir(segs, rot))
+        # 01/01: a leitura só de parede roda também em quem passou do teto (o
+        # traço de parede costuma caber); sem traço nenhum não há o que repetir.
+        if out.get("pulou") != "sem-traco":
+            out.update(_leitura_so_de_parede(msp, fator, caixa, rot, t0))
         out["secs"] = round(time.time() - t0, 1)
         return out
     except Exception as e:                          # a sombra nunca derruba a extração
@@ -202,14 +269,36 @@ def perimetro_em_sombra(msp, texts, fator) -> dict:
                 "secs": round(time.time() - t0, 1)}
 
 
+def _resumo_da_parede(reg) -> str:
+    """O pedaço da linha do log com a leitura só de parede ("" sem ela)."""
+    if reg.get("parede_pulou"):
+        return " parede=pulou:%s parede_segs=%s%s" % (
+            reg["parede_pulou"], reg.get("parede_segs", "-"),
+            (" parede_erro=%s" % reg["parede_erro"]) if reg.get("parede_erro") else "")
+    if "parede_com_face" not in reg:
+        return ""
+    if "parede_porta_com_face" in reg:
+        porta = " parede_porta_com_face=%d parede_porta_bate3_cheia=%d parede_porta_bate10_cheia=%d" % (
+            reg.get("parede_porta_com_face", 0), reg.get("parede_porta_bate3_cheia", 0),
+            reg.get("parede_porta_bate10_cheia", 0))
+    else:
+        porta = " parede_porta=pulou"
+    return (" parede_segs=%d parede_com_face=%d parede_bate3_cheia=%d parede_bate10_cheia=%d "
+            "parede_menor=%d parede_maior=%d parede_perimetro_m=%s%s parede_secs=%s" % (
+                reg.get("parede_segs", 0), reg.get("parede_com_face", 0),
+                reg.get("parede_bate3_cheia", 0), reg.get("parede_bate10_cheia", 0),
+                reg.get("parede_menor", 0), reg.get("parede_maior", 0),
+                reg.get("parede_perimetro_m", 0), porta, reg.get("parede_secs", "-")))
+
+
 def resumo_do_registro(reg) -> str:
     """A linha do log `motor:perimetro-em-sombra` ("" sem registro)."""
     if not reg:
         return ""
     if reg.get("pulou"):
-        return "rotulos=%s totais=%s segs=%s pulou=%s %s secs=%s" % (
+        return "rotulos=%s totais=%s segs=%s pulou=%s %s secs=%s%s" % (
             reg.get("rotulos", "-"), reg.get("totais", "-"), reg.get("segs", "-"), reg["pulou"],
-            reg.get("erro", ""), reg.get("secs", "-"))
+            reg.get("erro", ""), reg.get("secs", "-"), _resumo_da_parede(reg))
     if reg.get("porta_pulou"):
         porta = "porta=pulou"
     else:
@@ -220,9 +309,10 @@ def resumo_do_registro(reg) -> str:
                      reg.get("porta_perimetro_m", 0), reg.get("porta_area_m2", 0),
                      reg.get("porta_faces", 0)))
     return ("rotulos=%d totais=%d com_face=%d bate3=%d bate3_cheia=%d bate10=%d bate10_cheia=%d "
-            "perimetro_m=%s area_m2=%s %s segs=%d faces=%d secs=%s razoes=[%s]" % (
+            "perimetro_m=%s area_m2=%s %s segs=%d faces=%d secs=%s menor=%d maior=%d%s razoes=[%s]" % (
                 reg.get("rotulos", 0), reg.get("totais", 0), reg.get("com_face", 0), reg.get("bate3", 0),
                 reg.get("bate3_cheia", 0), reg.get("bate10", 0), reg.get("bate10_cheia", 0),
                 reg.get("perimetro_m", 0), reg.get("area_m2", 0), porta, reg.get("segs", 0),
-                reg.get("faces", 0), reg.get("secs", "-"),
+                reg.get("faces", 0), reg.get("secs", "-"), reg.get("menor", 0),
+                reg.get("maior", 0), _resumo_da_parede(reg),
                 ",".join("%.2f" % r for r in (reg.get("razoes") or [])[:24])))

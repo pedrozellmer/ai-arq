@@ -247,6 +247,160 @@ def test_a_linha_do_log_de_quem_pulou_diz_o_motivo():
     assert ln == "rotulos=7 totais=1 segs=30001 pulou=segmentos-demais  secs=0.4"
 
 
+# ── a leitura só com os layers de parede (01/01/2027) ────────────────────────
+# 🩸 Três semanas de registro: a área bate em 1 de cada 10 etiquetas, e o erro
+# mais comum é a face MENOR que o cômodo. A leitura repete a conta só com o
+# traço dos layers de parede e grava ao lado (`parede_*`). Só registro.
+
+def _corta_a_sala_1(layer):
+    """Um traço de fora a fora na SALA 1 (4 × 3), a 1 m da parede, no layer dado:
+    a etiqueta (no meio da sala) fica na face de 9 m²."""
+    def _f(msp):
+        msp.add_line((1.0, 0.0), (1.0, 3.0), dxfattribs={"layer": layer})
+    return _f
+
+
+def test_o_traco_do_movel_corta_a_face_e_a_leitura_so_de_parede_fecha():
+    reg = ps.perimetro_em_sombra(_modelo(extra=_corta_a_sala_1("ARQ-MOBILIARIO")),
+                                 _etiquetas(SALAS), 1.0)
+    assert (reg["com_face"], reg["bate3_cheia"], reg["menor"], reg["maior"]) == (3, 2, 1, 0)
+    assert (reg["parede_com_face"], reg["parede_bate3_cheia"], reg["parede_menor"]) == (3, 3, 0)
+    assert reg["perimetro_m"] == 10.0 + 16.0 and reg["parede_perimetro_m"] == 40.0
+    assert (reg["segs"], reg["parede_segs"]) == (13, 12)
+    assert reg["parede_porta_bate3_cheia"] == 3
+
+
+def test_CONTROLE_o_traco_no_layer_da_parede_corta_as_duas_leituras():
+    reg = ps.perimetro_em_sombra(_modelo(extra=_corta_a_sala_1("ARQ-PAREDE")),
+                                 _etiquetas(SALAS), 1.0)
+    assert reg["bate3_cheia"] == 2 and reg["parede_bate3_cheia"] == 2
+    assert reg["parede_menor"] == 1 and reg["parede_segs"] == 13
+
+
+def test_a_hachura_da_parede_nao_entra_na_leitura_de_parede():
+    """O layer do preenchimento mora junto da parede e não é o traço dela."""
+    reg = ps.perimetro_em_sombra(_modelo(extra=_corta_a_sala_1("ARQ-PAREDE-HACHURA")),
+                                 _etiquetas(SALAS), 1.0)
+    assert reg["bate3_cheia"] == 2 and reg["parede_bate3_cheia"] == 3 and reg["parede_segs"] == 12
+
+
+def test_sem_layer_com_nome_de_parede_a_leitura_diz_que_nao_ha_traco():
+    doc = ezdxf.new("R2018")
+    msp = doc.modelspace()
+    for x0, y0, w, h in SALAS:
+        for a, b in _ret(x0, y0, w, h):
+            msp.add_line(a, b, dxfattribs={"layer": "0"})
+    reg = ps.perimetro_em_sombra(msp, _etiquetas(SALAS), 1.0)
+    assert reg["bate3"] == 3 and reg["perimetro_m"] == 40.0
+    assert reg["parede_pulou"] == "sem-traco" and reg["parede_segs"] == 0
+    assert "parede_com_face" not in reg
+    assert " parede=pulou:sem-traco parede_segs=0 razoes=" in ps.resumo_do_registro(reg)
+
+
+def _moveis(n):
+    def _f(msp):
+        for i in range(n):
+            msp.add_line((0.2 + i * 0.1, 0.2), (0.2 + i * 0.1, 0.4), dxfattribs={"layer": "ARQ-MOBILIARIO"})
+    return _f
+
+
+def test_o_arquivo_que_passa_do_teto_ainda_ganha_a_leitura_de_parede(monkeypatch):
+    """Traço demais no desenho inteiro, e o da parede cabe."""
+    monkeypatch.setattr(ps, "MAX_SEGS", 14)
+    reg = ps.perimetro_em_sombra(_modelo(extra=_moveis(10)), _etiquetas(SALAS), 1.0)
+    assert reg["pulou"] == "segmentos-demais" and "bate3" not in reg
+    assert (reg["parede_segs"], reg["parede_bate3_cheia"], reg["parede_perimetro_m"]) == (12, 3, 40.0)
+    ln = ps.resumo_do_registro(reg)
+    assert " pulou=segmentos-demais " in ln and " parede_bate3_cheia=3 " in ln
+
+
+def test_CONTROLE_a_parede_tambem_passa_do_teto_e_diz(monkeypatch):
+    monkeypatch.setattr(ps, "MAX_SEGS", 5)
+    reg = ps.perimetro_em_sombra(_modelo(), _etiquetas(SALAS), 1.0)
+    assert reg["pulou"] == "segmentos-demais" and reg["parede_pulou"] == "segmentos-demais"
+    assert "parede_com_face" not in reg
+    assert ps.resumo_do_registro(reg).endswith(" parede=pulou:segmentos-demais parede_segs=%d"
+                                               % reg["parede_segs"])
+
+
+def test_a_leitura_de_parede_se_desliga_sozinha(monkeypatch):
+    com = ps.perimetro_em_sombra(_modelo(), _etiquetas(SALAS), 1.0)
+    monkeypatch.setenv("PERIMETRO_SOMBRA_SO_PAREDE", "0")
+    sem = ps.perimetro_em_sombra(_modelo(), _etiquetas(SALAS), 1.0)
+    assert [k for k in com if k.startswith("parede_")] and not [k for k in sem if k.startswith("parede_")]
+    assert {k: v for k, v in com.items() if not k.startswith("parede_") and k != "secs"} == {
+        k: v for k, v in sem.items() if k != "secs"}
+    assert "parede" not in ps.resumo_do_registro(sem)
+
+
+def test_a_leitura_de_parede_nao_roda_se_o_arquivo_ja_foi_caro(monkeypatch):
+    monkeypatch.setattr(ps, "PAREDE_SO_SE_ATE_S", -1.0)
+    reg = ps.perimetro_em_sombra(_modelo(), _etiquetas(SALAS), 1.0)
+    assert reg["bate3"] == 3 and reg["parede_pulou"] == "tempo" and "parede_segs" not in reg
+    assert " parede=pulou:tempo parede_segs=- razoes=" in ps.resumo_do_registro(reg)
+
+
+def test_se_a_leitura_de_parede_quebrar_o_registro_da_inteira_fica(monkeypatch):
+    de_verdade = ps.segmentos_do_modelo
+
+    def _quebra_na_parede(msp, fator, caixa, teto, so_layer=None):
+        if so_layer is not None:
+            raise MemoryError("sem memória")
+        return de_verdade(msp, fator, caixa, teto)
+    monkeypatch.setattr(ps, "segmentos_do_modelo", _quebra_na_parede)
+    reg = ps.perimetro_em_sombra(_modelo(), _etiquetas(SALAS), 1.0)
+    assert (reg["bate3"], reg["perimetro_m"]) == (3, 40.0) and "pulou" not in reg
+    assert reg["parede_pulou"] == "erro" and reg["parede_erro"].startswith("MemoryError")
+    assert " parede=pulou:erro parede_segs=- parede_erro=MemoryError: " in ps.resumo_do_registro(reg)
+
+
+def test_sem_traco_nenhum_a_leitura_de_parede_nem_roda():
+    doc = ezdxf.new("R2018")
+    reg = ps.perimetro_em_sombra(doc.modelspace(), _etiquetas(SALAS), 1.0)
+    assert reg["pulou"] == "sem-traco" and not [k for k in reg if k.startswith("parede_")]
+
+
+def test_o_leitor_de_trechos_so_filtra_quando_mandam():
+    msp = _modelo(extra=_corta_a_sala_1("ARQ-MOBILIARIO"))
+    caixa = (-1, -1, 10, 10)
+    perguntas = []
+
+    def _so_parede(nome):
+        perguntas.append(nome)
+        return nome == "ARQ-PAREDE"
+    assert len(ps.segmentos_do_modelo(msp, 1.0, caixa, 99)) == 13
+    assert len(ps.segmentos_do_modelo(msp, 1.0, caixa, 99, so_layer=_so_parede)) == 12
+    assert sorted(perguntas) == ["ARQ-MOBILIARIO", "ARQ-PAREDE"]      # uma pergunta por layer
+
+
+def test_a_regua_conta_para_que_lado_a_face_erra():
+    cortada = ps.medir(_sala() + [((2.0, 0.0), (2.0, 3.0))], [(12.0, 1.0, 1.5)])
+    assert (cortada["menor"], cortada["maior"]) == (1, 0)
+    grande = ps.medir(_sala(), [(6.0, 2.0, 1.5)])               # a face é o dobro do escrito
+    assert (grande["menor"], grande["maior"]) == (0, 1)
+    certa = ps.medir(_sala(), [(12.0 / 1.05, 2.0, 1.5)])        # dentro dos 10 %
+    assert (certa["menor"], certa["maior"]) == (0, 0)
+
+
+def test_a_linha_do_log_traz_o_lado_do_erro_e_a_parede_antes_das_razoes():
+    reg = ps.perimetro_em_sombra(_modelo(extra=_corta_a_sala_1("ARQ-MOBILIARIO")),
+                                 _etiquetas(SALAS), 1.0)
+    ln = ps.resumo_do_registro(reg)
+    meio = ln[ln.index(" secs="):ln.index(" razoes=[")]
+    assert " menor=1 maior=0 parede_segs=12 parede_com_face=3 parede_bate3_cheia=3 " in meio
+    assert (" parede_bate10_cheia=3 parede_menor=0 parede_maior=0 parede_perimetro_m=40.0 "
+            "parede_porta_com_face=3 parede_porta_bate3_cheia=3 parede_porta_bate10_cheia=3 "
+            "parede_secs=") in meio
+    assert len(ln) < 900                                       # o log guarda 2000
+
+
+def test_a_parede_sem_a_passada_da_porta_diz_que_pulou(monkeypatch):
+    monkeypatch.setattr(ps, "PORTA_SO_SE_ATE_S", -1.0)
+    reg = ps.perimetro_em_sombra(_modelo(), _etiquetas(SALAS), 1.0)
+    assert reg["parede_bate3_cheia"] == 3 and "parede_porta_com_face" not in reg
+    assert " parede_porta=pulou parede_secs=" in ps.resumo_do_registro(reg)
+
+
 # ── ligado na extração e no log ──────────────────────────────────────────────
 
 def _dxf_tres_salas(tmp_path):
