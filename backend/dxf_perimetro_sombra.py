@@ -41,6 +41,10 @@ repete a conta só com os traços dos layers que o motor já trata como parede
 frente. Roda também no arquivo que a leitura inteira pulou por tamanho. Só
 registro. 🪤 Desligar só ela: PERIMETRO_SOMBRA_SO_PAREDE=0.
 
+Tem teto próprio de trechos (`PAREDE_MAX_SEGS`), menor que o da leitura
+inteira: é custo que se SOMA ao do arquivo. Medido num desenho sintético com a
+máquina ocupada: 6.400 trechos de parede custaram ~3 s; 19.600, ~20 s.
+
 🪤 Desligar: PERIMETRO_EM_SOMBRA=0 no Render.
 """
 from __future__ import annotations
@@ -57,6 +61,7 @@ SNAP_M = 0.01      # cola pontas que quase se encontram (grade de 1 cm)
 PONTE_PORTA_M = 1.20       # a 2ª passada: liga pontas soltas a até isto (vão de porta)
 PORTA_SO_SE_ATE_S = 8.0    # a 2ª passada só roda se a 1ª custou até isto
 PAREDE_SO_SE_ATE_S = 12.0  # a leitura só de parede só roda se o arquivo custou até isto
+PAREDE_MAX_SEGS = int(os.environ.get("PERIMETRO_SOMBRA_PAREDE_MAX_SEGS", "8000"))
 _CM = 100.0                # a conta é em centímetro (ver `medir`)
 _CM2 = _CM * _CM
 TOL_BATE = 0.03
@@ -217,9 +222,9 @@ def _leitura_so_de_parede(msp, fator, caixa, rot, t0) -> dict:
     t1 = time.time()
     try:
         from engine_rules import layer_e_parede
-        segs = segmentos_do_modelo(msp, fator, caixa, MAX_SEGS, so_layer=layer_e_parede)
+        segs = segmentos_do_modelo(msp, fator, caixa, PAREDE_MAX_SEGS, so_layer=layer_e_parede)
         out = {"parede_segs": len(segs)}
-        if len(segs) > MAX_SEGS:
+        if len(segs) > PAREDE_MAX_SEGS:
             out["parede_pulou"] = "segmentos-demais"
         elif len(segs) < 4:
             out["parede_pulou"] = "sem-traco"

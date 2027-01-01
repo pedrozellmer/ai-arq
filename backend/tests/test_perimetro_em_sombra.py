@@ -314,13 +314,23 @@ def test_o_arquivo_que_passa_do_teto_ainda_ganha_a_leitura_de_parede(monkeypatch
     assert " pulou=segmentos-demais " in ln and " parede_bate3_cheia=3 " in ln
 
 
-def test_CONTROLE_a_parede_tambem_passa_do_teto_e_diz(monkeypatch):
+def test_CONTROLE_a_parede_tem_teto_proprio_e_diz_quando_passa(monkeypatch):
+    """O teto da parede é menor que o da leitura inteira: é custo que se soma."""
+    assert ps.PAREDE_MAX_SEGS < ps.MAX_SEGS
+    monkeypatch.setattr(ps, "PAREDE_MAX_SEGS", 5)
+    reg = ps.perimetro_em_sombra(_modelo(), _etiquetas(SALAS), 1.0)
+    assert reg["bate3"] == 3 and "pulou" not in reg                  # a inteira mediu
+    assert reg["parede_pulou"] == "segmentos-demais" and reg["parede_segs"] == 6
+    assert "parede_com_face" not in reg
+    assert " parede=pulou:segmentos-demais parede_segs=6 razoes=" in ps.resumo_do_registro(reg)
+
+
+def test_as_duas_passam_do_teto_e_a_linha_diz_as_duas(monkeypatch):
     monkeypatch.setattr(ps, "MAX_SEGS", 5)
+    monkeypatch.setattr(ps, "PAREDE_MAX_SEGS", 5)
     reg = ps.perimetro_em_sombra(_modelo(), _etiquetas(SALAS), 1.0)
     assert reg["pulou"] == "segmentos-demais" and reg["parede_pulou"] == "segmentos-demais"
-    assert "parede_com_face" not in reg
-    assert ps.resumo_do_registro(reg).endswith(" parede=pulou:segmentos-demais parede_segs=%d"
-                                               % reg["parede_segs"])
+    assert ps.resumo_do_registro(reg).endswith(" parede=pulou:segmentos-demais parede_segs=6")
 
 
 def test_a_leitura_de_parede_se_desliga_sozinha(monkeypatch):
