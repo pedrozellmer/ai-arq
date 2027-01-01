@@ -151,6 +151,9 @@ LINHAS = {
     'revisao-na-planilha-de-quantitativos-cinco-conferencias': ('Montar e conferir a planilha',
         'A revisão na planilha de quantitativos: cinco conferências antes de entregar',
         'cinco conferências sobre a revisão do projeto, cada uma com a fórmula ou o gesto: de qual arquivo e revisão a planilha saiu, o carimbo da prancha comparado com a planilha, o que mudou no desenho (DWG Compare), o que mudou e o que entrou na planilha (PROCV) e o que saiu (CONT.SE).'),
+    'entrega-da-planilha-de-quantitativos-cinco-conferencias': ('Montar e conferir a planilha',
+        'A entrega da planilha de quantitativos: cinco conferências antes de enviar',
+        'cinco conferências antes de enviar a planilha, cada uma com a fórmula ou o gesto: o que vai escrito junto (arquivo, revisão, data e critério de medição), as linhas em branco com o motivo, linha, coluna e aba ocultas (Inspecionar Documento), o número que vem de outro arquivo (vínculos) e o PDF com a área de impressão.'),
 }
 
 

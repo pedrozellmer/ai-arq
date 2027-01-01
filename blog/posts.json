@@ -3487,6 +3487,70 @@
           "description": "Cores padrão da comparação (vermelho, verde e cinza) e o aviso de que layer desligado ou congelado no desenho atual fica fora do resultado."
         }
       ]
+    },
+    {
+      "slug": "entrega-da-planilha-de-quantitativos-cinco-conferencias",
+      "title": "A entrega da planilha de quantitativos: cinco conferências antes de enviar",
+      "description": "A planilha que chega a quem recebe nem sempre é a que saiu. Cinco conferências: o que vai escrito junto, as linhas em branco, o que ficou oculto, o número que vem de outro arquivo e o PDF.",
+      "resposta_curta": "Antes de enviar a planilha, confira cinco coisas: se ela diz de qual arquivo e revisão saiu e qual critério de medição foi usado, se cada linha em branco tem o motivo escrito, se há linha, coluna ou aba oculta indo junto, se algum número vem por vínculo de outro arquivo, e se o PDF tem as mesmas linhas da planilha.",
+      "keywords": "entregar planilha de quantitativos, critério de medição na planilha, linhas ocultas excel inspecionar documento, quebrar vínculos excel, links de pasta de trabalho, área de impressão excel pdf, planilha em excel ou pdf, conferir planilha de orçamento antes de enviar",
+      "category": "Quantitativos",
+      "publish_date": "2027-01-31",
+      "intro": "Nas três semanas anteriores o assunto foi o que está dentro da planilha: <a href=\"/blog/posts/soma-da-planilha-de-quantitativos-cinco-conferencias.html\">a soma</a>, <a href=\"/blog/posts/unidade-na-planilha-de-quantitativos-cinco-conferencias.html\">a unidade</a> e <a href=\"/blog/posts/revisao-na-planilha-de-quantitativos-cinco-conferencias.html\">a revisão</a>. Falta o último passo, que é enviar. E a planilha que chega a quem recebe nem sempre é a que saiu: o que estava oculto vai junto, o número que vinha de outro arquivo para de atualizar e o PDF leva só a área de impressão. Serve com ou sem o AI.arq.\n\nOs exemplos usam a coluna D como quantidade. Troque pelo nome da sua.",
+      "sections": [
+        {
+          "h2": "1. O que vai escrito junto com os números",
+          "body": "Quem recebe a planilha não estava do seu lado quando ela foi feita. Quatro coisas, escritas no topo, respondem o que ele ia perguntar:\n\n- o arquivo que foi levantado;\n- a revisão do projeto, se o carimbo tiver;\n- a data;\n- o critério de medição.\n\nAs três primeiras são da conferência da revisão. A quarta é a que mais falta. A mesma parede dá dois números, os dois certos: com 8,00 m por 2,50 m e uma porta de 0,80 por 2,10, a área bruta é 20,00 m² e a líquida, descontada a porta, é 18,32 m² (números de exemplo). Qual dos dois vai na planilha depende do critério: descontar todo vão, só os maiores ou nenhum. Veja o que pede o contrato ou a tabela de preço que você usa, e escreva o que foi feito: “área líquida, todos os vãos descontados”.\n\nSem essa linha, quem recebe compara o seu número com a conta dele, feita de outro jeito, e a diferença vira discussão."
+        },
+        {
+          "h2": "2. As linhas em branco, cada uma com o motivo",
+          "body": "Linha sem quantidade não é erro. É uma linha que o desenho não deixou medir. O erro é ela ir sem explicação: quem recebe não sabe se faltou desenho, se faltou tempo ou se foi esquecida.\n\nConte quantas são:\n\n- **=CONTAR.VAZIO(D2:D200)** conta as células sem quantidade no intervalo.\n\nE confira se cada uma tem, na observação, o motivo e o que falta pra preencher: “altura não informada no desenho; preencher pelo pé-direito de cada ambiente”. Uma linha em branco com motivo é uma pendência. Sem motivo, é uma dúvida."
+        },
+        {
+          "h2": "3. Linha, coluna e aba ocultas",
+          "body": "O que você escondeu pra trabalhar vai junto no arquivo. A Microsoft diz com todas as letras: quem recebe uma pasta de trabalho com linhas, colunas ou planilhas ocultas pode reexibi-las e ver os dados que elas contêm. E a linha oculta continua na soma: o total conta com um número que ninguém vê.\n\nO Excel mostra o que ficou escondido:\n\n- Arquivo > Informações > Verificar Problemas > Inspecionar Documento.\n\nO resultado conta as linhas, colunas e planilhas ocultas. Reexiba, leia e decida o que fica. Dois cuidados, os dois da própria Microsoft:\n\n- inspecione uma cópia. O que o inspetor remove nem sempre volta;\n- tirar linha ou coluna oculta que tem dado pode mudar o resultado das fórmulas. Se a linha oculta entrava no total, o total muda.\n\nUm limite: o inspetor acha o que foi oculto pelo comando de ocultar. No nosso teste, texto em fonte branca e uma coluna estreitada até sumir não entraram na conta dele."
+        },
+        {
+          "h2": "4. O número que vem de outro arquivo",
+          "body": "Se uma célula puxa o valor de outra planilha, o Excel guarda nela o último valor lido. Na sua máquina, com os dois arquivos, ele atualiza. Na máquina de quem recebe só chegou um.\n\nNo nosso teste, a célula puxava 120 de outro arquivo. Mudamos a origem pra 150 e abrimos a planilha sem o arquivo de origem na pasta: ela mostrou 120, e nenhum erro na célula. Nada acusa: a soma fecha, com um número que já não é o da origem.\n\nComo achar:\n\n- Ctrl+F, Opções, procure **.xl**, com Dentro em Pasta de Trabalho e Examinar em Fórmulas. A Microsoft avisa que não há um jeito automático de localizar todos os vínculos, e esta busca é o caminho que ela indica;\n- na guia Dados, Links da Pasta de Trabalho lista os arquivos de origem.\n\nComo resolver: salve uma cópia pra entregar e, nela, quebre os vínculos. Cada fórmula vira o valor que está na célula. A Microsoft avisa que essa ação não pode ser desfeita, por isso a cópia: o seu arquivo de trabalho continua com as fórmulas."
+        },
+        {
+          "h2": "5. O PDF e a área de impressão",
+          "body": "Mandar em Excel ou em PDF? Os dois. No Excel, quem recebe abre a fórmula e refaz a conta. O PDF guarda o que foi entregue.\n\nSó que o PDF pode sair com menos linhas do que a planilha, por dois caminhos:\n\n- **Área de impressão.** Com uma área definida, o Excel imprime só ela, e a área fica salva no arquivo. No nosso teste, a planilha tinha 40 linhas e a área de impressão ia até a 32: o PDF saiu com 32. As oito linhas acrescentadas depois ficaram de fora, sem aviso.\n- **Linha oculta.** Não sai no PDF e continua no total. No teste, com uma linha oculta, o PDF saiu com 39 das 40 linhas e o total não mudou: quem soma as linhas do PDF não chega no total que está escrito nele.\n\nAntes de gerar:\n\n- Exibir > Visualização de Quebra de Página mostra o que vai sair;\n- Layout da Página > Área de Impressão > Limpar área de impressão, se a área ficou velha;\n- conte as linhas do PDF e compare com a planilha."
+        },
+        {
+          "h2": "Uma página pra guardar",
+          "body": "| Conferência | Fórmula ou gesto | O que tem de dar |\n| O que vai escrito junto | ler o topo: arquivo, revisão, data, critério de medição | os quatro escritos |\n| Linhas em branco | =CONTAR.VAZIO(D2:D200) e ler a observação de cada uma | cada linha em branco com o motivo |\n| Ocultas | Inspecionar Documento, numa cópia | zero, ou só o que você decidiu deixar |\n| Vínculos | Ctrl+F por .xl em Fórmulas; Links da Pasta de Trabalho | nenhum vínculo na cópia entregue |\n| PDF | Visualização de Quebra de Página; contar as linhas do PDF | as mesmas linhas da planilha |"
+        },
+        {
+          "h2": "Onde o AI.arq entra",
+          "body": "Na planilha do AI.arq o número não vai sozinho. Cada linha leva, na coluna de observações, de onde ele saiu: o que foi medido traz a fonte (“32 blocos 'TOM-2P+T-10A' contados no desenho”), o que foi estimado traz a conta escrita, pra você refazer, e o que ficou em branco traz o motivo e o que falta pra preencher. Dá pra ver no <a href=\"/exemplo.html\">exemplo público</a>, que é um projeto fictício. Um limite, pra ninguém contar com o que não existe: o critério de medição do seu contrato o AI.arq não conhece. A observação diz como cada número foi feito, e conferir se é o critério que o seu cliente pede é seu. A revisão final continua sendo de arquiteto ou engenheiro habilitado.\n\nAntes da planilha vem o arquivo: <a href=\"/blog/posts/conferir-dwg-dxf-antes-de-levantar-quantitativo.html\">Antes de levantar o quantitativo: 10 conferências no DWG e no DXF</a>."
+        }
+      ],
+      "cta": "Quer ver na sua prancha? Sobe o DWG ou DXF no AI.arq e receba a planilha de quantitativos por disciplina, com o que veio MEDIDO da geometria separado do que é estimativa. Grátis e ilimitado durante o beta, sem cartão.",
+      "sources": [
+        {
+          "type": "official",
+          "title": "Gerenciar links de pasta de trabalho",
+          "url": "https://support.microsoft.com/pt-br/excel/manage-workbook-links",
+          "publisher": "Microsoft",
+          "description": "Vínculos com outra pasta de trabalho precisam ser mantidos e atualizados; quebrar o vínculo troca a fórmula pelo valor atual e não pode ser desfeito; a busca por .xl nas fórmulas é o caminho indicado pra localizá-los."
+        },
+        {
+          "type": "official",
+          "title": "Definir ou limpar a área de impressão em uma planilha",
+          "url": "https://support.microsoft.com/pt-br/excel/set-or-clear-a-print-area-on-a-worksheet",
+          "publisher": "Microsoft",
+          "description": "Com uma área de impressão definida, só ela é impressa, e a área fica salva com a pasta de trabalho; a Visualização de Quebra de Página mostra o que vai sair."
+        },
+        {
+          "type": "official",
+          "title": "Remova dados ocultos e informações pessoais inspecionando documentos, apresentações ou pastas de trabalho",
+          "url": "https://support.microsoft.com/pt-br/office/collab-files/remove-hidden-data-and-personal-information-by-inspecting-documents-presentations-or-workbooks",
+          "publisher": "Microsoft",
+          "description": "Linhas, colunas e planilhas ocultas podem ser reexibidas por quem recebe o arquivo; o Inspetor de Documento as encontra, e a recomendação é inspecionar uma cópia."
+        }
+      ]
     }
   ]
 }

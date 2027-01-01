@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+<title>A entrega da planilha de quantitativos: cinco conferências antes de enviar</title>
+<meta name="description" content="A planilha que chega a quem recebe nem sempre é a que saiu. Cinco conferências: o que vai escrito junto, as linhas em branco, o que ficou oculto, o número que vem de outro arquivo e o PDF.">
+<meta name="keywords" content="entregar planilha de quantitativos, critério de medição na planilha, linhas ocultas excel inspecionar documento, quebrar vínculos excel, links de pasta de trabalho, área de impressão excel pdf, planilha em excel ou pdf, conferir planilha de orçamento antes de enviar">
+<meta name="author" content="AI.arq">
+
+<link rel="canonical" href="https://ai.arq.br/blog/posts/entrega-da-planilha-de-quantitativos-cinco-conferencias.html">
+<meta name="robots" content="noindex, follow">
+<link rel="icon" type="image/x-icon" href="/favicon-v2.ico">
+
+<!-- Open Graph -->
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://ai.arq.br/blog/posts/entrega-da-planilha-de-quantitativos-cinco-conferencias.html">
+<meta property="og:title" content="A entrega da planilha de quantitativos: cinco conferências antes de enviar">
+<meta property="og:description" content="A planilha que chega a quem recebe nem sempre é a que saiu. Cinco conferências: o que vai escrito junto, as linhas em branco, o que ficou oculto, o número que vem de outro arquivo e o PDF.">
+<meta property="og:image" content="https://ai.arq.br/blog/og/entrega-da-planilha-de-quantitativos-cinco-conferencias.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:site_name" content="AI.arq">
+<meta property="article:published_time" content="2027-01-31T10:00:00-03:00">
+<meta property="article:author" content="AI.arq">
+<meta property="article:section" content="Quantitativos">
+
+<!-- Twitter -->
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="A entrega da planilha de quantitativos: cinco conferências antes de enviar">
+<meta name="twitter:description" content="A planilha que chega a quem recebe nem sempre é a que saiu. Cinco conferências: o que vai escrito junto, as linhas em branco, o que ficou oculto, o número que vem de outro arquivo e o PDF.">
+<meta name="twitter:image" content="https://ai.arq.br/blog/og/entrega-da-planilha-de-quantitativos-cinco-conferencias.png">
+
+<!-- Data agendada (lida por JS pra esconder antes da hora) -->
+<meta name="publish-date" content="2027-01-31">
+
+<link rel="stylesheet" href="/tailwind.min.css">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap" rel="stylesheet">
+
+<style>
+  body { font-family: 'Inter', sans-serif; }
+  .gradient-main { background: linear-gradient(135deg, #4f46e5 0%, #06b6d4 100%); }
+  .gradient-text { background: linear-gradient(135deg, #4f46e5 0%, #06b6d4 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+  .prose-aiarq h2 { font-size: 1.75rem; font-weight: 700; color: #0f172a; margin-top: 2.5rem; margin-bottom: 1rem; line-height: 1.3; }
+  .prose-aiarq h3 { font-size: 1.25rem; font-weight: 600; color: #1e293b; margin-top: 2rem; margin-bottom: .75rem; }
+  .prose-aiarq p { font-size: 1.0625rem; line-height: 1.75; color: #334155; margin-bottom: 1.25rem; }
+  .prose-aiarq ul, .prose-aiarq ol { margin-bottom: 1.5rem; padding-left: 1.75rem; }
+  .prose-aiarq ul li { font-size: 1.0625rem; line-height: 1.75; color: #334155; margin-bottom: .5rem; list-style: disc; }
+  .prose-aiarq ol li { font-size: 1.0625rem; line-height: 1.75; color: #334155; margin-bottom: .5rem; list-style: decimal; }
+  .prose-aiarq strong { color: #0f172a; font-weight: 600; }
+  .prose-aiarq a { color: #4f46e5; text-decoration: underline; }
+  .prose-aiarq a:hover { color: #4338ca; }
+  /* Cards de download: tira sublinhado e força cor do gray-900 */
+  .prose-aiarq .aiarq-dl-btn { text-decoration: none !important; color: #111827 !important; }
+  .prose-aiarq .aiarq-dl-btn:hover { text-decoration: none !important; }
+  /* 11/10/2026 — tabela, resposta curta e ponte. CSS próprio de propósito: o tailwind.min.css é um
+     build fechado, e classe nova que ele não tem sairia sem estilo nenhum, calada. */
+  .prose-aiarq .aiarq-tabela { overflow-x: auto; margin: 1.5rem 0; }
+  .prose-aiarq table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+  .prose-aiarq th, .prose-aiarq td { border: 1px solid #e2e8f0; padding: .55rem .75rem; text-align: left;
+    vertical-align: top; line-height: 1.5; color: #334155; }
+  .prose-aiarq thead th { background: #f1f5f9; color: #0f172a; font-weight: 600; }
+  .prose-aiarq tbody td:first-child { font-weight: 600; color: #0f172a; }
+  .prose-aiarq .aiarq-ponte { margin: 2rem 0; padding: 1rem 1.25rem; border: 1px solid #c7d2fe;
+    background: #eef2ff; border-radius: .75rem; }
+  .prose-aiarq .aiarq-ponte p { margin: 0; font-size: 1rem; line-height: 1.6; color: #312e81; }
+  .prose-aiarq .aiarq-ponte a { font-weight: 600; color: #4338ca; white-space: nowrap; }
+  .aiarq-resposta { margin-bottom: 2rem; padding: 1rem 1.25rem; border: 1px solid #e2e8f0;
+    background: #f8fafc; border-radius: .75rem; }
+  .aiarq-resposta .aiarq-resposta-rotulo { font-size: .75rem; font-weight: 600; letter-spacing: .05em;
+    text-transform: uppercase; color: #64748b; margin-bottom: .35rem; }
+  .aiarq-resposta p { font-size: 1.0625rem; line-height: 1.7; color: #1e293b; margin: 0; }
+  /* Bloco de fontes: lista mais densa, sem disc */
+  .aiarq-sources ul li { list-style: none; line-height: 1.5; padding: 0; margin: 0; }
+  .aiarq-sources ul { margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+</style>
+
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Article",
+  "headline": "A entrega da planilha de quantitativos: cinco conferências antes de enviar",
+  "description": "A planilha que chega a quem recebe nem sempre é a que saiu. Cinco conferências: o que vai escrito junto, as linhas em branco, o que ficou oculto, o número que vem de outro arquivo e o PDF.",
+  "datePublished": "2027-01-31T10:00:00-03:00",
+  "dateModified": "2027-01-31T10:00:00-03:00",
+  "author": {
+    "@type": "Organization",
+    "@id": "https://ai.arq.br/#org",
+    "name": "AI.arq",
+    "url": "https://ai.arq.br/",
+    "logo": {
+      "@type": "ImageObject",
+      "url": "https://ai.arq.br/email-logo.png",
+      "width": 512,
+      "height": 512
+    }
+  },
+  "publisher": {
+    "@type": "Organization",
+    "@id": "https://ai.arq.br/#org",
+    "name": "AI.arq",
+    "url": "https://ai.arq.br/",
+    "logo": {
+      "@type": "ImageObject",
+      "url": "https://ai.arq.br/email-logo.png",
+      "width": 512,
+      "height": 512
+    }
+  },
+  "image": "https://ai.arq.br/blog/og/entrega-da-planilha-de-quantitativos-cinco-conferencias.png",
+  "url": "https://ai.arq.br/blog/posts/entrega-da-planilha-de-quantitativos-cinco-conferencias.html",
+  "mainEntityOfPage": {
+    "@type": "WebPage",
+    "@id": "https://ai.arq.br/blog/posts/entrega-da-planilha-de-quantitativos-cinco-conferencias.html"
+  },
+  "keywords": "entregar planilha de quantitativos, critério de medição na planilha, linhas ocultas excel inspecionar documento, quebrar vínculos excel, links de pasta de trabalho, área de impressão excel pdf, planilha em excel ou pdf, conferir planilha de orçamento antes de enviar",
+  "articleSection": "Quantitativos"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "AI.arq",
+      "item": "https://ai.arq.br/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Blog",
+      "item": "https://ai.arq.br/blog/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 3,
+      "name": "A entrega da planilha de quantitativos: cinco conferências antes de enviar",
+      "item": "https://ai.arq.br/blog/posts/entrega-da-planilha-de-quantitativos-cinco-conferencias.html"
+    }
+  ]
+}
+</script>
+</head>
+<body class="bg-white text-gray-900 antialiased">
+
+
+<nav class="sticky top-0 z-50 border-b bg-white/90 backdrop-blur-md">
+  <div class="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
+    <a href="/" class="flex items-center gap-2 no-underline">
+      <div class="flex h-9 w-9 items-center justify-center rounded-lg gradient-main text-white font-bold text-sm">AI</div>
+      <span class="text-xl font-bold text-gray-900">AI<span class="gradient-text">.arq</span></span>
+    </a>
+    <div class="hidden md:flex items-center gap-8 text-sm text-gray-600">
+      <a href="/#como-funciona" class="hover:text-indigo-600 transition">Como Funciona</a>
+      <a href="/precos.html" class="hover:text-indigo-600 transition">Planos</a>
+      <a href="/blog/" class="text-indigo-600 font-medium transition">Blog</a>
+      <a href="/faq.html" class="hover:text-indigo-600 transition">FAQ</a>
+    </div>
+    <div class="flex items-center gap-3">
+      <a href="/login.html" class="text-sm text-gray-600 hover:text-gray-900 px-3 py-2 rounded-lg hover:bg-gray-100 transition">Entrar</a>
+      <a href="/login.html?novo=1" class="text-sm gradient-main text-white px-4 py-2 rounded-lg font-medium transition shadow-sm">Comece Grátis</a>
+    </div>
+  </div>
+</nav>
+
+
+<!-- Guard JS: se publish_date > hoje, redireciona pra /blog -->
+<script>
+(function () {
+  const meta = document.querySelector('meta[name="publish-date"]');
+  if (!meta) return;
+  // 27/09/2026: meia-noite de Brasília, o MESMO relógio do hoje_editorial()
+  // do gerador. Às 10h, o post do dia já estava no ar (deploy das 06h) e
+  // quem abria entre 06h e 10h era mandado de volta pro /blog/.
+  const pubDate = new Date(meta.content + 'T00:00:00-03:00');
+  if (pubDate > new Date()) {
+    document.documentElement.style.display = 'none';
+    window.location.replace('/blog/');
+  }
+})();
+</script>
+
+<article class="mx-auto max-w-3xl px-4 py-12">
+  <!-- Breadcrumb -->
+  <nav class="text-sm text-gray-500 mb-6">
+    <a href="/" class="hover:text-indigo-600">Início</a>
+    <span class="mx-2">›</span>
+    <a href="/blog/" class="hover:text-indigo-600">Blog</a>
+    <span class="mx-2">›</span>
+    <span class="text-gray-700">Quantitativos</span>
+  </nav>
+
+  <!-- Categoria -->
+  <span class="inline-block bg-indigo-100 text-indigo-700 text-xs font-semibold uppercase tracking-wide px-3 py-1 rounded-full mb-4">Quantitativos</span>
+
+  <!-- Título -->
+  <h1 class="text-3xl md:text-4xl font-bold text-gray-900 leading-tight mb-4">A entrega da planilha de quantitativos: cinco conferências antes de enviar</h1>
+
+  <!-- Meta -->
+  <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-500 mb-10 pb-6 border-b">
+    <span>📅 31/01/2027</span>
+    <span>·</span>
+    <span>⏱️ 5 min de leitura</span>
+  </div>
+
+  <div class="aiarq-resposta">
+    <div class="aiarq-resposta-rotulo">Resposta curta</div>
+    <p>Antes de enviar a planilha, confira cinco coisas: se ela diz de qual arquivo e revisão saiu e qual critério de medição foi usado, se cada linha em branco tem o motivo escrito, se há linha, coluna ou aba oculta indo junto, se algum número vem por vínculo de outro arquivo, e se o PDF tem as mesmas linhas da planilha.</p>
+  </div>
+
+  <!-- Intro destacada -->
+  <p class="text-xl text-gray-700 leading-relaxed mb-8 italic">Nas três semanas anteriores o assunto foi o que está dentro da planilha: <a href="/blog/posts/soma-da-planilha-de-quantitativos-cinco-conferencias.html">a soma</a>, <a href="/blog/posts/unidade-na-planilha-de-quantitativos-cinco-conferencias.html">a unidade</a> e <a href="/blog/posts/revisao-na-planilha-de-quantitativos-cinco-conferencias.html">a revisão</a>. Falta o último passo, que é enviar. E a planilha que chega a quem recebe nem sempre é a que saiu: o que estava oculto vai junto, o número que vinha de outro arquivo para de atualizar e o PDF leva só a área de impressão. Serve com ou sem o AI.arq.
+
+Os exemplos usam a coluna D como quantidade. Troque pelo nome da sua.</p>
+
+  <!-- Corpo -->
+  <div class="prose-aiarq">
+    <h2>1. O que vai escrito junto com os números</h2><p>Quem recebe a planilha não estava do seu lado quando ela foi feita. Quatro coisas, escritas no topo, respondem o que ele ia perguntar:</p><ul><li>o arquivo que foi levantado;</li><li>a revisão do projeto, se o carimbo tiver;</li><li>a data;</li><li>o critério de medição.</li></ul><p>As três primeiras são da conferência da revisão. A quarta é a que mais falta. A mesma parede dá dois números, os dois certos: com 8,00 m por 2,50 m e uma porta de 0,80 por 2,10, a área bruta é 20,00 m² e a líquida, descontada a porta, é 18,32 m² (números de exemplo). Qual dos dois vai na planilha depende do critério: descontar todo vão, só os maiores ou nenhum. Veja o que pede o contrato ou a tabela de preço que você usa, e escreva o que foi feito: “área líquida, todos os vãos descontados”.</p><p>Sem essa linha, quem recebe compara o seu número com a conta dele, feita de outro jeito, e a diferença vira discussão.</p><h2>2. As linhas em branco, cada uma com o motivo</h2><p>Linha sem quantidade não é erro. É uma linha que o desenho não deixou medir. O erro é ela ir sem explicação: quem recebe não sabe se faltou desenho, se faltou tempo ou se foi esquecida.</p><p>Conte quantas são:</p><ul><li><strong>=CONTAR.VAZIO(D2:D200)</strong> conta as células sem quantidade no intervalo.</li></ul><p>E confira se cada uma tem, na observação, o motivo e o que falta pra preencher: “altura não informada no desenho; preencher pelo pé-direito de cada ambiente”. Uma linha em branco com motivo é uma pendência. Sem motivo, é uma dúvida.</p><h2>3. Linha, coluna e aba ocultas</h2><p>O que você escondeu pra trabalhar vai junto no arquivo. A Microsoft diz com todas as letras: quem recebe uma pasta de trabalho com linhas, colunas ou planilhas ocultas pode reexibi-las e ver os dados que elas contêm. E a linha oculta continua na soma: o total conta com um número que ninguém vê.</p><p>O Excel mostra o que ficou escondido:</p><ul><li>Arquivo > Informações > Verificar Problemas > Inspecionar Documento.</li></ul><p>O resultado conta as linhas, colunas e planilhas ocultas. Reexiba, leia e decida o que fica. Dois cuidados, os dois da própria Microsoft:</p><ul><li>inspecione uma cópia. O que o inspetor remove nem sempre volta;</li><li>tirar linha ou coluna oculta que tem dado pode mudar o resultado das fórmulas. Se a linha oculta entrava no total, o total muda.</li></ul><p>Um limite: o inspetor acha o que foi oculto pelo comando de ocultar. No nosso teste, texto em fonte branca e uma coluna estreitada até sumir não entraram na conta dele.</p><h2>4. O número que vem de outro arquivo</h2><p>Se uma célula puxa o valor de outra planilha, o Excel guarda nela o último valor lido. Na sua máquina, com os dois arquivos, ele atualiza. Na máquina de quem recebe só chegou um.</p><p>No nosso teste, a célula puxava 120 de outro arquivo. Mudamos a origem pra 150 e abrimos a planilha sem o arquivo de origem na pasta: ela mostrou 120, e nenhum erro na célula. Nada acusa: a soma fecha, com um número que já não é o da origem.</p><p>Como achar:</p><ul><li>Ctrl+F, Opções, procure <strong>.xl</strong>, com Dentro em Pasta de Trabalho e Examinar em Fórmulas. A Microsoft avisa que não há um jeito automático de localizar todos os vínculos, e esta busca é o caminho que ela indica;</li><li>na guia Dados, Links da Pasta de Trabalho lista os arquivos de origem.</li></ul><p>Como resolver: salve uma cópia pra entregar e, nela, quebre os vínculos. Cada fórmula vira o valor que está na célula. A Microsoft avisa que essa ação não pode ser desfeita, por isso a cópia: o seu arquivo de trabalho continua com as fórmulas.</p><h2>5. O PDF e a área de impressão</h2><p>Mandar em Excel ou em PDF? Os dois. No Excel, quem recebe abre a fórmula e refaz a conta. O PDF guarda o que foi entregue.</p><p>Só que o PDF pode sair com menos linhas do que a planilha, por dois caminhos:</p><ul><li><strong>Área de impressão.</strong> Com uma área definida, o Excel imprime só ela, e a área fica salva no arquivo. No nosso teste, a planilha tinha 40 linhas e a área de impressão ia até a 32: o PDF saiu com 32. As oito linhas acrescentadas depois ficaram de fora, sem aviso.</li><li><strong>Linha oculta.</strong> Não sai no PDF e continua no total. No teste, com uma linha oculta, o PDF saiu com 39 das 40 linhas e o total não mudou: quem soma as linhas do PDF não chega no total que está escrito nele.</li></ul><p>Antes de gerar:</p><ul><li>Exibir > Visualização de Quebra de Página mostra o que vai sair;</li><li>Layout da Página > Área de Impressão > Limpar área de impressão, se a área ficou velha;</li><li>conte as linhas do PDF e compare com a planilha.</li></ul><h2>Uma página pra guardar</h2><div class="aiarq-tabela"><table><thead><tr><th scope="col">Conferência</th><th scope="col">Fórmula ou gesto</th><th scope="col">O que tem de dar</th></tr></thead><tbody><tr><td>O que vai escrito junto</td><td>ler o topo: arquivo, revisão, data, critério de medição</td><td>os quatro escritos</td></tr><tr><td>Linhas em branco</td><td>=CONTAR.VAZIO(D2:D200) e ler a observação de cada uma</td><td>cada linha em branco com o motivo</td></tr><tr><td>Ocultas</td><td>Inspecionar Documento, numa cópia</td><td>zero, ou só o que você decidiu deixar</td></tr><tr><td>Vínculos</td><td>Ctrl+F por .xl em Fórmulas; Links da Pasta de Trabalho</td><td>nenhum vínculo na cópia entregue</td></tr><tr><td>PDF</td><td>Visualização de Quebra de Página; contar as linhas do PDF</td><td>as mesmas linhas da planilha</td></tr></tbody></table></div><h2>Onde o AI.arq entra</h2><p>Na planilha do AI.arq o número não vai sozinho. Cada linha leva, na coluna de observações, de onde ele saiu: o que foi medido traz a fonte (“32 blocos 'TOM-2P+T-10A' contados no desenho”), o que foi estimado traz a conta escrita, pra você refazer, e o que ficou em branco traz o motivo e o que falta pra preencher. Dá pra ver no <a href="/exemplo.html">exemplo público</a>, que é um projeto fictício. Um limite, pra ninguém contar com o que não existe: o critério de medição do seu contrato o AI.arq não conhece. A observação diz como cada número foi feito, e conferir se é o critério que o seu cliente pede é seu. A revisão final continua sendo de arquiteto ou engenheiro habilitado.</p><p>Antes da planilha vem o arquivo: <a href="/blog/posts/conferir-dwg-dxf-antes-de-levantar-quantitativo.html">Antes de levantar o quantitativo: 10 conferências no DWG e no DXF</a>.</p>
+  </div>
+
+  <!-- Compartilhar (28/08/2026) -->
+  <!-- Por que WhatsApp e copiar link, e NAO comentario nem curtida: o Pedro
+       perguntou os tres. Comentario num blog com poucos leitores por dia deixa
+       secao vazia, que grita "site morto" - mesma razao pela qual a comunidade
+       ficou pra depois. Curtida com contador em 0 ou 1 e pior que contador
+       nenhum. Ja compartilhar nao tem estado: nao precisa de backend, nao tem
+       o que moderar, nao guarda dado de ninguem - e no Brasil e por WhatsApp
+       que conteudo profissional circula.
+       Os dois botoes tem data-track, entao o clique vira evento sozinho pelo
+       ouvinte delegado do aiarq-utils.js (que passou a carregar no blog hoje).
+       Sem isso a gente poria o botao no escuro, como quase aconteceu. -->
+  <div class="mt-12 flex flex-wrap items-center gap-3 border-t border-gray-200 pt-6">
+    <span class="text-sm text-gray-500 font-medium">Achou útil? Compartilhe:</span>
+    <a id="btn-zap" data-track="compartilhar-whatsapp" target="_blank" rel="noopener"
+       href="#"
+       class="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-gray-300 text-sm font-semibold text-gray-700 no-underline hover:bg-gray-50 transition">
+      <svg class="w-4 h-4 text-green-600" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 14.4c-.3-.2-1.7-.9-2-1-.3-.1-.5-.1-.7.1-.2.3-.7 1-.9 1.2-.2.2-.3.2-.6.1-.3-.2-1.2-.5-2.3-1.4-.9-.8-1.4-1.7-1.6-2-.2-.3 0-.5.1-.6l.5-.5c.1-.2.2-.3.3-.5 0-.2 0-.4-.1-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6c-.2 0-.5.1-.8.4-.3.3-1 1-1 2.4s1.1 2.8 1.2 3c.2.2 2.1 3.2 5.1 4.4.7.3 1.3.5 1.7.6.7.2 1.4.2 1.9.1.6-.1 1.7-.7 2-1.4.2-.7.2-1.2.2-1.4-.1-.1-.3-.2-.5-.3z"/><path d="M12 2a10 10 0 00-8.6 15.1L2 22l5-1.3A10 10 0 1012 2zm0 18.2c-1.6 0-3.1-.4-4.4-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1112 20.2z"/></svg>
+      WhatsApp
+    </a>
+    <button type="button" id="btn-copiar" data-track="copiar-link-do-post"
+       class="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-gray-300 text-sm font-semibold text-gray-700 hover:bg-gray-50 transition cursor-pointer">
+      <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+      <span id="txt-copiar">Copiar link</span>
+    </button>
+  </div>
+
+  <!-- CTA -->
+  <div class="mt-12 p-8 rounded-2xl bg-gradient-to-br from-indigo-50 to-cyan-50 border-2 border-indigo-100">
+    <h3 class="text-xl font-bold text-gray-900 mb-3">⚡ Pronto pra acelerar seu trabalho?</h3>
+    <p class="text-gray-700 mb-5">Quer ver na sua prancha? Sobe o DWG ou DXF no AI.arq e receba a planilha de quantitativos por disciplina, com o que veio MEDIDO da geometria separado do que é estimativa. Grátis e ilimitado durante o beta, sem cartão.</p>
+    <div class="flex flex-wrap items-center gap-3">
+      <a href="/login.html?novo=1" data-track="blog-cta-cadastro" class="inline-flex items-center gap-2 gradient-main text-white font-semibold px-6 py-3 rounded-xl no-underline shadow-btn">
+        Começar grátis
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 8l4 4m0 0l-4 4m4-4H3"/></svg>
+      </a>
+      <!-- Caminho de baixo atrito: leitor orgânico que não quer se cadastrar
+           ainda vê a planilha de exemplo (sem login) em vez de bater no muro.
+           11/10/2026: o botão dizia que o quantitativo era de verdade, e a página
+           de destino se declara "EXEMPLO — projeto fictício". Agora diz o que ela é. -->
+      <a href="/exemplo.html" data-track="blog-cta-exemplo" class="inline-flex items-center gap-2 px-6 py-3 rounded-xl border-2 border-indigo-200 text-indigo-700 font-semibold no-underline hover:bg-indigo-50">
+        Ver um quantitativo de exemplo →
+      </a>
+    </div>
+    <p class="mt-3 text-xs text-gray-500">Grátis no beta, quantos projetos quiser. Sem cartão. O exemplo abre sem cadastro.</p>
+  </div>
+
+  
+    <aside class="aiarq-sources mt-12 p-6 rounded-2xl bg-gray-50 border border-gray-200">
+      <h3 class="flex items-center gap-2 text-sm font-bold text-gray-900 uppercase tracking-wide mb-5">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
+        Fontes &amp; Referências
+      </h3>
+      <div><div class="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-2">Web</div><ul class="space-y-1.5 text-sm text-gray-700"><li><a href="https://support.microsoft.com/pt-br/excel/manage-workbook-links" target="_blank" rel="noopener nofollow" class="text-indigo-600 hover:text-indigo-800">Gerenciar links de pasta de trabalho</a> <span class="text-gray-500">&middot; Microsoft</span> &mdash; <span class="text-gray-600">Vínculos com outra pasta de trabalho precisam ser mantidos e atualizados; quebrar o vínculo troca a fórmula pelo valor atual e não pode ser desfeito; a busca por .xl nas fórmulas é o caminho indicado pra localizá-los.</span></li><li><a href="https://support.microsoft.com/pt-br/excel/set-or-clear-a-print-area-on-a-worksheet" target="_blank" rel="noopener nofollow" class="text-indigo-600 hover:text-indigo-800">Definir ou limpar a área de impressão em uma planilha</a> <span class="text-gray-500">&middot; Microsoft</span> &mdash; <span class="text-gray-600">Com uma área de impressão definida, só ela é impressa, e a área fica salva com a pasta de trabalho; a Visualização de Quebra de Página mostra o que vai sair.</span></li><li><a href="https://support.microsoft.com/pt-br/office/collab-files/remove-hidden-data-and-personal-information-by-inspecting-documents-presentations-or-workbooks" target="_blank" rel="noopener nofollow" class="text-indigo-600 hover:text-indigo-800">Remova dados ocultos e informações pessoais inspecionando documentos, apresentações ou pastas de trabalho</a> <span class="text-gray-500">&middot; Microsoft</span> &mdash; <span class="text-gray-600">Linhas, colunas e planilhas ocultas podem ser reexibidas por quem recebe o arquivo; o Inspetor de Documento as encontra, e a recomendação é inspecionar uma cópia.</span></li></ul></div>
+      <p class="mt-4 text-xs text-gray-400 italic">
+        Última atualização: 31/01/2027. Normas e documentos citados podem ter sido revisados após esta data — sempre consulte a versão vigente.
+      </p>
+    </aside>
+    
+
+  <!-- Leia também (posts relacionados) -->
+  
+    <section class="aiarq-related mt-16 pt-8 border-t border-gray-200">
+      <h2 class="flex items-center gap-2 text-lg font-bold text-gray-900 mb-5">
+        <svg class="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg>
+        Leia também
+      </h2>
+      <div class="grid gap-4 sm:grid-cols-3">
+        
+        <a href="/blog/posts/ia-conta-melhor-do-que-mede-planta.html" class="aiarq-related-card block p-5 rounded-xl bg-white border border-gray-200 hover:border-indigo-400 hover:shadow-md transition no-underline">
+          <span class="inline-block bg-indigo-100 text-indigo-700 text-xs font-semibold uppercase tracking-wide px-2.5 py-1 rounded-full mb-3">Quantitativos</span>
+          <div class="font-semibold text-gray-900 leading-snug">A IA conta melhor do que mede: 8.984 linhas de quantitativo</div>
+        </a>
+        <a href="/blog/posts/nbr-9050-checklist-acessibilidade-arquitetos.html" class="aiarq-related-card block p-5 rounded-xl bg-white border border-gray-200 hover:border-indigo-400 hover:shadow-md transition no-underline">
+          <span class="inline-block bg-indigo-100 text-indigo-700 text-xs font-semibold uppercase tracking-wide px-2.5 py-1 rounded-full mb-3">Normas</span>
+          <div class="font-semibold text-gray-900 leading-snug">NBR 9050: checklist de acessibilidade pra arquitetos (2026)</div>
+        </a>
+        <a href="/blog/posts/por-que-nao-entregamos-o-preco-da-sua-obra.html" class="aiarq-related-card block p-5 rounded-xl bg-white border border-gray-200 hover:border-indigo-400 hover:shadow-md transition no-underline">
+          <span class="inline-block bg-indigo-100 text-indigo-700 text-xs font-semibold uppercase tracking-wide px-2.5 py-1 rounded-full mb-3">IA e Confiança</span>
+          <div class="font-semibold text-gray-900 leading-snug">Por que não te entregamos o preço da obra — e por que isso te protege</div>
+        </a>
+      </div>
+    </section>
+    
+
+  <!-- Voltar ao blog -->
+  <div class="mt-12 text-center">
+    <a href="/blog/" class="text-indigo-600 hover:text-indigo-800 font-medium no-underline">← Ver mais artigos</a>
+  </div>
+</article>
+
+
+<footer class="border-t bg-gray-50 mt-20">
+  <div class="mx-auto max-w-6xl px-4 py-12 grid gap-8 md:grid-cols-4">
+    <div>
+      <div class="flex items-center gap-2 mb-3">
+        <div class="flex h-8 w-8 items-center justify-center rounded-lg gradient-main text-white font-bold text-xs">AI</div>
+        <span class="text-lg font-bold text-gray-900">AI<span class="gradient-text">.arq</span></span>
+      </div>
+      <p class="text-sm text-gray-500">Quantitativo de obra com IA, direto do seu CAD.</p>
+    </div>
+    <div>
+      <h2 class="text-sm font-semibold text-gray-900 mb-3">Produto</h2>
+      <ul class="space-y-2 text-sm text-gray-600">
+        <li><a href="/" class="hover:text-indigo-600">Início</a></li>
+        <li><a href="/#como-funciona" class="hover:text-indigo-600">Como funciona</a></li>
+        <li><a href="/precos.html" class="hover:text-indigo-600">Preços</a></li>
+        <li><a href="/login.html" class="hover:text-indigo-600">Entrar</a></li>
+      </ul>
+    </div>
+    <div>
+      <h2 class="text-sm font-semibold text-gray-900 mb-3">Conteúdo</h2>
+      <ul class="space-y-2 text-sm text-gray-600">
+        <li><a href="/blog/" class="hover:text-indigo-600">Blog</a></li>
+        <li><a href="/faq.html" class="hover:text-indigo-600">FAQ</a></li>
+        <li><a href="/sobre.html" class="hover:text-indigo-600">Sobre</a></li>
+        <li><a href="javascript:void(0)" onclick="aiArqContactOpen()" class="hover:text-indigo-600">Contato</a></li>
+      </ul>
+    </div>
+    <div>
+      <h2 class="text-sm font-semibold text-gray-900 mb-3">Legal</h2>
+      <ul class="space-y-2 text-sm text-gray-600">
+        <li><a href="/termos.html" class="hover:text-indigo-600">Termos</a></li>
+        <li><a href="/privacidade.html" class="hover:text-indigo-600">Privacidade</a></li>
+        <li><a href="/licencas.html" class="hover:text-indigo-600">Licenças</a></li>
+      </ul>
+    </div>
+  </div>
+  <div class="border-t bg-gray-100">
+    <div class="mx-auto max-w-6xl px-4 py-4 text-center text-xs text-gray-500">
+      &copy; 2026 ai.arq.br · Todos os direitos reservados<br>
+        Serviço prestado por <strong>Pedro Zellmer</strong> · Rio de Janeiro/RJ · <a href="mailto:contato@ai.arq.br" class="hover:text-gray-600">contato@ai.arq.br</a>
+    </div>
+  </div>
+</footer>
+
+
+<!-- WhatsApp + Modal de contato (os mesmos do resto do site). O chat público saiu do site em
+     21/07 (0 lead) e só tinha sobrado aqui, por herança do modelo do blog — trocado em 27/09. -->
+<script src="/whatsapp-button.js" defer></script>
+<script src="/contact-modal.js"></script>
+<script src="/cookie-consent.js" defer></script>
+<!-- 28/08/2026 - TELEMETRIA NO BLOG. O blog e a MAIOR porta de entrada do
+     produto: no dia 28/08, TODAS as paginas que gente de verdade abriu eram
+     post de blog (zero na home, zero no cadastro). E os 26 posts nao mediam
+     nada - todo numero de funil ignorava a principal fonte de visita.
+     Nao bastou incluir o arquivo: o guarda do supabase-js dentro dele fazia
+     `return` em pagina estatica, antes de definir o `trackEvent`. A telemetria
+     foi movida pra ANTES desse guarda no mesmo commit.
+     O `cookie-consent.js` acima ja roda aqui; o `trackEvent` so grava com o
+     "sim" do visitante. -->
+<script src="/aiarq-utils.js"></script>
+<script>
+  (function () {
+    try {
+      var p = location.pathname;
+      var slug = (p.split('/').pop() || 'index').replace(/[.]html$/, '').slice(0, 40);
+      if (window.trackEvent) window.trackEvent('view_blog_post', { campo: slug });
+    } catch (e) { }
+  })();
+
+  // Compartilhar (28/08/2026). Sem backend, sem estado, sem dado guardado.
+  (function () {
+    try {
+      // 'url' e montada AQUI e nao no HTML: o link precisa ser o CANONICO, sem
+      // o ?semcache=... ou ?utm=... que a pessoa tenha na barra - senao o
+      // compartilhamento propaga parametro de teste.
+      var url = (document.querySelector('link[rel=canonical]') || {}).href
+                || (location.origin + location.pathname);
+      var titulo = (document.title || '').split('|')[0].trim();
+      var zap = document.getElementById('btn-zap');
+      if (zap) zap.href = 'https://wa.me/?text=' + encodeURIComponent(titulo + ' ' + url);
+
+      var btn = document.getElementById('btn-copiar');
+      var txt = document.getElementById('txt-copiar');
+      if (btn && txt) {
+        btn.addEventListener('click', function () {
+          function ok() {
+            var antes = txt.textContent;
+            txt.textContent = 'Link copiado!';
+            setTimeout(function () { txt.textContent = antes; }, 2000);
+          }
+          // navigator.clipboard so existe em HTTPS e pode ser negado; o
+          // fallback cobre navegador velho e permissao recusada.
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(url).then(ok).catch(function () { copiaAntiga(); });
+          } else { copiaAntiga(); }
+          function copiaAntiga() {
+            try {
+              var c = document.createElement('textarea');
+              c.value = url; c.setAttribute('readonly', '');
+              c.style.position = 'fixed'; c.style.opacity = '0';
+              document.body.appendChild(c); c.select();
+              document.execCommand('copy'); document.body.removeChild(c); ok();
+            } catch (e) { txt.textContent = 'Copie da barra do navegador'; }
+          }
+        });
+      }
+    } catch (e) { }
+  })();
+</script>
+</body>
+</html>
