@@ -915,6 +915,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     # 06/12: selo em linha que diz que o próprio valor é pequeno demais (o
     # alcance da chave)
     "motor:selo-valor-pequeno",
+    # 01/01: promoção de linha marcada como TOTAL das de baixo (o alcance da chave)
+    "motor:selo-em-total-das-partes",
     # 07/12: selo da tabela impressa em linha que só cita a tabela (o alcance
     # da chave)
     "motor:selo-da-tabela-sem-leitura",
@@ -9556,6 +9558,7 @@ def _tira_promocao_com_ressalva(job_id, promovidos):
     """Promoção em que a própria nota duvida que o layer seja a peça. 🔑 Com
     RESSALVA_DA_PECA_NAO_PROMOVE=1 a linha fica estimada; com 0 só conta."""
     promovidos = _tira_promocao_de_valor_pequeno(job_id, promovidos)
+    promovidos = _tira_promocao_de_total(job_id, promovidos)
     com_ressalva = [p for p in promovidos if p.get("ressalva_da_peca")]
     if not com_ressalva:
         return promovidos
@@ -9565,6 +9568,27 @@ def _tira_promocao_com_ressalva(job_id, promovidos):
                    f"{p['descricao'][:40]} ({p['ressalva_da_peca']})" for p in com_ressalva[:6]),
                job_id, severity="info")
     return [p for p in promovidos if not p.get("ressalva_da_peca")] if liga else promovidos
+
+
+def _tira_promocao_de_total(job_id, promovidos):
+    """Promoção de linha que a regra dos 100% (ou a da rede inteira) marcou
+    como TOTAL das de baixo. 🔑 Com TOTAL_DAS_PARTES_NAO_LEVA_SELO=1 a linha
+    fica estimada; com 0 só conta.
+
+    🩸 01/01/2027: em 90 dias, 10 linhas de 6 projetos saíram com ✓ MEDIDO e,
+    na mesma observação, "NÃO SOME COM AS DE BAIXO". A regra rebaixa o total
+    de propósito; a chave do selo roda depois e devolvia o selo porque o
+    número bate com o layer. Bater com o layer prova o número, não que a
+    linha entra na soma. A porta do volume pelas seções já respeita a marca."""
+    totais = [p for p in promovidos if p.get("total_das_partes")]
+    if not totais:
+        return promovidos
+    liga = _chave_do_job(job_id, "TOTAL_DAS_PARTES_NAO_LEVA_SELO") == "1"
+    _log_error("motor:selo-em-total-das-partes",
+               "promovidas=%d totais=%d tirou=%d" % (
+                   len(promovidos), len(totais), int(liga)),
+               job_id, severity="info")
+    return [p for p in promovidos if not p.get("total_das_partes")] if liga else promovidos
 
 
 def _so_selo_de_tabela_com_leitura(job_id, linhas, numeros, promovidos):
@@ -11937,6 +11961,9 @@ _CHAVES_AVALIAVEIS = frozenset({
     # 01/01: o aviso "NÃO SOME COM AS DE BAIXO" só entra na linha cujo "total"
     # é das irmãs (em 0 só conta, no log `motor:total-que-nao-e-das-irmas`)
     "AVISO_DE_TOTAL_SO_DAS_IRMAS",
+    # 01/01: a linha marcada como TOTAL das de baixo não volta a ✓ MEDIDO na
+    # chave do selo (em 0 só conta, no log `motor:selo-em-total-das-partes`)
+    "TOTAL_DAS_PARTES_NAO_LEVA_SELO",
 })
 _CHAVES_DA_AVALIACAO: dict = {}        # job de avaliação → {chave: "0" | "1"}
 

@@ -10805,6 +10805,9 @@ def selo_com_prova_da_geometria(items, indice):
             "unidade": str(_campo_do_item(it, "unit", "") or "").strip(),
             "motivo": motivo,
             "ressalva_da_peca": ressalva_da_peca(_obs),
+            # 01/01: a regra dos 100% (ou a da rede inteira) marcou a linha como
+            # TOTAL das de baixo e a rebaixou — quem decide é a chave, no main.
+            "total_das_partes": MARCA_TOTAL_DAS_PARTES in _obs,
             # 06/12: a linha diz que o valor é pequeno demais, ou que mede só
             # parte — quem decide se promove é a chave, no main.
             "numero_pequeno_ou_parcial": (
