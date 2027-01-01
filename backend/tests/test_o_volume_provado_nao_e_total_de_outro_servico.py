@@ -281,6 +281,7 @@ def _roda(itens, indice, porta=True, job_id="jobteste"):
     ns = {"all_items": itens, "job_id": job_id, "project_data": projeto,
           "_linhas_pai_e_filho": er.linhas_pai_e_filho, "_log_error": _log,
           "_total_sem_o_volume_provado": main._total_sem_o_volume_provado,
+          "_total_so_das_irmas": main._total_so_das_irmas,
           "_chave_do_job": main._chave_do_job,
           "_selo_medido_com_prova": main._selo_medido_com_prova}
     if indice is not None:
@@ -324,9 +325,12 @@ def test_CONTROLE_com_a_chave_em_0_o_corte_leva_o_aviso_e_fica_laranja(monkeypat
                                             "o TOTAL de 1 linha(s)")
     assert [_selo(i) for i in itens] == ["estimado", "estimado", "estimado"]
     assert len(avisos) == 1
-    assert [s for s, _ in logs] == [_STAGE, "motor:pai-e-filho", "motor:selo-do-volume-por-secoes"]
+    # 01/01: o corte ao lado do transporte também não tem irmã de mesmo nome (só conta)
+    assert [s for s, _ in logs] == [_STAGE, "motor:total-que-nao-e-das-irmas", "motor:pai-e-filho",
+                                    "motor:selo-do-volume-por-secoes"]
     assert logs[0][1] == "totais=1 poupados=1 liga=0"
-    assert logs[2][1] == ("volumes=2 casam=2 ja_brancas=0 com_total=1 com_marca=0 com_ressalva=0 "
+    assert logs[1][1] == "totais=1 outra_grandeza=0 sem_mesmo_nome=1 liga=0"
+    assert logs[3][1] == ("volumes=2 casam=2 ja_brancas=0 com_total=1 com_marca=0 com_ressalva=0 "
                           "repetidas=0 provadas=1 liga=0")
 
 
@@ -378,7 +382,8 @@ def test_job_sem_cad_a_regra_dos_100_roda_como_sempre(monkeypatch):
         itens = _caso()
         avisos, logs = _roda(itens, indice, porta=False)
         assert itens[0].observations.startswith("⚠ NÃO SOME COM AS DE BAIXO")
-        assert len(avisos) == 1 and [s for s, _ in logs] == ["motor:pai-e-filho"]
+        assert len(avisos) == 1 and [s for s, _ in logs] == [
+            "motor:total-que-nao-e-das-irmas", "motor:pai-e-filho"]
 
 
 # ── a porta sozinha (engine_rules) ───────────────────────────────────────────

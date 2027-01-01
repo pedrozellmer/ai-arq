@@ -3786,6 +3786,116 @@ def _cabeca_do_total(desc) -> str:
 
 
 # ══════════════════════════════════════════════════════════════════════════
+#  O "TOTAL" QUE NÃO É DAS IRMÃS (01/01/2027)
+# ══════════════════════════════════════════════════════════════════════════
+# 📏 90 dias de cliente: 182 linhas com o aviso de `linhas_pai_e_filho` em 50
+# projetos, lidas uma a uma. As 70 de aço (kg) estão certas; das outras 112,
+# perto de metade é falsa. A palavra "total" está na descrição, mas fala de
+# outra coisa, e a soma das irmãs cai dentro dos 35% por acaso:
+#   • o "total" de OUTRA grandeza: "Porta … — área total 5,04 m²" numa linha de
+#     contagem, "(total 2.000 L)", "espessura total ~3 cm" numa linha de m²;
+#   • a medida DO PRÓPRIO item ("Viga — comprimento total do layer") ao lado de
+#     outro serviço (alvenaria, guarda-corpo);
+#   • serviços diferentes sobre a MESMA área ("Revestimento — área total" e a
+#     pintura com o mesmo número): o aviso mandava não somar o que se soma.
+# 🔑 Duas perguntas ao achado que não é aço nem total declarado:
+#   1. tirando o "total" de outra grandeza, ainda sobra "total"? Senão, sai;
+#   2. (só o que FECHA) alguma das partes começa pela mesma palavra do item?
+#      Senão, sai.
+# Fica como está: kg; "total geral / declarado", "subtotal", "soma de", "todos
+# os"; o "total" no NOME do item (antes do " — "); e, na pergunta 2, o achado
+# que não fecha, que já exige o mesmo nome e a mesma prancha.
+# 📏 Nas 182: saem 50 (nenhuma das que li como total de verdade), ficam 132.
+# 🪤 "Mesmo nome antes do travessão" tirava 64 e levava junto 4 totais de
+# verdade ("Piso — área total" ao lado de "Piso da sala — …").
+# 🛑 Aqui só se APONTA quem sai; quem tira é a chave
+# AVISO_DE_TOTAL_SO_DAS_IRMAS, no main (`_total_so_das_irmas`).
+_UNIDADES_DE_PESO = {"kg", "t", "ton"}
+_RE_TOTAL_DECLARADO = _re.compile(
+    r"(?i)\btota(?:l|is)\s+(?:geral|gerais|declarad[oa]s?)\b|\bsub\s*-?\s*tota(?:l|is)\b"
+    r"|\bsomat[óo]rios?\b|\bsoma\s+d[eoa]s?\b|\btod[oa]s\s+[oa]s\b")
+#: a grandeza que a unidade da linha mede; fora daqui, a linha é contagem ("")
+# 🪤 NÃO é `_GRANDEZA_DA_UNIDADE` (a tabela da troca de unidade, lá em cima).
+_GRANDEZA_QUE_A_UNIDADE_MEDE = {
+    "m²": "area", "m2": "area", "m³": "volume", "m3": "volume",
+    "m": "comprimento", "ml": "comprimento", "m.l.": "comprimento",
+    "metro": "comprimento", "metros": "comprimento"}
+#: (grandeza, as palavras que a nomeiam, as unidades em que ela vem escrita).
+#: 🪤 largura, altura e espessura nunca são a medida da linha: grandeza "".
+_GRANDEZAS_ESCRITAS = (
+    ("area", r"[áa]rea", r"m²|m2"),
+    ("volume", r"volume|capacidade", r"m³|m3|litros?|l"),
+    ("peso", r"peso|massa", r"kg"),
+    ("comprimento", r"comprimento|per[ií]metro|extens[ãa]o", r"cm|mm|ml|m"),
+    ("", r"largura|altura|espessura|profundidade", r""),
+)
+_RE_TOTAL_DE_OUTRA = {}
+_RE_PALAVRA_DO_NOME = _re.compile(r"[a-zà-ÿ]+")
+#: palavras que abrem a descrição sem dizer o que o item é
+_PALAVRAS_SEM_NOME = frozenset((
+    "execução", "execucao", "fornecimento", "instalação", "instalacao", "montagem",
+    "assentamento", "aplicação", "aplicacao",
+    "e", "de", "do", "da", "dos", "das", "em", "para", "com", "a", "o"))
+
+
+def _re_total_de_outra_grandeza(grandeza):
+    """O "total" que fala de uma grandeza que não é a da linha: "<palavra>
+    total", "total <número> <unidade>" e "<número> <unidade> total"."""
+    if grandeza not in _RE_TOTAL_DE_OUTRA:
+        palavras = "|".join(p for g, p, _ in _GRANDEZAS_ESCRITAS if not g or g != grandeza)
+        unidades = "|".join(u for g, _, u in _GRANDEZAS_ESCRITAS if u and g != grandeza)
+        _RE_TOTAL_DE_OUTRA[grandeza] = _re.compile(
+            r"(?i)\b(?:%s)(?:\s+(?:linear(?:es)?|[úu]t(?:il|eis)))?\s+tota(?:l|is)\b"
+            r"|\btota(?:l|is)\b\s*(?:(?:de|=|:|~|≈)\s*)*\(?\s*\d[\d.,]*\s*(?:%s)(?![a-zà-ÿ0-9²³])"
+            r"|\b\d[\d.,]*\s*(?:%s)\s+tota(?:l|is)\b" % (palavras, unidades, unidades))
+    return _RE_TOTAL_DE_OUTRA[grandeza]
+
+
+def _sem_o_total_de_outra_grandeza(desc, unidade) -> str:
+    """A descrição sem os "totais" que falam de outra grandeza."""
+    grandeza = _GRANDEZA_QUE_A_UNIDADE_MEDE.get(str(unidade or "").strip().lower(), "")
+    return _re_total_de_outra_grandeza(grandeza).sub(" ", str(desc or ""))
+
+
+def _primeira_palavra_do_nome(desc) -> str:
+    """A 1ª palavra que diz o que o item é, sem o "s" do plural: "Execução de
+    paredes em alvenaria" → "parede"."""
+    for p in _RE_PALAVRA_DO_NOME.findall(str(desc or "").lower()):
+        if p not in _PALAVRAS_SEM_NOME:
+            return p[:-1] if len(p) > 3 and p.endswith("s") else p
+    return ""
+
+
+def totais_que_nao_sao_das_irmas(achados, items) -> dict:
+    """Quais achados de `linhas_pai_e_filho` NÃO são o total das irmãs:
+    {posição no `achados`: "outra_grandeza" | "sem_mesmo_nome"}. Não mexe em
+    nada; ver o quadro acima."""
+    fora = {}
+    for k, a in enumerate(achados or []):
+        try:
+            fecha = a.get("fecha") is not False
+            it = items[a["indice"]]
+            partes = [items[j] for j in a["indices_partes"]]
+        except (IndexError, KeyError, TypeError, AttributeError):
+            continue
+        desc = str(_campo_do_item(it, "description", "") or "")
+        unidade = str(_campo_do_item(it, "unit", "") or "").strip().lower()
+        if unidade in _UNIDADES_DE_PESO or _RE_TOTAL_DECLARADO.search(desc):
+            continue
+        if not _RE_LINHA_TOTAL.search(_sem_o_total_de_outra_grandeza(desc, unidade)):
+            fora[k] = "outra_grandeza"
+            continue
+        if not fecha or _RE_LINHA_TOTAL.search(_cabeca_do_total(desc)):
+            continue
+        nome = _primeira_palavra_do_nome(desc)
+        if not any(
+                _primeira_palavra_do_nome(_campo_do_item(p, "description", "")) == nome
+                for p in partes):
+            fora[k] = "sem_mesmo_nome"
+    return fora
+
+
+# ══════════════════════════════════════════════════════════════════════════
 #  A REDE INTEIRA AO LADO DOS DIÂMETROS (05/11/2026)
 # ══════════════════════════════════════════════════════════════════════════
 # 🩸 05/11/2026 (job 4e260fd6, hidráulica de pavimento-tipo): a MESMA leitura

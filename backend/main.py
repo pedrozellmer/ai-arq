@@ -834,6 +834,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:selo-do-volume-por-secoes",
     # 31/12: o volume provado que a regra dos 100% tomou por total (em 0, só conta)
     "motor:total-de-volume-provado",
+    # 01/01: o "total" de outra grandeza ou sem irmã de mesmo nome (em 0, só conta)
+    "motor:total-que-nao-e-das-irmas",
     # 31/12: sombra da área da hachura com mais de um contorno (só registro)
     "motor:hachura-par-impar",
     # 17/12: cotas com fatores diferentes no mesmo modelo e unidade sem prova
@@ -11115,6 +11117,32 @@ def _total_sem_o_volume_provado(job_id, achados, items, volumes) -> list:
     return [a for k, a in enumerate(achados) if k not in fora] if liga else achados
 
 
+def _total_so_das_irmas(job_id, achados, items) -> list:
+    """Os achados da regra dos 100% sem o "total" que não é das irmãs
+    (`engine_rules.totais_que_nao_sao_das_irmas`): o que fala de outra grandeza
+    e o que não tem, entre as partes, uma linha que comece pela mesma palavra.
+    🔑 Só tira com AVISO_DE_TOTAL_SO_DAS_IRMAS=1; em 0 devolve a lista como veio
+    e só conta, no log `motor:total-que-nao-e-das-irmas`."""
+    if not achados:
+        return achados
+    try:
+        from engine_rules import totais_que_nao_sao_das_irmas as _nao_sao_das_irmas
+        fora = dict(_nao_sao_das_irmas(achados, items))
+    except Exception as _e:
+        print(f"[pai-e-filho] total que nao e das irmas falhou (nao-fatal): {_e}")
+        return achados
+    if not fora:
+        return achados
+    liga = _chave_do_job(job_id, "AVISO_DE_TOTAL_SO_DAS_IRMAS") == "1"
+    motivos = list(fora.values())
+    _log_error("motor:total-que-nao-e-das-irmas",
+               "totais=%d outra_grandeza=%d sem_mesmo_nome=%d liga=%d" % (
+                   len(achados), motivos.count("outra_grandeza"),
+                   motivos.count("sem_mesmo_nome"), int(liga)),
+               job_id, severity="info")
+    return [a for k, a in enumerate(achados) if k not in fora] if liga else achados
+
+
 def _apply_post_consolidation_rules(items: list, layer_inteiro: bool = False,
                                     registro: dict = None, fora=None) -> tuple[list, int]:
     """Aplica regras 🅑+🅒+🅓 nos items pós-consolidate.
@@ -11906,6 +11934,9 @@ _CHAVES_AVALIAVEIS = frozenset({
     # 31/12: o volume de corte e de aterro pelas seções transversais ganha o
     # selo (em 0 só conta, no log `motor:selo-do-volume-por-secoes`)
     "VOLUME_DAS_SECOES_LEVA_SELO",
+    # 01/01: o aviso "NÃO SOME COM AS DE BAIXO" só entra na linha cujo "total"
+    # é das irmãs (em 0 só conta, no log `motor:total-que-nao-e-das-irmas`)
+    "AVISO_DE_TOTAL_SO_DAS_IRMAS",
 })
 _CHAVES_DA_AVALIACAO: dict = {}        # job de avaliação → {chave: "0" | "1"}
 
@@ -24372,6 +24403,10 @@ bloco — só cite os que estão no inventário deste arquivo."""
             except NameError:
                 _vols_pf = []             # job sem CAD
             _paifilho = _total_sem_o_volume_provado(job_id, _paifilho, all_items, _vols_pf)
+            # 01/01: o "total" que fala de outra grandeza e o que não tem irmã
+            # de mesmo nome entre as partes não são total de ninguém. 🛑 Só
+            # tira com AVISO_DE_TOTAL_SO_DAS_IRMAS=1 (ver `_total_so_das_irmas`).
+            _paifilho = _total_so_das_irmas(job_id, _paifilho, all_items)
             for _a in _paifilho:
                 _it = all_items[_a["indice"]]
                 # 🪤 O aviso vai no COMEÇO: a tela de revisão corta a observação
