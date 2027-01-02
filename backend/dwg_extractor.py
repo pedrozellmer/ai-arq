@@ -14338,10 +14338,10 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
             # fora vale. Aplicada, o aviso de "fora das pranchas" não vale mais.
             if os.environ.get("SO_O_QUE_ESTA_NAS_PRANCHAS", "0") == "1":
                 # 02/01/2027: a exceção do piso de 20 % tem chave própria
+                _pouco_snp = os.environ.get("SO_AS_PRANCHAS_MESMO_MOSTRANDO_POUCO", "0") == "1"
                 _snp = tirar_o_que_nao_esta_nas_pranchas(
                     walls, hatches, polygon_areas, blocks, _mapa,
-                    mesmo_mostrando_pouco=os.environ.get(
-                        "SO_AS_PRANCHAS_MESMO_MOSTRANDO_POUCO", "0") == "1")
+                    mesmo_mostrando_pouco=_pouco_snp)
                 metadata["so_nas_pranchas"] = _snp
                 if _snp.get("aplicada"):
                     metadata.pop("fora_das_pranchas", None)
