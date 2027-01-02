@@ -12107,11 +12107,46 @@ _MARCA_SEM_SINAPI_NO_NOME = " [sem SINAPI]"
 _ETAPA_RETOMADA_DA_AVALIACAO = "admin:filhote-retomada"
 
 
+# 🩸 02/01/2027 (job 81f6a012): DWG que declara milímetro com parede de 1,5 cm
+# nessa unidade (15,5 cm em centímetro). O motor não decide, nada sai medido,
+# e a tela só pergunta a unidade quando o motor CHUTOU — aqui ele manteve a
+# declarada. A avaliação isolada não tinha como rodar "em centímetros": só o
+# reprocesso do próprio cliente leva a unidade.
+# 🔑 `?unidade=m|cm|mm` na avaliação usa o MESMO caminho da resposta do cliente
+# (`_UNIDADE_DO_CLIENTE_DO_JOB` → `UNIDADE_DO_CLIENTE` no extrator): a unidade
+# informada não é prova sozinha, a conferência física (parede E texto) é que
+# decide se a linha sai medida. Fica no FIM do nome, depois de tudo, pra
+# retomada devolver à memória — avaliação que atravessa um reinício sem a
+# unidade rodaria como o original e pareceria ter rodado com ela.
+def _unidade_da_avaliacao(unidade) -> str:
+    """O `?unidade=` da avaliação, conferido: "" sem a opção, senão "m", "cm"
+    ou "mm". ValueError em qualquer outra coisa."""
+    u = str(unidade or "").strip().lower()
+    if not u:
+        return ""
+    if u not in _UNIDADES_DA_TELA:
+        raise ValueError("unidade=%r não existe (aceitas: %s)"
+                         % (str(unidade)[:20], ", ".join(_UNIDADES_DA_TELA)))
+    return u
+
+
+def _unidade_no_nome_da_avaliacao(nome):
+    """(nome sem a marca, "m" | "cm" | "mm" | None): a unidade que a
+    avaliação pediu, escrita no fim do nome ("… [unidade=cm]")."""
+    s = str(nome or "")
+    for u in _UNIDADES_DA_TELA:
+        marca = " [unidade=%s]" % u
+        if s.endswith(marca):
+            return s[:-len(marca)], u
+    return s, None
+
+
 def _pedido_no_nome_da_avaliacao(nome):
     """(chaves, sem_sinapi) relidos do fim do nome que a `eval-reprocess`
     escreve; ({}, False) se o nome não termina nessa forma; None se termina
-    mas não dá pra reler."""
-    s = str(nome or "")
+    mas não dá pra reler. A marca da unidade, que vem depois de tudo, é lida à
+    parte (`_unidade_no_nome_da_avaliacao`)."""
+    s, _ = _unidade_no_nome_da_avaliacao(nome)
     sem = s.endswith(_MARCA_SEM_SINAPI_NO_NOME)
     if sem:
         s = s[:-len(_MARCA_SEM_SINAPI_NO_NOME)]
@@ -12137,21 +12172,26 @@ def _avaliacao_retomada_com_o_pedido(job_id, nome) -> bool:
     avaliação pediu. True = pode relançar (não é avaliação, já estava na
     memória, ou relido); False = é avaliação e o pedido não pôde ser relido."""
     jid = str(job_id or "")
-    if not jid.startswith("ev") or jid in _CHAVES_DA_AVALIACAO or jid in _SEM_SINAPI_DA_AVALIACAO:
+    if (not jid.startswith("ev") or jid in _CHAVES_DA_AVALIACAO
+            or jid in _SEM_SINAPI_DA_AVALIACAO or jid in _UNIDADE_DO_CLIENTE_DO_JOB):
         return True
     pedido = _pedido_no_nome_da_avaliacao(nome)
     if pedido is None:
         return False
     chaves, sem = pedido
+    _, _un_nome = _unidade_no_nome_da_avaliacao(nome)
     if chaves:
         _CHAVES_DA_AVALIACAO[jid] = dict(chaves)
     if sem:
         _SEM_SINAPI_DA_AVALIACAO.add(jid)
-    if chaves or sem:
+    if _un_nome:
+        _UNIDADE_DO_CLIENTE_DO_JOB[jid] = _UNIDADES_DA_TELA[_un_nome]
+    if chaves or sem or _un_nome:
         _log_error(_ETAPA_RETOMADA_DA_AVALIACAO,
                    "retomada com o pedido relido do nome: "
                    + ", ".join("%s=%s" % kv for kv in sorted(chaves.items()))
-                   + (" [sem SINAPI]" if sem else ""),
+                   + (" [sem SINAPI]" if sem else "")
+                   + ((" [unidade=%s]" % _un_nome) if _un_nome else ""),
                    jid, severity="info")
     return True
 
@@ -41210,7 +41250,8 @@ def admin_eval_reprocess(job_id: str, request: Request,
                          chaves: Optional[str] = None,
                          sem_sinapi: Optional[str] = None,
                          com_sinapi: Optional[str] = None,
-                         arquivos: Optional[str] = None):
+                         arquivos: Optional[str] = None,
+                         unidade: Optional[str] = None):
     """ADMIN — "modo avaliação": re-roda os arquivos de um projeto num job
     ISOLADO, sem tocar no projeto do cliente. Serve pra comparar leituras sem
     risco (ex.: DWG vs PDF, ou motor novo vs antigo).
@@ -41237,7 +41278,11 @@ def admin_eval_reprocess(job_id: str, request: Request,
     projeto — o envio inicial (sem o que foi anexado depois), só o CAD ou só
     o PDF. Ver `engine_rules.arquivos_da_avaliacao`. Pula o SINAPI por padrão
     (teste, não liberável); `com_sinapi=1` roda inteira, pra poder liberar
-    quando os arquivos avaliados são os mesmos da planilha do cliente."""
+    quando os arquivos avaliados são os mesmos da planilha do cliente.
+
+    `?unidade=m|cm|mm` (02/01/2027): roda como se o cliente tivesse respondido
+    a pergunta de unidade — a conferência física decide se a linha sai medida.
+    Ver `_unidade_da_avaliacao`."""
     _require_admin(request)
     import urllib.request, urllib.error, json, shutil
     from urllib.parse import unquote
@@ -41251,6 +41296,7 @@ def admin_eval_reprocess(job_id: str, request: Request,
     from engine_rules import arquivos_da_avaliacao as _arqs_da_aval
     try:
         _modo_arq = _modo_de_arquivos_da_avaliacao(arquivos)
+        _un_eval = _unidade_da_avaliacao(unidade)
     except ValueError as _ema:
         raise HTTPException(400, str(_ema))
     # por padrão pula o SINAPI (não liberável); `com_sinapi=1` traz de volta
@@ -41369,7 +41415,9 @@ def admin_eval_reprocess(job_id: str, request: Request,
         "project_name": (f"[TESTE] {orig.get('project_name', 'Projeto')} — avaliação"
                          + (" [" + ", ".join("%s=%s" % kv for kv in sorted(_chaves_eval.items())) + "]"
                             if _chaves_eval else "")
-                         + (" [sem SINAPI]" if _sem_sinapi else "")),
+                         + (" [sem SINAPI]" if _sem_sinapi else "")
+                         # a unidade pedida vem depois de tudo (ver `_unidade_no_nome_da_avaliacao`)
+                         + ((" [unidade=%s]" % _un_eval) if _un_eval else "")),
         "typology": typology,
         "project_type": ptype,
         "files_count": len(eval_file_paths),
@@ -41381,6 +41429,14 @@ def admin_eval_reprocess(job_id: str, request: Request,
         "is_eval": True,
     })
 
+    # 02/01/2027: a unidade desta avaliação, antes de disparar — o mesmo
+    # caminho da resposta do cliente à pergunta de unidade
+    if _un_eval:
+        _UNIDADE_DO_CLIENTE_DO_JOB[eval_job_id] = _UNIDADES_DA_TELA[_un_eval]
+        _log_error("admin:filhote-inicio",
+                   "avaliação com a unidade informada: %s (fator %s)" % (
+                       _un_eval, _UNIDADES_DA_TELA[_un_eval]),
+                   eval_job_id, severity="info")
     # 12/10: as chaves desta avaliação, antes de disparar (o filho da extração as lê)
     if _chaves_eval:
         _CHAVES_DA_AVALIACAO[eval_job_id] = dict(_chaves_eval)
@@ -41453,6 +41509,7 @@ def admin_eval_reprocess(job_id: str, request: Request,
         "sem_sinapi": _sem_sinapi,
         "arquivos": _modo_arq or "todos",
         "arquivos_fora": len(_fora_da_aval),
+        "unidade": _un_eval,
     }
 
 
