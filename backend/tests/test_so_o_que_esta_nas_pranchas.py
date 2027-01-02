@@ -291,7 +291,7 @@ def test_no_arquivo_de_verdade_so_as_duas_chaves_juntas_medem_a_prancha(tmp_path
     assert "mostrava_pouco" not in ex.to_structured_prompt()
 
 
-def test_a_chave_nova_e_avaliavel_nasce_desligada_e_fica_no_fim_da_lista():
+def test_a_chave_nova_e_avaliavel_nasce_desligada_e_vem_depois_da_que_ela_completa():
     assert CHAVE_POUCO in main._CHAVES_AVALIAVEIS
     assert main._chaves_pedidas("%s=1,%s=1" % (CHAVE, CHAVE_POUCO)) == {CHAVE: "1", CHAVE_POUCO: "1"}
     with open(dx.__file__, encoding="utf-8") as f:
@@ -302,7 +302,9 @@ def test_a_chave_nova_e_avaliavel_nasce_desligada_e_fica_no_fim_da_lista():
         m = f.read()
     lista = m[m.index("_CHAVES_AVALIAVEIS = frozenset({"):]
     lista = lista[:lista.index("})")]
-    assert lista.rstrip().endswith('"%s",' % CHAVE_POUCO)
+    # 🪤 02/01: este teste exigia a chave no FIM da lista — e quebrou na chave
+    # seguinte. O que importa é estar na lista, depois da que ela completa.
+    assert 0 <= lista.index('"%s",' % CHAVE) < lista.index('"%s",' % CHAVE_POUCO)
 
 
 def test_a_planilha_diz_o_que_saiu_tambem_na_excecao():
