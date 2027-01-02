@@ -12817,3 +12817,86 @@ def aviso_arquivo_maior_que_o_projeto(v) -> str:
         "arquivo inteiro. Pra medir só o projeto, envie um DWG ou DXF que tenha só a "
         "área dele."
         % (_n(v["area"]), _n(v["parede_m2"]), int(round(v["razao"])), quanto))
+
+
+# ══════════════════════════════════════════════════════════════════════
+#  A AVALIAÇÃO COM PARTE DOS ARQUIVOS DO PROJETO (02/01/2027)
+# ══════════════════════════════════════════════════════════════════════
+#: 🩸 02/01/2027 (job aa8a6127): a avaliação isolada refaz o projeto com TUDO
+#: que está na pasta dele. O cliente tinha mandado 1 DWG e, 36 minutos depois,
+#: anexado 3 PDF — que o anexo deixa de fora (projeto com CAD). Na avaliação
+#: os 3 entraram como se fossem do envio inicial: a IA leu os três (US$ 0,40
+#: numa avaliação que eu tinha dito "perto de zero") e a planilha de teste
+#: veio com 52 linhas que a do cliente não tem — comparar linha a linha
+#: deixou de ser direto.
+#: 📏 90 dias, 364 projetos, 1.395 intervalos entre um arquivo e o seguinte
+#: da mesma pasta: 1.370 até 1 min, 5 entre 1 e 3 min (o maior, 2,0), 20
+#: acima de 3 min (o menor, 3,5) — em 20 projetos. O envio inicial sobe em
+#: fila, um atrás do outro; o anexo vem depois de a planilha ficar pronta.
+#: 🔑 Só a ROTA DE AVALIAÇÃO usa isto, e só quando o administrador pede
+#: (`?arquivos=`). Nada muda no projeto do cliente.
+ARQUIVOS_DA_AVALIACAO = ("inicial", "cad", "pdf")
+#: salto, em minutos, que separa o envio inicial do que foi anexado depois
+SALTO_DO_ANEXO_MIN = 3.0
+
+
+def _ext_do_arquivo_da_avaliacao(nome) -> str:
+    return str(nome or "").lower().rsplit(".", 1)[-1] if "." in str(nome or "") else ""
+
+
+def _data_do_objeto(texto):
+    """Data do Storage ("2027-01-01T22:07:31.123Z") em segundos; None se não der."""
+    from datetime import datetime, timezone
+    s = str(texto or "").strip()
+    if not s:
+        return None
+    if s.endswith("Z") or s.endswith("z"):
+        s = s[:-1] + "+00:00"
+    try:
+        d = datetime.fromisoformat(s)
+    except ValueError:
+        return None
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=timezone.utc)
+    return d.timestamp()
+
+
+def arquivos_da_avaliacao(objetos, modo):
+    """(ficam, fora): os nomes que entram na avaliação e os que saem.
+
+    `objetos` = [(nome, data_de_criação_no_storage), …]; a ordem de entrada é
+    mantida nas duas listas.
+      "cad"      só DWG e DXF
+      "pdf"      só PDF
+      "inicial"  só o envio inicial: os arquivos em fila a partir do primeiro,
+                 até o primeiro salto maior que SALTO_DO_ANEXO_MIN
+      ""/None    todos (a avaliação de sempre)
+    Levanta ValueError em modo desconhecido e, no "inicial", quando algum
+    arquivo não tem data legível: sem a data não dá pra dizer o que é anexo, e
+    avaliar "tudo" calado é justamente o que esta opção existe pra evitar."""
+    m = str(modo or "").strip().lower()
+    itens = [(str(n or ""), d) for n, d in (objetos or ())]
+    if not m:
+        return [n for n, _ in itens], []
+    if m not in ARQUIVOS_DA_AVALIACAO:
+        raise ValueError("arquivos=%r não existe (aceitos: %s)"
+                         % (str(modo)[:40], ", ".join(ARQUIVOS_DA_AVALIACAO)))
+    if m in ("cad", "pdf"):
+        quer = ("dwg", "dxf") if m == "cad" else ("pdf",)
+        return ([n for n, _ in itens if _ext_do_arquivo_da_avaliacao(n) in quer],
+                [n for n, _ in itens if _ext_do_arquivo_da_avaliacao(n) not in quer])
+    datas = [_data_do_objeto(d) for _, d in itens]
+    if any(t is None for t in datas):
+        raise ValueError("arquivos=inicial: %d de %d arquivo(s) sem data de envio legível "
+                         "— não dá pra separar o que foi anexado depois"
+                         % (sum(1 for t in datas if t is None), len(datas)))
+    ordem = sorted(range(len(itens)), key=lambda i: datas[i])
+    iniciais = set()
+    anterior = None
+    for i in ordem:
+        if anterior is not None and (datas[i] - anterior) > SALTO_DO_ANEXO_MIN * 60.0:
+            break
+        iniciais.add(i)
+        anterior = datas[i]
+    return ([itens[i][0] for i in range(len(itens)) if i in iniciais],
+            [itens[i][0] for i in range(len(itens)) if i not in iniciais])

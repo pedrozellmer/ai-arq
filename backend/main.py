@@ -12013,6 +12013,25 @@ def _pula_sinapi_na_avaliacao(sem_sinapi, chaves, com_sinapi) -> bool:
     return bool(str(chaves or "").strip())
 
 
+def _modo_de_arquivos_da_avaliacao(arquivos, com_sinapi) -> str:
+    """O `?arquivos=` da avaliação, conferido: "" sem a opção, senão o modo em
+    minúsculas. ValueError em modo que não existe e quando vem junto com
+    `com_sinapi=1` — avaliação com parte dos arquivos não pode ser liberada,
+    então não paga o SINAPI (02/01/2027)."""
+    from engine_rules import ARQUIVOS_DA_AVALIACAO as _modos
+    modo = str(arquivos or "").strip().lower()
+    if not modo:
+        return ""
+    if modo not in _modos:
+        raise ValueError("arquivos=%r não existe (aceitos: %s)"
+                         % (str(arquivos)[:40], ", ".join(_modos)))
+    if _pediu_sem_sinapi(com_sinapi):
+        raise ValueError("arquivos=%s não combina com com_sinapi=1: avaliação com parte "
+                         "dos arquivos não pode ser liberada, então não paga o SINAPI."
+                         % modo)
+    return modo
+
+
 def _avaliacao_sem_sinapi(job_id) -> bool:
     """Esta passada é de uma avaliação que pediu pra pular a etapa do SINAPI?
     Só job de avaliação ("ev…"); job de cliente NUNCA pula."""
@@ -41180,7 +41199,8 @@ def admin_eval_reprocess(job_id: str, request: Request,
                          project_type: Optional[str] = None,
                          chaves: Optional[str] = None,
                          sem_sinapi: Optional[str] = None,
-                         com_sinapi: Optional[str] = None):
+                         com_sinapi: Optional[str] = None,
+                         arquivos: Optional[str] = None):
     """ADMIN — "modo avaliação": re-roda os arquivos de um projeto num job
     ISOLADO, sem tocar no projeto do cliente. Serve pra comparar leituras sem
     risco (ex.: DWG vs PDF, ou motor novo vs antigo).
@@ -41201,7 +41221,12 @@ def admin_eval_reprocess(job_id: str, request: Request,
     `?sem_sinapi=1` (18/10/2026): a avaliação pula a etapa do SINAPI (a escolha
     da IA e a conferência de unidade) — mais barata, e não pode ser liberada pro
     cliente. Ver `_SEM_SINAPI_DA_AVALIACAO`. Desde 04/11/2026 é o PADRÃO de
-    quem passa `?chaves=` — `?com_sinapi=1` volta a etapa (`_pula_sinapi_na_avaliacao`)."""
+    quem passa `?chaves=` — `?com_sinapi=1` volta a etapa (`_pula_sinapi_na_avaliacao`).
+
+    `?arquivos=inicial|cad|pdf` (02/01/2027): avalia só parte da pasta do
+    projeto — o envio inicial (sem o que foi anexado depois), só o CAD ou só
+    o PDF. Ver `engine_rules.arquivos_da_avaliacao`. Sempre pula o SINAPI:
+    planilha feita com parte dos arquivos não pode ser liberada pro cliente."""
     _require_admin(request)
     import urllib.request, urllib.error, json, shutil
     from urllib.parse import unquote
@@ -41210,6 +41235,16 @@ def admin_eval_reprocess(job_id: str, request: Request,
     except ValueError as _ech:
         raise HTTPException(400, str(_ech))
     _sem_sinapi = _pula_sinapi_na_avaliacao(sem_sinapi, chaves, com_sinapi)
+    # 02/01/2027: avaliação com parte dos arquivos. Conferido ANTES de
+    # qualquer pedido de rede: modo digitado errado rodaria com tudo.
+    from engine_rules import arquivos_da_avaliacao as _arqs_da_aval
+    try:
+        _modo_arq = _modo_de_arquivos_da_avaliacao(arquivos, com_sinapi)
+    except ValueError as _ema:
+        raise HTTPException(400, str(_ema))
+    if _modo_arq:
+        # a trava de liberação que já existe (marca do SINAPI pulado) segura esta
+        _sem_sinapi = True
 
     # 1) Projeto original (service role — admin já validado no _require_admin)
     try:
@@ -41246,6 +41281,18 @@ def admin_eval_reprocess(job_id: str, request: Request,
         raise HTTPException(400,
             "Arquivos originais não estão no Storage (projeto antigo, pré-upload "
             "automático de 21/04/2026). Sem os arquivos não dá pra avaliar.")
+    _fora_da_aval = []
+    if _modo_arq:
+        _datas_arq = {unquote(f.get("name", "")): f.get("created_at") for f in storage_files}
+        try:
+            original_filenames, _fora_da_aval = _arqs_da_aval(
+                [(n, _datas_arq.get(n)) for n in original_filenames], _modo_arq)
+        except ValueError as _eaq:
+            raise HTTPException(400, str(_eaq))
+        if not original_filenames:
+            raise HTTPException(400, (
+                "arquivos=%s não deixa nenhum arquivo deste projeto pra avaliar "
+                "(%d ficariam de fora)." % (_modo_arq, len(_fora_da_aval))))
 
     # 3) Novo job de avaliação + download dos arquivos
     eval_job_id = "ev" + str(uuid.uuid4())[:6]
@@ -41331,6 +41378,20 @@ def admin_eval_reprocess(job_id: str, request: Request,
                    "avaliação com chaves próprias: " + ", ".join(
                        "%s=%s" % kv for kv in sorted(_chaves_eval.items())),
                    eval_job_id, severity="info")
+    # 02/01/2027: o que ficou de fora fica escrito no registro da avaliação
+    # (só contagem por tipo: nome de arquivo é do cliente)
+    if _modo_arq:
+        _tipos_fora = {}
+        for _nf in _fora_da_aval:
+            _xf = _nf.lower().rsplit(".", 1)[-1]
+            _tipos_fora[_xf] = _tipos_fora.get(_xf, 0) + 1
+        _log_error("admin:filhote-inicio",
+                   "avaliação com parte dos arquivos (arquivos=%s): ficam=%d fora=%d%s" % (
+                       _modo_arq, len(eval_file_paths), len(_fora_da_aval),
+                       (" (" + ", ".join("%d %s" % (v, k.upper())
+                                          for k, v in sorted(_tipos_fora.items())) + ")")
+                       if _tipos_fora else ""),
+                   eval_job_id, severity="info")
     # 18/10: sem a etapa do SINAPI — antes de disparar, como as chaves
     if _sem_sinapi:
         _SEM_SINAPI_DA_AVALIACAO.add(eval_job_id)
@@ -41380,6 +41441,8 @@ def admin_eval_reprocess(job_id: str, request: Request,
         "view_url": f"/projeto.html?job_id={eval_job_id}",
         "chaves": dict(_chaves_eval),
         "sem_sinapi": _sem_sinapi,
+        "arquivos": _modo_arq or "todos",
+        "arquivos_fora": len(_fora_da_aval),
     }
 
 
