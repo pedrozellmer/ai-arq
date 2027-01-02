@@ -4908,6 +4908,43 @@ def unidade_do_cliente():
     return None
 
 
+# 🩸 02/01/2027 (job 81f6a012): DWG que declara milímetro, parede de 1,5 cm
+# nessa unidade, e as cotas da própria prancha só ficam em tamanho de obra em
+# centímetro. Nenhuma régua decidiu, ficou o cabeçalho, nada saiu medido — e
+# a unidade informada era ignorada, porque só entrava na prancha em que o
+# motor CHUTOU (plausibilidade). A avaliação "em centímetros" saiu idêntica.
+# 🔑 UNIDADE_INFORMADA_COM_COTA_A_FAVOR=1 (nasce 0, avaliável): a unidade
+# informada entra também na prancha em que NENHUMA régua decidiu, desde que
+# as cotas DELA qualifiquem essa unidade. É o que protege o detalhe em
+# milímetro num projeto em metro: lá as cotas do detalhe não qualificam metro.
+# 🪤 Cota qualificar NÃO é prova (texto automático é circular — ver
+# `_validate_unit_by_dimensions`): só abre a porta. Quem decide se a linha
+# sai medida continua sendo a conferência física, parede E texto, e o
+# tamanho do desenho.
+def unidade_informada_com_cota_a_favor(f_cliente, unit_factor, dim_check) -> bool:
+    """A unidade informada pode entrar nesta prancha sem o motor ter chutado?
+
+    Só quando nenhuma régua decidiu (`status` vazio: nem validada, nem
+    corrigida, nem empate), a unidade informada é OUTRA que a lida e está
+    entre os fatores que as cotas da prancha qualificaram."""
+    try:
+        f = float(f_cliente or 0.0)
+        atual = float(unit_factor or 0.0)
+    except (TypeError, ValueError):
+        return False
+    if f <= 0 or atual <= 0 or not isinstance(dim_check, dict) or dim_check.get("status"):
+        return False
+    if abs(f - atual) <= 1e-9 * f:
+        return False
+    for q in dim_check.get("qualificados") or []:
+        try:
+            if abs(float(q.get("fator") or 0.0) - f) <= 1e-9 * f:
+                return True
+        except (TypeError, ValueError, AttributeError):
+            continue
+    return False
+
+
 def conferencia_fisica_da_unidade(walls, unit_factor, texto=None) -> dict:
     """A unidade se sustenta pelo próprio desenho? Parede E texto.
 
@@ -12267,7 +12304,12 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
     # quando as paredes já estiverem lidas.
     _cliente_un = None
     _f_cliente = unidade_do_cliente()
-    if _f_cliente and dim_check.get("status") == "corrigida_plausibilidade":
+    # 🔑 02/01/2027 — e na prancha em que nenhuma régua decidiu, se as cotas
+    # dela qualificam a unidade informada (ver a função). Nasce desligada.
+    _liga_cota_a_favor = os.environ.get("UNIDADE_INFORMADA_COM_COTA_A_FAVOR", "0") == "1"
+    _cota_a_favor = _liga_cota_a_favor and unidade_informada_com_cota_a_favor(
+        _f_cliente, unit_factor, dim_check)
+    if _f_cliente and (dim_check.get("status") == "corrigida_plausibilidade" or _cota_a_favor):
         _cliente_un = {"fator": _f_cliente, "palpite": unit_factor}
         unit_factor = _f_cliente
         # refeita no fator do cliente, SEM a frase do palpite: se a extensão

@@ -11976,6 +11976,7 @@ _CHAVES_AVALIAVEIS = frozenset({
     # elas mostram menos de 20 % do desenho — só pra avaliar projeto em que
     # o registro acima já provou que o arquivo é maior que o projeto
     "SO_AS_PRANCHAS_MESMO_MOSTRANDO_POUCO",
+    "UNIDADE_INFORMADA_COM_COTA_A_FAVOR",
 })
 _CHAVES_DA_AVALIACAO: dict = {}        # job de avaliação → {chave: "0" | "1"}
 
