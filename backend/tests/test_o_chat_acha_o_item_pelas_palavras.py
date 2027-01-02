@@ -385,6 +385,8 @@ def _rodar_ask(monkeypatch, tipos):
     import agent
     import llm_retry
     monkeypatch.setattr(agent, "_log_conversation", lambda *a, **k: None)
+    # com a chave do trecho da área ligada o `ask` lê a área informada: sem rede aqui
+    monkeypatch.setattr(agent, "area_informada_do_projeto", lambda job_id: None)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "teste-sem-rede")
     monkeypatch.setitem(sys.modules, "anthropic",
                         types.SimpleNamespace(Anthropic=lambda **kw: object()))

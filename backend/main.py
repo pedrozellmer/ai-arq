@@ -35751,6 +35751,48 @@ async def agent_ask(request: Request, job_id: str, question: str = ""):
         raise _erro_interno(500, "Erro do agente", e)
 
 
+@app.post("/api/admin/chat-prova/{job_id}")
+async def admin_chat_prova(job_id: str, request: Request):
+    """ADMIN — roda UMA pergunta no chat de um projeto com os trechos de
+    instrução que ainda estão desligados (chave em 0) LIGADOS, pra ler a
+    resposta de verdade antes de ligar a chave pra todo mundo.
+
+    Texto que orienta a IA não se prova com teste: só com a resposta. Até
+    aqui a única forma de ver a resposta era ligar a chave em produção.
+
+    Não grava em `agent_conversations` (a pergunta não é do cliente e não
+    pode aparecer na conversa dele) e não dispara o alerta de lacuna. O custo
+    da chamada ao modelo fica registrado no projeto, como o do chat.
+
+    Body (JSON): {"question": "..."}
+    """
+    _require_admin(request)
+    if not job_id:
+        raise HTTPException(400, "job_id obrigatório")
+    question = ""
+    try:
+        body_bytes = await request.body()
+        if body_bytes:
+            import json as _j
+            body = _j.loads(body_bytes.decode("utf-8"))
+            if isinstance(body, dict) and isinstance(body.get("question"), str):
+                question = body["question"]
+    except Exception:
+        question = ""
+    if len(question.strip()) < 2:
+        raise HTTPException(400, "pergunta vazia")
+    try:
+        from agent import ask, tipos_de_arquivo_do_projeto
+        _tipos = await run_in_threadpool(tipos_de_arquivo_do_projeto, job_id)
+        # `ask` é síncrona (até 8 idas ao modelo): fora do laço, como no chat.
+        result = await run_in_threadpool(
+            ask, job_id=job_id, question=question.strip(), history=None,
+            tipos_de_arquivo=_tipos, em_prova=True)
+        return {"status": "ok", "em_prova": True, **result}
+    except Exception as e:
+        raise _erro_interno(500, "Erro do agente", e)
+
+
 @app.get("/api/agent/conversations")
 def agent_conversations(request: Request, job_id: Optional[str] = None, limit: int = 50):
     # Se passou job_id, valida ownership; senão, exige admin (lista global de conversas)
