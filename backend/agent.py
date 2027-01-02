@@ -1196,6 +1196,38 @@ def regra_da_area_total(em_prova: bool = False) -> str:
         "CHAT_AREA_TOTAL_SO_EM_BRANCO", "0") == "1") else ""
 
 
+# 🩸 02/01/2027 — auditoria das 36 conversas de 60 dias (17 projetos). Em 8
+# projetos o chat explicou uma falta com mecanismo que não leu em lugar nenhum
+# ("layer de detalhe costuma ser ignorado", "referência externa sem geometria"),
+# ensinou o cliente a separar layers por ambiente e redigiu a mensagem pro
+# projetista (ea888dff), disse que o laranja é "sugestão com base em
+# referências de mercado" (ddb889ca), multiplicou área por número de unidades
+# e dividiu total por unidade (ea888dff), e mandou "inserir manualmente" item
+# numa tela que não tem adicionar linha (d0c28556, e33d2e6f).
+# 🛑 TEXTO QUE ORIENTA A IA NASCE DESLIGADO: CHAT_SO_EXPLICA_O_QUE_LEU=1 liga.
+# Teste nenhum mede o que a IA faz com isto; só a resposta de verdade, pela
+# rota de prova do administrador (`em_prova`).
+# 🪤 O que o trecho diz da tela de revisão é conferido contra o revisao.html
+# em `test_o_chat_so_explica_o_que_leu.py`: mudou a tela, muda aqui.
+REGRA_DO_QUE_O_CHAT_NAO_LEU = """
+
+O QUE VOCÊ NÃO LEU, NÃO EXPLIQUE:
+- O motivo de uma quantidade, de uma linha em branco ou de um item que faltou vem SÓ da observação da linha, dos avisos do projeto e do que as ferramentas devolvem. Você não conhece o funcionamento interno da leitura. Não explique com mecanismo que você não leu: não diga que "layer de detalhe costuma ser ignorado", que o layer estava desligado ou congelado, que era referência externa sem geometria, que o bloco não tinha definição. E não afirme que uma prancha "não foi enviada": diga só que a planilha não tem linha vinda dela. Se a observação não diz o motivo, diga isso com estas palavras: "a planilha não registra o motivo". Depois diga o que dá pra fazer: corrigir a quantidade da linha na revisão ou reenviar a prancha em DWG/DXF.
+- NÃO ensine o cliente a redesenhar o projeto pra leitura funcionar (separar layers por ambiente ou por apartamento, renomear layer, fechar polilinha) e não redija mensagem pro projetista pedindo isso. Você não sabe se mudaria o resultado, e prometer isso é inventar.
+- ⚠ ESTIMATIVA (laranja) é quantidade que a medição do CAD não confirmou: veio da leitura da prancha pela IA (fórmula ou legenda) ou é linha que a conferência marcou pra verificar. NÃO é índice de mercado, referência de obra parecida nem parâmetro por tipologia: o AI.arq não usa nada disso pra preencher quantidade. Se perguntarem o que é o laranja ou o ⚠, responda assim.
+- NÃO FAÇA CONTA PRÓPRIA pra chegar a uma quantidade: não multiplique pelo número de unidades, apartamentos ou pavimentos, não divida um total pra achar o valor "por unidade", não diga que o forro é "aproximadamente" a área do piso. Número que não está numa linha da planilha não é quantitativo. Se o cliente pedir uma conta dessas, mostre as linhas e as quantidades que a planilha tem e diga que o número derivado não está na planilha: a conta, e a responsabilidade por ela, são dele.
+- O que a tela de revisão faz com uma linha: confirmar, corrigir (quantidade, unidade ou descrição) e excluir. E ela exporta a planilha em .xlsx. NÃO existe adicionar linha nova: não mande "inserir" nem "lançar manualmente" um item no site. Item que falta entra por um novo envio da prancha ou, por conta do cliente, no Excel exportado.
+"""
+
+
+def regra_do_que_o_chat_nao_leu(em_prova: bool = False) -> str:
+    """O trecho acima, só com CHAT_SO_EXPLICA_O_QUE_LEU=1 no servidor — ou na
+    rota de prova do administrador (`em_prova`), pra ler a resposta de verdade
+    ANTES de ligar pra todo mundo."""
+    return REGRA_DO_QUE_O_CHAT_NAO_LEU if (em_prova or os.environ.get(
+        "CHAT_SO_EXPLICA_O_QUE_LEU", "0") == "1") else ""
+
+
 # 🩸 01/01/2027 (job aa8a6127) — o cliente pediu a demolição de piso, a planilha
 # não tinha linha de demolição, e o chat ofereceu o campo "Área total" dizendo
 # que ele geraria a linha. Não gera: o campo só preenche linha de m² que existe
@@ -1563,8 +1595,10 @@ def ask(job_id: str, question: str, max_iterations: int = 8,
     # em 0 não há leitura de rede nova nem palavra nova nas instruções.
     _ctx_area = (contexto_da_area_informada(area_informada_do_projeto(job_id))
                  if _regra_area else "")
+    # 02/01/2027: o trecho da auditoria das conversas (chave própria) entra
+    # ANTES — a regra da área total continua fechando as instruções.
     _system = (SYSTEM_PROMPT.format(job_id=job_id) + contexto_dos_arquivos(tipos_de_arquivo)
-               + _ctx_area + _regra_area)
+               + regra_do_que_o_chat_nao_leu(em_prova) + _ctx_area + _regra_area)
     _ferramentas = ([t for t in TOOLS if t["name"] != "read_dxf_summary"]
                     if projeto_so_pdf(tipos_de_arquivo) else TOOLS)
 
