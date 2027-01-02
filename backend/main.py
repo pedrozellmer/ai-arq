@@ -16952,9 +16952,9 @@ def _avisar_arquivo_maior_que_o_projeto(job_id, project_data, area_informada, it
                 "-" if v["fora_m"] is None else "%.0f" % v["fora_m"],
                 "-" if v["total_m"] is None else "%.0f" % v["total_m"]),
             job_id, severity="info")
-    except Exception as _eam:
+    except Exception as _e_arq_maior:
         try:
-            _log_error("motor:arquivo-maior-que-o-projeto", f"FALHOU: {_eam}", job_id,
+            _log_error("motor:arquivo-maior-que-o-projeto", f"FALHOU: {_e_arq_maior}", job_id,
                        severity="warning")
         except Exception:
             pass
