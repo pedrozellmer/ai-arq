@@ -836,6 +836,9 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:total-de-volume-provado",
     # 01/01: o "total" de outra grandeza ou sem irmã de mesmo nome (em 0, só conta)
     "motor:total-que-nao-e-das-irmas",
+    # 01/01: quase tudo fora das pranchas e parede ≥ 10× a área informada
+    # (em 0, só conta)
+    "motor:arquivo-maior-que-o-projeto",
     # 31/12: sombra da área da hachura com mais de um contorno (só registro)
     "motor:hachura-par-impar",
     # 17/12: cotas com fatores diferentes no mesmo modelo e unidade sem prova
@@ -11964,6 +11967,11 @@ _CHAVES_AVALIAVEIS = frozenset({
     # 01/01: a linha marcada como TOTAL das de baixo não volta a ✓ MEDIDO na
     # chave do selo (em 0 só conta, no log `motor:selo-em-total-das-partes`)
     "TOTAL_DAS_PARTES_NAO_LEVA_SELO",
+    # 01/01: quem informou a área e enviou um arquivo com quase tudo fora
+    # das pranchas e parede ≥ 10× essa área é avisado de que a planilha
+    # somou o arquivo inteiro (em 0 só conta, no log
+    # `motor:arquivo-maior-que-o-projeto`)
+    "AVISA_ARQUIVO_MAIOR_QUE_O_PROJETO",
 })
 _CHAVES_DA_AVALIACAO: dict = {}        # job de avaliação → {chave: "0" | "1"}
 
@@ -16914,6 +16922,42 @@ def _linhas_fora_das_pranchas(arqs: list) -> list:
         _linha += (" (%d janela(s) girada(s) ou em 3D a gente não consegue ler — o trecho "
                    "pode estar nela(s).)" % sem_leitura)
     return saida + [_linha]
+
+
+def _avisar_arquivo_maior_que_o_projeto(job_id, project_data, area_informada, itens, arqs):
+    """📏 01/01/2027 (job aa8a6127) — o arquivo traz bem mais do que o projeto.
+
+    A régua e a medida estão em `engine_rules.arquivo_maior_que_o_projeto`.
+    🛑 AVISA_ARQUIVO_MAIOR_QUE_O_PROJETO NASCE DESLIGADA: com 0 só registra.
+    Registra também quando só a parede passa da régua (sem a prova das
+    pranchas): é o alcance da regra mais larga, que não avisa.
+    Nunca levanta."""
+    try:
+        from engine_rules import (arquivo_maior_que_o_projeto as _arq_maior,
+                                  aviso_arquivo_maior_que_o_projeto as _aviso_am,
+                                  parede_em_m2_da_planilha as _parede_pl)
+        v = _arq_maior(area_informada, _parede_pl(itens), arqs)
+        if not v or not v["pela_parede"]:
+            return
+        liga = _chave_do_job(job_id, "AVISA_ARQUIVO_MAIOR_QUE_O_PROJETO") == "1"
+        if liga and v["avisa"]:
+            project_data.warnings = (project_data.warnings or []) + [_aviso_am(v)]
+        _log_error(
+            "motor:arquivo-maior-que-o-projeto",
+            "liga=%d avisa=%d area=%.1f parede_m2=%.1f razao=%.1f pranchas=%d "
+            "fracao=%s fora_m=%s total_m=%s" % (
+                int(liga), int(v["avisa"]), v["area"], v["parede_m2"], v["razao"],
+                int(v["pelas_pranchas"]),
+                "-" if v["fracao"] is None else "%.3f" % v["fracao"],
+                "-" if v["fora_m"] is None else "%.0f" % v["fora_m"],
+                "-" if v["total_m"] is None else "%.0f" % v["total_m"]),
+            job_id, severity="info")
+    except Exception as _eam:
+        try:
+            _log_error("motor:arquivo-maior-que-o-projeto", f"FALHOU: {_eam}", job_id,
+                       severity="warning")
+        except Exception:
+            pass
 
 
 def _regua_da_sombra(user_total_area, total_area_ia):
@@ -23647,6 +23691,14 @@ bloco — só cite os que estão no inventário deste arquivo."""
             project_data.warnings = (project_data.warnings or []) + _linhas_esc
             _log_error("motor:escala-aviso",
                        " || ".join(l[:160] for l in _linhas_esc), job_id)
+        # 📏 01/01/2027: o arquivo traz bem mais do que o projeto (chave em 0, só
+        # registra). Job sem CAD não tem `_escala_arqs`: nada a comparar.
+        try:
+            _arqs_am = _escala_arqs
+        except NameError:
+            _arqs_am = []
+        _avisar_arquivo_maior_que_o_projeto(job_id, project_data, user_total_area,
+                                            all_items, _arqs_am)
 
         # ── ESTRUTURA SEM MEDIÇÃO NÃO PASSA POR LEVANTAMENTO (19/08/2026) ──
         # Três casos medidos numa semana: cliente-20 (16/08, NPS 2 — armadura,

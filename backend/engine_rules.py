@@ -12702,3 +12702,117 @@ def aviso_de_projeto_de_infra(info) -> str:
             "no desenho, mas não calcula volume de terra (corte e aterro) nem espessura "
             "de camada: confira essas linhas e preencha as que saíram em branco."
             % (info["de_infra"], info["linhas"]))
+
+
+# ── O ARQUIVO TRAZ BEM MAIS DO QUE O PROJETO (01/01/2027) ─────────────────────
+# 🩸 job aa8a6127: o cliente informou 109 m² e enviou um DWG em que as pranchas
+# mostram 4 % do comprimento desenhado. A planilha somou o arquivo inteiro:
+# ~4.900 m² de parede. O aviso "Parte do desenho está FORA das pranchas" cala
+# de 90 % pra cima de propósito (quem plota do modelo tem quase tudo "fora"),
+# e nada dizia ao cliente que o arquivo era maior do que o projeto.
+# 🔑 Duas provas independentes, as DUAS exigidas: (1) quase tudo fora das
+# janelas das pranchas — a fronteira de 90 % do aviso vizinho, do lado de cima
+# — e (2) a parede da planilha passa de 10× a área que o cliente informou. Só
+# a (1) é o projetista que plota do modelo; só a (2) também acontece com
+# escala errada.
+# 📏 90 dias (01/01/2027): 136 projetos com área informada, 53 com linha de
+# parede em m². Parede ÷ área: mediana 2,1 · p75 4,7 · p90 12,5. De 10× pra
+# cima: 6 projetos de 5 clientes. Com as duas provas: 2 projetos, 1 cliente.
+# 🛑 AVISA_ARQUIVO_MAIOR_QUE_O_PROJETO nasce em 0: só registra
+# (`motor:arquivo-maior-que-o-projeto`), inclusive o caso "só pela parede",
+# pra medir em produção o que a regra mais larga pegaria.
+ARQUIVO_MAIOR_FRACAO_FORA = 0.90
+ARQUIVO_MAIOR_RAZAO_PAREDE = 10.0
+ARQUIVO_MAIOR_MIN_M = 50.0        # m fora E dentro: o mesmo piso do aviso vizinho
+
+
+def _campo_da_linha(linha, nome):
+    return linha.get(nome) if isinstance(linha, dict) else getattr(linha, nome, None)
+
+
+def _numero_finito(v):
+    """float(v) se for número finito; senão None."""
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    return x if (x == x and abs(x) != float("inf")) else None
+
+
+def parede_em_m2_da_planilha(itens) -> float:
+    """Soma das linhas de PAREDE em m² que têm número (alvenaria, divisória,
+    drywall). Acabamento de parede (pintura, chapisco, revestimento) e
+    demolição não entram: quem decide é `e_parede_pelo_nome`."""
+    total = 0.0
+    for it in itens or []:
+        un = str(_campo_da_linha(it, "unit") or "").strip().lower().replace("²", "2")
+        if un != "m2":
+            continue
+        q = _numero_finito(_campo_da_linha(it, "quantity"))
+        if q is None or q <= 0:
+            continue
+        if e_parede_pelo_nome(str(_campo_da_linha(it, "description") or "")):
+            total += q
+    return total
+
+
+def arquivo_maior_que_o_projeto(area_informada, parede_m2, arquivos):
+    """As duas provas de que o arquivo traz bem mais do que o projeto.
+
+    `arquivos` = o resumo por arquivo (cada um com o `fora_das_pranchas` do
+    extrator: {"m", "total_m", ...}). None quando não há o que comparar (sem
+    área informada ou sem parede na planilha). Senão um dicionário:
+      razao           parede ÷ área informada
+      pela_parede     razao ≥ ARQUIVO_MAIOR_RAZAO_PAREDE
+      pelas_pranchas  algum arquivo com ≥ ARQUIVO_MAIOR_FRACAO_FORA do
+                      comprimento fora das janelas (e ≥ 50 m fora E dentro)
+      fracao, fora_m, total_m   do arquivo com mais metro fora (ou None)
+      avisa           as duas provas juntas
+    """
+    area, parede = _numero_finito(area_informada), _numero_finito(parede_m2)
+    if area is None or parede is None or area <= 0 or parede <= 0:
+        return None
+    melhor = None
+    for a in arquivos or []:
+        f = a.get("fora_das_pranchas") if isinstance(a, dict) else None
+        if not isinstance(f, dict):
+            continue
+        fora, total = _numero_finito(f.get("m")), _numero_finito(f.get("total_m"))
+        if fora is None or total is None or total <= 0:
+            continue
+        if fora < ARQUIVO_MAIOR_MIN_M or (total - fora) < ARQUIVO_MAIOR_MIN_M:
+            continue
+        if fora / total >= ARQUIVO_MAIOR_FRACAO_FORA and (melhor is None or fora > melhor[1]):
+            melhor = (fora / total, fora, total)
+    razao = parede / area
+    pela_parede = razao >= ARQUIVO_MAIOR_RAZAO_PAREDE
+    return {
+        "area": area, "parede_m2": parede, "razao": razao,
+        "pela_parede": pela_parede, "pelas_pranchas": melhor is not None,
+        "fracao": melhor[0] if melhor else None,
+        "fora_m": melhor[1] if melhor else None,
+        "total_m": melhor[2] if melhor else None,
+        "avisa": bool(pela_parede and melhor is not None),
+    }
+
+
+def aviso_arquivo_maior_que_o_projeto(v) -> str:
+    """O aviso de projeto. '' quando as duas provas não estão juntas.
+
+    🪤 Formata SÓ os números (a frase o cliente lê)."""
+    if not (isinstance(v, dict) and v.get("avisa")):
+        return ""
+
+    def _n(x):
+        return f"{float(x):,.0f}".replace(",", ".")
+
+    mostram = 100.0 * (1.0 - float(v["fracao"]))
+    quanto = "menos de 1 %" if mostram < 1 else "só %d %%" % int(round(mostram))
+    return (
+        "⚠ Este arquivo parece trazer bem mais do que o seu projeto. Você informou %s m² "
+        "de área, e as paredes desta planilha somam %s m² (%d vezes a área). As pranchas "
+        "do arquivo mostram %s do que está desenhado, e o resto também entrou na conta. "
+        "Se o seu projeto é só uma parte do arquivo, as quantidades estão somando o "
+        "arquivo inteiro. Pra medir só o projeto, envie um DWG ou DXF que tenha só a "
+        "área dele."
+        % (_n(v["area"]), _n(v["parede_m2"]), int(round(v["razao"])), quanto))
