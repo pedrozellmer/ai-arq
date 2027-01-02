@@ -151,6 +151,13 @@ def test_o_item_novo_diz_primeiro_o_que_fazer():
         'NÃO ofereça o campo "Área total" nesse caso')
     assert "enviar a prancha em que o serviço aparece marcado" in item
     assert "não cria linha nova" in item
+    # 02/01/2027, prova em produção: sem esta frase a resposta terminava em
+    # "com a prancha correta, o motor cria a linha e mede a área" — promessa
+    # que a leitura não garante (só mede o que estiver marcado).
+    promessa = "Não prometa que a linha vai ser criada nem que a quantidade vai ser medida"
+    assert promessa in item
+    assert item.index("enviar a prancha em que o serviço aparece marcado") < item.index(promessa)
+    assert "só mede o que estiver marcado no desenho" in item
     assert "{" not in t and "}" not in t, "o SYSTEM_PROMPT passa por .format()"
     # um item por linha, como os outros do trecho
     assert t.count("\n- ") == 4
