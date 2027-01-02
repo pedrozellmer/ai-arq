@@ -234,10 +234,10 @@ def test_cad_e_pdf_na_rota(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("pedido", [{}, {"chaves": "SO_O_QUE_ESTA_NAS_PRANCHAS=1"},
-                                    {"sem_sinapi": "0"}, {"sem_sinapi": "1"}])
-def test_avaliacao_parcial_nunca_pode_ser_liberada(monkeypatch, tmp_path, pedido):
-    """Planilha feita com parte dos arquivos não vai pro cliente: a trava que já
-    existe é a marca do SINAPI pulado, e a opção a força — mesmo com sem_sinapi=0."""
+                                    {"sem_sinapi": "1"}])
+def test_avaliacao_parcial_pula_o_sinapi_por_padrao_e_nao_pode_ser_liberada(monkeypatch, tmp_path, pedido):
+    """É teste barato, como a avaliação de chave: a trava de liberação que já
+    existe (a marca do SINAPI pulado) segura."""
     r, _, _, inseridas, registros, sem, _ = _rodar(monkeypatch, tmp_path, arquivos="inicial", **pedido)
     assert r["sem_sinapi"] is True
     assert r["eval_job_id"] in sem
@@ -247,10 +247,27 @@ def test_avaliacao_parcial_nunca_pode_ser_liberada(monkeypatch, tmp_path, pedido
     assert main._pedido_no_nome_da_avaliacao(inseridas[0]["project_name"]) is not None
 
 
-def test_com_sinapi_nao_combina_e_recusa_antes_de_qualquer_pedido(monkeypatch, tmp_path):
-    with pytest.raises(HTTPException) as e:
-        _rodar(monkeypatch, tmp_path, arquivos="inicial", com_sinapi="1")
-    assert e.value.status_code == 400 and "com_sinapi" in e.value.detail
+@pytest.mark.parametrize("pedido", [{"com_sinapi": "1"}, {"sem_sinapi": "0"},
+                                    {"com_sinapi": "1", "chaves": "SO_O_QUE_ESTA_NAS_PRANCHAS=1"}])
+def test_pedida_com_sinapi_a_avaliacao_parcial_roda_inteira_pra_poder_liberar(monkeypatch, tmp_path, pedido):
+    """Projeto com CAD em que o anexo deixou os PDF de fora: a planilha do
+    cliente É a do envio inicial — "tudo da pasta" é que não é o projeto dele."""
+    r, baixados, _, inseridas, registros, sem, _ = _rodar(monkeypatch, tmp_path, arquivos="inicial", **pedido)
+    assert baixados == [DWG] and r["arquivos"] == "inicial"
+    assert r["sem_sinapi"] is False and r["eval_job_id"] not in sem
+    assert "[sem SINAPI]" not in inseridas[0]["project_name"]
+    assert not [x for x in registros if "não pode ser liberada" in x[1]]
+
+
+@pytest.mark.parametrize("modo, ja_pula, sem, com, esperado", [
+    ("", False, None, None, False), ("", True, None, None, True),      # sem a opção: o de sempre
+    ("inicial", False, None, None, True),                                 # padrão: pula
+    ("cad", True, None, None, True),
+    ("inicial", False, None, "1", False), ("pdf", False, "0", None, False),
+    ("inicial", True, "1", None, True),
+])
+def test_quem_decide_o_sinapi_da_avaliacao_parcial(modo, ja_pula, sem, com, esperado):
+    assert main._avaliacao_parcial_pula_sinapi(modo, ja_pula, sem, com) is esperado
 
 
 @pytest.mark.parametrize("modo", ["iniciais", "so-cad", "todos"])

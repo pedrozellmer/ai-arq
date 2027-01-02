@@ -11221,7 +11221,23 @@ def blocos_fora_das_pranchas(blocks, mapa, fracao_m_fora=None) -> dict:
         return {}
 
 
-def tirar_o_que_nao_esta_nas_pranchas(walls, hatches, polygon_areas, blocks, mapa) -> dict:
+# 🩸 02/01/2027 (job aa8a6127): um DWG em que a única prancha mostra 4 % do
+# comprimento e 2 % dos blocos — o resto são cópias do desenho que nenhuma
+# folha leva. O cliente informou 109 m² e a planilha somou 4.281 m² de
+# parede. A opção "só o que está nas pranchas" se recusa a agir ali (o
+# piso de 20 % existe pra quem plota direto do modelo), e não havia como
+# avaliar o projeto medindo só a prancha.
+# 🔑 Chave PRÓPRIA (SO_AS_PRANCHAS_MESMO_MOSTRANDO_POUCO, avaliável, junto com
+# SO_O_QUE_ESTA_NAS_PRANCHAS): só pra avaliação de um projeto em que o aviso
+# `motor:arquivo-maior-que-o-projeto` já provou as duas coisas (área
+# informada e parede ≥ 10× ela). O extrator não conhece a área informada
+# nem a planilha — quem liga a chave é quem leu esse registro.
+# 🛑 Mesmo assim não zera arquivo: precisa sobrar este tanto DENTRO.
+_MINIMO_DENTRO_SEM_O_PISO_M = 50.0
+
+
+def tirar_o_que_nao_esta_nas_pranchas(walls, hatches, polygon_areas, blocks, mapa,
+                                      mesmo_mostrando_pouco=False) -> dict:
     """Tira da medição o que está no modelo FORA de toda janela das pranchas.
 
     🩸 18/10/2026 — revisão da semana: 22 de 59 projetos em CAD (90 dias) tinham
@@ -11238,6 +11254,9 @@ def tirar_o_que_nao_esta_nas_pranchas(walls, hatches, polygon_areas, blocks, map
     fica. Só vale com janelas do papel (`origem` vazia). Não age quando as janelas
     mostram menos de `_FRACAO_MINIMA_DENTRO_DAS_PRANCHAS` do comprimento E dos
     blocos com posição — aí a janela não cobre o desenho, e tirar zeraria.
+    `mesmo_mostrando_pouco` (02/01/2027, chave própria): age abaixo desse piso
+    desde que sobrem `_MINIMO_DENTRO_SEM_O_PISO_M` de comprimento dentro; o
+    resultado leva 'mostrava_pouco': True.
     Muta as listas no lugar. Devolve {'aplicada', 'motivo', 'm', 'm2', 'blocos'}.
     """
     folhas = (mapa or {}).get("folhas") or []
@@ -11280,9 +11299,16 @@ def tirar_o_que_nao_esta_nas_pranchas(walls, hatches, polygon_areas, blocks, map
     fr_m = m_dentro / (m_dentro + m_fora) if (m_dentro + m_fora) > 0 else 0.0
     fr_bl = bl_dentro / (bl_dentro + bl_fora) if (bl_dentro + bl_fora) > 0 else 0.0
     if fr_m < _FRACAO_MINIMA_DENTRO_DAS_PRANCHAS and fr_bl < _FRACAO_MINIMA_DENTRO_DAS_PRANCHAS:
-        res["motivo"] = ("as janelas mostram pouco do desenho (%.0f %% do comprimento, %.0f %% dos "
-                         "blocos) — a medição ficou como estava" % (100 * fr_m, 100 * fr_bl))
-        return res
+        if not mesmo_mostrando_pouco:
+            res["motivo"] = ("as janelas mostram pouco do desenho (%.0f %% do comprimento, %.0f %% dos "
+                             "blocos) — a medição ficou como estava" % (100 * fr_m, 100 * fr_bl))
+            return res
+        if m_dentro < _MINIMO_DENTRO_SEM_O_PISO_M:
+            res["motivo"] = ("as janelas mostram pouco do desenho (%.0f %% do comprimento, %.0f %% dos "
+                             "blocos) e quase nada fica dentro delas (%.0f m) — a medição ficou "
+                             "como estava" % (100 * fr_m, 100 * fr_bl, m_dentro))
+            return res
+        res["mostrava_pouco"] = True
 
     novas = []
     for w in walls:
@@ -14311,7 +14337,11 @@ def extract_dxf(filepath: str, unit_factor_override: Optional[float] = None) -> 
             # liga, por avaliação; padrão DESLIGADA — o cliente é quem sabe se o de
             # fora vale. Aplicada, o aviso de "fora das pranchas" não vale mais.
             if os.environ.get("SO_O_QUE_ESTA_NAS_PRANCHAS", "0") == "1":
-                _snp = tirar_o_que_nao_esta_nas_pranchas(walls, hatches, polygon_areas, blocks, _mapa)
+                # 02/01/2027: a exceção do piso de 20 % tem chave própria
+                _snp = tirar_o_que_nao_esta_nas_pranchas(
+                    walls, hatches, polygon_areas, blocks, _mapa,
+                    mesmo_mostrando_pouco=os.environ.get(
+                        "SO_AS_PRANCHAS_MESMO_MOSTRANDO_POUCO", "0") == "1")
                 metadata["so_nas_pranchas"] = _snp
                 if _snp.get("aplicada"):
                     metadata.pop("fora_das_pranchas", None)

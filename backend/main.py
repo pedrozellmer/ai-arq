@@ -11972,6 +11972,10 @@ _CHAVES_AVALIAVEIS = frozenset({
     # somou o arquivo inteiro (em 0 só conta, no log
     # `motor:arquivo-maior-que-o-projeto`)
     "AVISA_ARQUIVO_MAIOR_QUE_O_PROJETO",
+    # 02/01: com SO_O_QUE_ESTA_NAS_PRANCHAS, mede só as pranchas mesmo quando
+    # elas mostram menos de 20 % do desenho — só pra avaliar projeto em que
+    # o registro acima já provou que o arquivo é maior que o projeto
+    "SO_AS_PRANCHAS_MESMO_MOSTRANDO_POUCO",
 })
 _CHAVES_DA_AVALIACAO: dict = {}        # job de avaliação → {chave: "0" | "1"}
 
@@ -12013,11 +12017,9 @@ def _pula_sinapi_na_avaliacao(sem_sinapi, chaves, com_sinapi) -> bool:
     return bool(str(chaves or "").strip())
 
 
-def _modo_de_arquivos_da_avaliacao(arquivos, com_sinapi) -> str:
+def _modo_de_arquivos_da_avaliacao(arquivos) -> str:
     """O `?arquivos=` da avaliação, conferido: "" sem a opção, senão o modo em
-    minúsculas. ValueError em modo que não existe e quando vem junto com
-    `com_sinapi=1` — avaliação com parte dos arquivos não pode ser liberada,
-    então não paga o SINAPI (02/01/2027)."""
+    minúsculas. ValueError em modo que não existe (02/01/2027)."""
     from engine_rules import ARQUIVOS_DA_AVALIACAO as _modos
     modo = str(arquivos or "").strip().lower()
     if not modo:
@@ -12025,11 +12027,19 @@ def _modo_de_arquivos_da_avaliacao(arquivos, com_sinapi) -> str:
     if modo not in _modos:
         raise ValueError("arquivos=%r não existe (aceitos: %s)"
                          % (str(arquivos)[:40], ", ".join(_modos)))
-    if _pediu_sem_sinapi(com_sinapi):
-        raise ValueError("arquivos=%s não combina com com_sinapi=1: avaliação com parte "
-                         "dos arquivos não pode ser liberada, então não paga o SINAPI."
-                         % modo)
     return modo
+
+
+def _avaliacao_parcial_pula_sinapi(modo, ja_pula, sem_sinapi, com_sinapi) -> bool:
+    """Avaliação com `?arquivos=`: pula o SINAPI por padrão, como a avaliação
+    de chave — é teste barato e não pode ser liberado. `com_sinapi=1` traz a
+    etapa de volta: é o caminho pra LIBERAR uma avaliação feita com os mesmos
+    arquivos da planilha do cliente (projeto com CAD em que o anexo deixou os
+    PDF de fora — ali "tudo da pasta" é que não é o projeto dele). `sem_sinapi`
+    explícito manda. Sem `?arquivos=`, fica o que a regra de sempre decidiu."""
+    if not modo or _pediu_sem_sinapi(com_sinapi) or str(sem_sinapi or "").strip():
+        return bool(ja_pula)
+    return True
 
 
 def _avaliacao_sem_sinapi(job_id) -> bool:
@@ -41225,8 +41235,9 @@ def admin_eval_reprocess(job_id: str, request: Request,
 
     `?arquivos=inicial|cad|pdf` (02/01/2027): avalia só parte da pasta do
     projeto — o envio inicial (sem o que foi anexado depois), só o CAD ou só
-    o PDF. Ver `engine_rules.arquivos_da_avaliacao`. Sempre pula o SINAPI:
-    planilha feita com parte dos arquivos não pode ser liberada pro cliente."""
+    o PDF. Ver `engine_rules.arquivos_da_avaliacao`. Pula o SINAPI por padrão
+    (teste, não liberável); `com_sinapi=1` roda inteira, pra poder liberar
+    quando os arquivos avaliados são os mesmos da planilha do cliente."""
     _require_admin(request)
     import urllib.request, urllib.error, json, shutil
     from urllib.parse import unquote
@@ -41239,12 +41250,11 @@ def admin_eval_reprocess(job_id: str, request: Request,
     # qualquer pedido de rede: modo digitado errado rodaria com tudo.
     from engine_rules import arquivos_da_avaliacao as _arqs_da_aval
     try:
-        _modo_arq = _modo_de_arquivos_da_avaliacao(arquivos, com_sinapi)
+        _modo_arq = _modo_de_arquivos_da_avaliacao(arquivos)
     except ValueError as _ema:
         raise HTTPException(400, str(_ema))
-    if _modo_arq:
-        # a trava de liberação que já existe (marca do SINAPI pulado) segura esta
-        _sem_sinapi = True
+    # por padrão pula o SINAPI (não liberável); `com_sinapi=1` traz de volta
+    _sem_sinapi = _avaliacao_parcial_pula_sinapi(_modo_arq, _sem_sinapi, sem_sinapi, com_sinapi)
 
     # 1) Projeto original (service role — admin já validado no _require_admin)
     try:
