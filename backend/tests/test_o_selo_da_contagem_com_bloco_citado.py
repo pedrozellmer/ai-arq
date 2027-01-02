@@ -132,6 +132,16 @@ def test_a_copia_branca_ou_com_marca_tambem_segura_a_laranja(copia):
     assert r["promovidos"] == [] and r["repetidas"] == 1
 
 
+def test_a_linha_que_so_nomeia_o_bloco_com_o_mesmo_numero_nao_sobe_e_segura_a_outra():
+    """Sem a palavra "bloco" a linha não tem prova — mas é cópia provável da
+    que tem: na dúvida, nenhuma das duas."""
+    solta = _it(obs="12 peças LUMINARIA EMBUTIR levantadas na planta do pavimento.")
+    r = _r([_it(), solta])
+    assert r["promovidos"] == [] and r["repetidas"] == 1 and r["citam_bloco"] == 1
+    assert _r([solta])["promovidos"] == []                       # sozinha também não sobe
+    assert len(_r([_it(), _it(q=12, obs="12 cadeiras na sala.")])["promovidos"]) == 1   # CONTROLE
+
+
 def test_CONTROLE_o_mesmo_bloco_com_outro_numero_nao_e_repeticao():
     r = _r([_it(), _it(q=7, obs="Fonte: 7 INSERTs do bloco 'TOMADA BAIXA'.")])
     assert [p["indice"] for p in r["promovidos"]] == [0, 1]

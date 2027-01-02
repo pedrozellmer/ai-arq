@@ -11107,7 +11107,10 @@ def selo_da_contagem_com_bloco_citado(items, indice) -> dict:
             continue
         r["linhas"] += 1
         obs = str(_campo_do_item(it, "observations", "") or "")
-        fonte = bloco_fonte_da_linha(obs, contagens) if _RE_CITA_BLOCO.search(obs) else ""
+        # 🪤 a fonte é procurada mesmo sem a palavra "bloco": a linha que só
+        # NOMEIA o bloco com o mesmo número não sobe (o filtro vem abaixo), mas
+        # conta como repetição da que sobe — na dúvida, nenhuma das duas.
+        fonte = bloco_fonte_da_linha(obs, contagens)
         casa = bool(fonte) and int(q) in contagens.get(fonte, ())
         if casa:
             # toda linha que casa conta pra repetição — branca ou com marca também
