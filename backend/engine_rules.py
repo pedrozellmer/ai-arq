@@ -12723,7 +12723,7 @@ def aviso_de_projeto_de_infra(info) -> str:
 # pra medir em produção o que a regra mais larga pegaria.
 ARQUIVO_MAIOR_FRACAO_FORA = 0.90
 ARQUIVO_MAIOR_RAZAO_PAREDE = 10.0
-ARQUIVO_MAIOR_MIN_M = 50.0        # m fora E dentro: o mesmo piso do aviso vizinho
+ARQUIVO_MAIOR_MIN_M = 50.0        # m DENTRO das janelas: o mesmo piso do aviso vizinho
 
 
 def _campo_da_linha(linha, nome):
@@ -12765,7 +12765,7 @@ def arquivo_maior_que_o_projeto(area_informada, parede_m2, arquivos):
       razao           parede ÷ área informada
       pela_parede     razao ≥ ARQUIVO_MAIOR_RAZAO_PAREDE
       pelas_pranchas  algum arquivo com ≥ ARQUIVO_MAIOR_FRACAO_FORA do
-                      comprimento fora das janelas (e ≥ 50 m fora E dentro)
+                      comprimento fora das janelas (e ≥ 50 m dentro delas)
       fracao, fora_m, total_m   do arquivo com mais metro fora (ou None)
       avisa           as duas provas juntas
     """
@@ -12780,7 +12780,8 @@ def arquivo_maior_que_o_projeto(area_informada, parede_m2, arquivos):
         fora, total = _numero_finito(f.get("m")), _numero_finito(f.get("total_m"))
         if fora is None or total is None or total <= 0:
             continue
-        if fora < ARQUIVO_MAIOR_MIN_M or (total - fora) < ARQUIVO_MAIOR_MIN_M:
+        # 50 m DENTRO bastam: com ≥ 90 % fora, o de fora já passa de 450 m.
+        if (total - fora) < ARQUIVO_MAIOR_MIN_M:
             continue
         if fora / total >= ARQUIVO_MAIOR_FRACAO_FORA and (melhor is None or fora > melhor[1]):
             melhor = (fora / total, fora, total)
