@@ -11034,6 +11034,137 @@ def contagem_com_bloco_citado(items, indice):
     return r
 
 
+#: 02/01/2027 — O SELO DA CONTAGEM COM O BLOCO FONTE NO MESMO NÚMERO.
+#: 📏 O contador acima rodou em sombra desde 06/12: em 41 projetos de cliente
+#: com CAD, 2.503 contagens laranja, 184 com a prova estrita (22 projetos), 83
+#: delas com número até 2 — onde o acaso mora. 🩸 O caso que reabriu a conta
+#: (job 81f6a012): 29 contagens, todas laranja, 10 com a prova.
+#: 🔑 Mesma porta e mesmas travas da chave do selo (linha do CAD, laranja, sem
+#: marca de rebaixamento, sem dúvida do número na observação) e mais quatro,
+#: que fecham o que tirou a contagem da chave em 23/09:
+#:   · número de 3 pra cima — 1 e 2 batem com algum bloco por acaso;
+#:   · o bloco FONTE da linha, pelo nome (3 letras ou mais, fora anotação e
+#:     carimbo), contado pelo motor com exatamente esse número;
+#:   · nenhum OUTRO bloco citado entre aspas antes dele: se a linha abre com um
+#:     bloco que o índice não tem (a raiz do Revit), o que vem depois é
+#:     comparação — o 2º limite dito no contador;
+#:   · um bloco, um número, UMA linha: duas linhas com o mesmo par não sobem
+#:     (uma é cópia e não dá pra saber qual).
+CONTAGEM_MINIMA_COM_SELO = 3
+_RE_BLOCO_CITADO_ENTRE_ASPAS = _re.compile(
+    r"\b(?:blocos?|inserts?)\b[^'\"“”‘’.;|\n]{0,40}['\"“‘]([^'\"“”‘’\n]{2,120})['\"”’]",
+    _re.IGNORECASE)
+#: A nota em que a IA diz que o número é estimativa. Não segura a linha (o
+#: número é o do bloco, não o palpite) — só avisa a porta, pra ela dizer ao
+#: cliente que a nota é anterior à conferência.
+_RE_NOTA_DIZ_ESTIMADO = _re.compile(r"\bestimad[ao]s?\b|\bcontagem\s+visual\b", _re.IGNORECASE)
+
+
+def _posicao_da_fonte(obs, fonte):
+    """(posição da 1ª citação de `fonte`, de onde a procura partiu) — a mesma
+    ordem de `bloco_fonte_da_linha`: depois de "Fonte:", senão do começo."""
+    tl = str(obs or "").lower()
+    nm = str(fonte or "").strip().lower()
+    mf = _RE_FONTE.search(tl)
+    for desde in ((mf.end(), 0) if mf else (0,)):
+        p = _primeira_citacao(nm, tl, desde)
+        if p >= 0:
+            return p, desde
+    return -1, 0
+
+
+def selo_da_contagem_com_bloco_citado(items, indice) -> dict:
+    """As linhas de contagem que o bloco fonte, contado pelo motor, prova.
+
+    Devolve {linhas, laranjas, com_marca, citam_bloco, sem_fonte, outro_numero,
+    provadas, ate_2, nome_curto, anotacao, com_total, outra_antes, repetidas,
+    promovidos} — `promovidos` no formato de `selo_com_prova_da_geometria`
+    ([{indice, descricao, unidade, motivo, diz_estimado}]). Não altera item
+    nenhum: quem promove é a porta (`_selo_medido_com_prova`, no main), e só
+    com a chave ligada. `provadas` é a mesma conta de `contagem_com_bloco_citado`.
+    """
+    contagens = {}
+    for nome, n in (indice or {}).get("contagem", []) or []:
+        try:
+            contagens.setdefault(str(nome), set()).add(int(n))
+        except (TypeError, ValueError):
+            continue
+    r = dict.fromkeys(("linhas", "laranjas", "com_marca", "citam_bloco", "sem_fonte",
+                       "outro_numero", "provadas", "ate_2", "nome_curto", "anotacao",
+                       "com_total", "outra_antes", "repetidas"), 0)
+    r["promovidos"] = []
+    por_par, aptas = {}, []
+    for i, it in enumerate(items or []):
+        if str(_campo_do_item(it, "unit", "") or "").strip().lower() not in _UNIDADES_DE_BLOCO:
+            continue
+        if str(_campo_do_item(it, "origem", "") or "").strip().lower() != "dxf_geom":
+            continue
+        try:
+            q = float(_campo_do_item(it, "quantity", 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        if q <= 0 or q != int(q):
+            continue
+        r["linhas"] += 1
+        obs = str(_campo_do_item(it, "observations", "") or "")
+        fonte = bloco_fonte_da_linha(obs, contagens) if _RE_CITA_BLOCO.search(obs) else ""
+        casa = bool(fonte) and int(q) in contagens.get(fonte, ())
+        if casa:
+            # toda linha que casa conta pra repetição — branca ou com marca também
+            par = (fonte, int(q))
+            por_par[par] = por_par.get(par, 0) + 1
+        selo = _campo_do_item(it, "confidence", "")
+        selo = str(getattr(selo, "value", selo) or "").strip().lower()
+        if selo != "estimado":
+            continue
+        r["laranjas"] += 1
+        if (marca_de_rebaixamento(obs) or ressalva_do_numero(obs)
+                or MARCA_QUANTIDADE_RECUPERADA in obs or MARCA_ESCALA_DIVERGENTE in obs):
+            r["com_marca"] += 1
+            continue
+        if not _RE_CITA_BLOCO.search(obs):
+            continue
+        r["citam_bloco"] += 1
+        if not fonte:
+            r["sem_fonte"] += 1
+            continue
+        if not casa:
+            r["outro_numero"] += 1
+            continue
+        r["provadas"] += 1
+        if q < CONTAGEM_MINIMA_COM_SELO:
+            r["ate_2"] += 1
+            continue
+        if len(fonte.strip()) < _ROTULO_MINIMO:
+            r["nome_curto"] += 1
+            continue
+        if layer_is_anotacao(fonte) or layer_is_carimbo(fonte):
+            r["anotacao"] += 1
+            continue
+        if MARCA_TOTAL_DAS_PARTES in obs:
+            r["com_total"] += 1
+            continue
+        p, desde = _posicao_da_fonte(obs, fonte)
+        # no texto em minúsculas, o mesmo em que `_posicao_da_fonte` mede
+        if any(desde <= m.start(1) < p
+               for m in _RE_BLOCO_CITADO_ENTRE_ASPAS.finditer(obs.lower())):
+            r["outra_antes"] += 1
+            continue
+        aptas.append((i, it, fonte, int(q), obs))
+    for i, it, fonte, q, obs in aptas:
+        if por_par.get((fonte, q)) != 1:
+            r["repetidas"] += 1
+            continue
+        r["promovidos"].append({
+            "indice": i,
+            "descricao": str(_campo_do_item(it, "description", "") or "")[:60],
+            "unidade": str(_campo_do_item(it, "unit", "") or "").strip(),
+            "motivo": "contagem do bloco '%s' = %d" % (fonte, q),
+            "diz_estimado": bool(_RE_NOTA_DIZ_ESTIMADO.search(obs)),
+        })
+    return r
+
+
 # ══════════════════════════════════════════════════════════════════════════
 #  A MESMA PEÇA COM SELO EM VÁRIAS PRANCHAS (27/09/2026)
 # ══════════════════════════════════════════════════════════════════════════

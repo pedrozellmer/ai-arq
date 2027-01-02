@@ -832,6 +832,8 @@ _STAGES_DIAGNOSTICO = frozenset({
     "motor:volume-por-secoes",
     # 31/12: o selo do volume pelas seções (com a chave em 0, só conta)
     "motor:selo-do-volume-por-secoes",
+    # 02/01: o selo da contagem com o bloco fonte citado (com a chave em 0, só conta)
+    "motor:selo-da-contagem-com-bloco",
     # 31/12: o volume provado que a regra dos 100% tomou por total (em 0, só conta)
     "motor:total-de-volume-provado",
     # 01/01: o "total" de outra grandeza ou sem irmã de mesmo nome (em 0, só conta)
@@ -11977,6 +11979,9 @@ _CHAVES_AVALIAVEIS = frozenset({
     # o registro acima já provou que o arquivo é maior que o projeto
     "SO_AS_PRANCHAS_MESMO_MOSTRANDO_POUCO",
     "UNIDADE_INFORMADA_COM_COTA_A_FAVOR",
+    # 02/01/2027: a contagem laranja com o bloco fonte no mesmo número leva o
+    # selo (em 0 só conta, no log `motor:selo-da-contagem-com-bloco`)
+    "CONTAGEM_COM_BLOCO_CITADO_LEVA_SELO",
 })
 _CHAVES_DA_AVALIACAO: dict = {}        # job de avaliação → {chave: "0" | "1"}
 
@@ -25204,6 +25209,52 @@ bloco — só cite os que estão no inventário deste arquivo."""
         except Exception as _esel:
             print(f"[selo-com-prova] job={job_id}: nao rodou (segue): {_esel}")
             _log_error("motor:selo-com-prova", f"FALHOU: {_esel}", job_id)
+
+        # 02/01/2027 — O SELO DA CONTAGEM COM O BLOCO CITADO (ver
+        # `engine_rules.selo_da_contagem_com_bloco_citado`). Mesma porta, prova
+        # própria: a contagem está fora de `selo_com_prova_da_geometria` desde
+        # 23/09, quando bastava o número bater com QUALQUER bloco.
+        # 🛑 CONTAGEM_COM_BLOCO_CITADO_LEVA_SELO nasce DESLIGADA: em 0 só conta
+        # quantas linhas a prova alcança e por que as outras ficam de fora.
+        try:
+            try:
+                _idx_sc = _indice_geom
+            except NameError:
+                _idx_sc = None            # job sem CAD
+            if _idx_sc and _idx_sc.get("contagem"):
+                from engine_rules import (selo_da_contagem_com_bloco_citado as _selo_cont,
+                                          PREFIXO_SELO_DA_CHAVE as _PREF_SC)
+                _r_sc = _selo_cont(all_items, _idx_sc)
+                _liga_sc = _chave_do_job(job_id, "CONTAGEM_COM_BLOCO_CITADO_LEVA_SELO") == "1"
+                if _liga_sc:
+                    for _pr in _r_sc["promovidos"]:
+                        _alvo_sc = all_items[_pr["indice"]]
+                        _alvo_sc.confidence = _selo_medido_com_prova(_pr["motivo"])
+                        # a nota da IA que diz "estimado" fica, e o rastro diz que
+                        # ela é anterior à conferência — senão a linha se contradiz
+                        _alvo_sc.observations = _PREF_SC + (
+                            "%s (conferido contra os blocos contados no arquivo%s). " % (
+                                _pr["motivo"],
+                                "; a nota a seguir é anterior a esta conferência"
+                                if _pr.get("diz_estimado") else "")
+                        ) + str(_alvo_sc.observations or "")
+                _log_error("motor:selo-da-contagem-com-bloco",
+                           "linhas_un=%d laranjas=%d com_marca=%d citam_bloco=%d sem_fonte=%d "
+                           "outro_numero=%d provadas=%d ate_2=%d nome_curto=%d anotacao=%d "
+                           "com_total=%d outra_antes=%d repetidas=%d promoveria=%d "
+                           "diz_estimado=%d liga=%d" % (
+                               _r_sc["linhas"], _r_sc["laranjas"], _r_sc["com_marca"],
+                               _r_sc["citam_bloco"], _r_sc["sem_fonte"], _r_sc["outro_numero"],
+                               _r_sc["provadas"], _r_sc["ate_2"], _r_sc["nome_curto"],
+                               _r_sc["anotacao"], _r_sc["com_total"], _r_sc["outra_antes"],
+                               _r_sc["repetidas"], len(_r_sc["promovidos"]),
+                               sum(1 for _pr in _r_sc["promovidos"] if _pr.get("diz_estimado")),
+                               int(_liga_sc)),
+                           job_id, severity="info")
+        except Exception as _e_selo_cont:
+            print(f"[selo-da-contagem] job={job_id}: nao rodou (segue): {_e_selo_cont}")
+            _log_error("motor:selo-da-contagem-com-bloco", f"FALHOU: {_e_selo_cont}", job_id,
+                       severity="warning")
 
         # 31/12/2026 — O SELO DO VOLUME PELAS SEÇÕES (ver
         # `engine_rules.selo_do_volume_por_secoes`). Mesma porta, prova própria:
