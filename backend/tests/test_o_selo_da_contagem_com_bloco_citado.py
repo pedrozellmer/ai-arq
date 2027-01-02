@@ -75,6 +75,13 @@ def test_aceita_item_em_dicionario():
     (dict(obs=_OBS + " " + er.MARCA_QUANTIDADE_RECUPERADA), "com_marca"),
     (dict(obs=_OBS + " " + er.MARCA_ESCALA_DIVERGENTE), "com_marca"),
     (dict(obs=_OBS + " " + er.MARCAS_DE_REBAIXAMENTO[0]), "com_marca"),
+    # 🩸 02/01: a identidade da linha é só o nome do bloco — a contagem prova N, não O QUÊ
+    (dict(desc="Bloco genérico COD000 — elemento não identificado"), "sem_identidade"),
+    (dict(obs="⚠ A CONTAGEM é do desenho, mas não sabemos o que é este elemento. " + _OBS),
+     "sem_identidade"),
+    (dict(obs=er.MARCA_IDENTIDADE_PALPITE + " — confirme antes de usar. " + _OBS), "com_marca"),
+    (dict(obs=_OBS + " Identificado pelo nome do bloco 'LUMINARIA EMBUTIR'; o nome do bloco "
+              "sugere luminária, não há legenda."), "sem_identidade"),
 ])
 def test_CONTROLE_cada_trava_segura_a_linha_e_conta(muda, contador):
     r = _r([_it(**muda)])
@@ -88,6 +95,16 @@ def test_CONTROLE_cada_trava_segura_a_linha_e_conta(muda, contador):
 ])
 def test_CONTROLE_quem_nem_entra_na_conta(muda):
     assert _r([_it(**muda)])["promovidos"] == []
+
+
+def test_a_frase_da_trava_e_a_que_o_rebaixamento_escreve():
+    """A trava procura a frase que `rebaixar_itens_sem_identidade` grava: se
+    a frase mudar lá, este guarda cai antes de a regra voltar a promover."""
+    item = _it(desc="Bloco genérico COD000 — elemento não identificado", selo="confirmado")
+    assert main.rebaixar_itens_sem_identidade([item]) == 1
+    assert er._FRASE_NAO_SABEMOS_O_QUE_E in item.observations
+    r = _r([item])
+    assert r["promovidos"] == [] and r["sem_identidade"] == 1
 
 
 def test_o_numero_minimo_e_tres():

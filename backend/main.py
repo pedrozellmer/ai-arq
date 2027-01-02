@@ -25241,12 +25241,14 @@ bloco — só cite os que estão no inventário deste arquivo."""
                 _log_error("motor:selo-da-contagem-com-bloco",
                            "linhas_un=%d laranjas=%d com_marca=%d citam_bloco=%d sem_fonte=%d "
                            "outro_numero=%d provadas=%d ate_2=%d nome_curto=%d anotacao=%d "
-                           "com_total=%d outra_antes=%d repetidas=%d promoveria=%d "
+                           "com_total=%d sem_identidade=%d outra_antes=%d repetidas=%d "
+                           "promoveria=%d "
                            "diz_estimado=%d liga=%d" % (
                                _r_sc["linhas"], _r_sc["laranjas"], _r_sc["com_marca"],
                                _r_sc["citam_bloco"], _r_sc["sem_fonte"], _r_sc["outro_numero"],
                                _r_sc["provadas"], _r_sc["ate_2"], _r_sc["nome_curto"],
-                               _r_sc["anotacao"], _r_sc["com_total"], _r_sc["outra_antes"],
+                               _r_sc["anotacao"], _r_sc["com_total"],
+                               _r_sc["sem_identidade"], _r_sc["outra_antes"],
                                _r_sc["repetidas"], len(_r_sc["promovidos"]),
                                sum(1 for _pr in _r_sc["promovidos"] if _pr.get("diz_estimado")),
                                int(_liga_sc)),

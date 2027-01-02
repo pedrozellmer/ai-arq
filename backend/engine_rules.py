@@ -11073,15 +11073,26 @@ def _posicao_da_fonte(obs, fonte):
     return -1, 0
 
 
+#: O que `rebaixar_itens_sem_identidade` (main) escreve na linha que rebaixou.
+_FRASE_NAO_SABEMOS_O_QUE_E = "não sabemos o que é"
+
+
 def selo_da_contagem_com_bloco_citado(items, indice) -> dict:
     """As linhas de contagem que o bloco fonte, contado pelo motor, prova.
 
     Devolve {linhas, laranjas, com_marca, citam_bloco, sem_fonte, outro_numero,
-    provadas, ate_2, nome_curto, anotacao, com_total, outra_antes, repetidas,
-    promovidos} — `promovidos` no formato de `selo_com_prova_da_geometria`
+    provadas, ate_2, nome_curto, anotacao, com_total, sem_identidade, outra_antes,
+    repetidas, promovidos} — `promovidos` no formato de
+    `selo_com_prova_da_geometria`
     ([{indice, descricao, unidade, motivo, diz_estimado}]). Não altera item
     nenhum: quem promove é a porta (`_selo_medido_com_prova`, no main), e só
     com a chave ligada. `provadas` é a mesma conta de `contagem_com_bloco_citado`.
+
+    🩸 02/01/2027, nas duas primeiras avaliações: 13 das 18 linhas que subiram
+    eram "bloco genérico, elemento não identificado" — as que
+    `item_e_bloco_sem_identidade` REBAIXA de propósito (a contagem prova que
+    existem N de alguma coisa, não que coisa). A linha cuja identidade é só o
+    nome do bloco não sobe aqui: `sem_identidade`.
     """
     contagens = {}
     for nome, n in (indice or {}).get("contagem", []) or []:
@@ -11091,7 +11102,7 @@ def selo_da_contagem_com_bloco_citado(items, indice) -> dict:
             continue
     r = dict.fromkeys(("linhas", "laranjas", "com_marca", "citam_bloco", "sem_fonte",
                        "outro_numero", "provadas", "ate_2", "nome_curto", "anotacao",
-                       "com_total", "outra_antes", "repetidas"), 0)
+                       "com_total", "sem_identidade", "outra_antes", "repetidas"), 0)
     r["promovidos"] = []
     por_par, aptas = {}, []
     for i, it in enumerate(items or []):
@@ -11146,6 +11157,14 @@ def selo_da_contagem_com_bloco_citado(items, indice) -> dict:
             continue
         if MARCA_TOTAL_DAS_PARTES in obs:
             r["com_total"] += 1
+            continue
+        _desc = _campo_do_item(it, "description", "")
+        _un = _campo_do_item(it, "unit", "")
+        # (a marca do palpite pelo nome já é de rebaixamento: cai em `com_marca`)
+        if (_FRASE_NAO_SABEMOS_O_QUE_E in obs
+                or item_e_bloco_sem_identidade(_desc, _un)
+                or identidade_e_palpite_pelo_nome(obs, _un)):
+            r["sem_identidade"] += 1
             continue
         p, desde = _posicao_da_fonte(obs, fonte)
         # no texto em minúsculas, o mesmo em que `_posicao_da_fonte` mede
